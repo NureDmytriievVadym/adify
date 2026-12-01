@@ -177,7 +177,10 @@ class OrderResponse(BaseModel):
     def for_viewer(cls, order: Order, viewer: Account) -> "OrderResponse":
         def public(account: Account) -> OwnerResponse:
             return OwnerResponse(
-                id=account.id, display_name=account.display_name, role=account.role
+                id=account.id,
+                display_name=account.display_name,
+                public_slug=account.public_slug,
+                role=account.role,
             )
 
         return cls(

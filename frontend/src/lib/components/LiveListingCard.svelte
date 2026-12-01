@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { profileHref } from '#lib/accounts/public.ts';
   import { categoryName, formatUah } from '#lib/listings/catalog.ts';
   import type { ApiListing } from '#lib/listings/api.ts';
   import Icon from './Icon.svelte';
@@ -34,7 +35,8 @@
     </div>
     <h3><a href={`/listings/${listing.id}`}>{listing.title}</a></h3>
     <div class="card-owner">
-      <span class="avatar">{initials}</span><span>{listing.owner.display_name}</span>
+      <span class="avatar">{initials}</span>
+      <a class="text-link" href={profileHref(listing.owner)}>{listing.owner.display_name}</a>
     </div>
     <div class="card-bottom">
       <span

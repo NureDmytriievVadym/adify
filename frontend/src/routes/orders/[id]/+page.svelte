@@ -1,28 +1,33 @@
 <script lang="ts">
-  import { page } from '$app/state';
+  import { chatHref } from '#lib/routing/record-paths.ts';
+  import { profileHref } from '#lib/accounts/public.ts';
   import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
   import OrderStages from '#lib/components/OrderStages.svelte';
+  import ParticipantReviewForm from '#lib/components/ParticipantReviewForm.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
   import { categoryName, formatUah } from '#lib/listings/catalog.ts';
   import {
-    fetchOrder,
-    fetchPayment,
     formatDay,
     formatMoment,
     startPayment,
     startWork,
     statusLabel,
     type Order,
-    type OrderResult,
     type Payment,
   } from '#lib/orders/api.ts';
 
-  let result: OrderResult<Order> | null = $state(null);
-  let paymentNote: string | null = $state(null);
+  import type { PageProps } from './$types';
+
+  let { data }: PageProps = $props();
+  const loaded = $derived(
+    data.loaded?.accountId === session.account?.id ? data.loaded?.value : null,
+  );
+  let result = $derived(loaded?.order);
+  const paymentNote = $derived(loaded?.payment?.ok ? returnNote(loaded.payment.value) : null);
   let paymentError: string | null = $state(null);
   let paying = $state(false);
   let starting = $state(false);
@@ -37,15 +42,6 @@
       return `The payment did not go through${payment.failure_reason ? ` (${payment.failure_reason})` : ''}. You can try again.`;
     if (payment.status === 'expired') return 'The payment page expired. Start the payment again.';
     return null;
-  }
-
-  async function load(id: string, returning: boolean) {
-    // The payment is read first: reading it syncs the invoice, which may mark the order paid.
-    const payment = returning ? await fetchPayment(id) : null;
-    const next = await fetchOrder(id);
-    if (page.params.id !== id) return;
-    result = next;
-    paymentNote = payment?.ok ? returnNote(payment.value) : null;
   }
 
   // FR-038: the customer pays on Mono's page; the funds are held until work starts.
@@ -88,19 +84,16 @@
   }
 
   $effect(() => {
-    const id = page.params.id;
-    if (!session.account || !id) return;
-    result = null;
-    paymentNote = null;
+    void data.loaded;
     paymentError = null;
     startError = null;
-    load(id, page.url.searchParams.get('payment') === 'return');
+    confirmation = null;
   });
 </script>
 
 <svelte:head><title>Order — Adify</title></svelte:head>
 
-<div class="container page-content">
+<div class="container page-content" class:is-loading={!session.restored}>
   {#if !session.account && session.restored}
     <h1 class="visually-hidden">Order</h1>
     <p class="field-hint">Sign in to see this order.</p>
@@ -114,7 +107,7 @@
   {:else}
     {@const order = result.value}
     {#if order.chat_id}
-      <a class="text-link chat-back" href={`/chats/${order.chat_id}`}
+      <a class="text-link chat-back" href={chatHref(order.chat_id)}
         ><Icon name="chevron" size={16} /> Back to the chat</a
       >
     {/if}
@@ -136,13 +129,15 @@
         <div>
           <dt>Customer</dt>
           <dd>
-            {order.customer.display_name}{partyNote(order, order.customer.id)}
+            <a class="text-link" href={profileHref(order.customer)}>{order.customer.display_name}</a
+            >{partyNote(order, order.customer.id)}
           </dd>
         </div>
         <div>
           <dt>Provider</dt>
           <dd>
-            {order.provider.display_name}{partyNote(order, order.provider.id)}
+            <a class="text-link" href={profileHref(order.provider)}>{order.provider.display_name}</a
+            >{partyNote(order, order.provider.id)}
           </dd>
         </div>
         <div>
@@ -252,6 +247,9 @@
         <p class="order-no-requirements">
           No technical requirements: the customer did not set any for this ad request.
         </p>
+      {/if}
+      {#if order.status === 'done'}
+        <ParticipantReviewForm {order} />
       {/if}
     </section>
   {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { profileHref } from '#lib/accounts/public.ts';
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
   import Brand from './Brand.svelte';
@@ -9,6 +10,7 @@
   afterNavigate(() => {
     open = false;
   });
+
   const links = [
     { href: '/listings', label: 'Marketplace' },
     { href: '/how-it-works', label: 'How it works' },
@@ -50,6 +52,7 @@
           <a class="sign-in-link" href="/chats">Chats</a>
           <a class="sign-in-link" href="/listings/mine">My listings</a>
           <a class="sign-in-link" href="/listings/new">New listing</a>
+          <a class="sign-in-link" href={profileHref(session.account)}>Rating</a>
           <a class="button button-dark button-small" href="/account"
             >My account <Icon name="arrow" size={16} /></a
           >

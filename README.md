@@ -30,10 +30,14 @@ Compose network; the backend applies database migrations on start.
 
 ## Demo data
 
-With the development stack running, fill PostgreSQL with six verified demo accounts
-(three customers, three providers), thirteen listings covering all six categories, and
-one active order that locks the category of Digital Daily's banner offering (FR-017).
-Digital Daily's newsletter offering is expired, so it cannot be resumed (FR-019):
+With the development stack running, seed six verified demo accounts, thirteen listings,
+and an active order that locks the category of Digital Daily's banner offering (FR-017).
+The seed also adds two completed orders for ADY-034, one for practicing review submission
+and one with a published review. Digital Daily's expired newsletter offering demonstrates
+FR-019.
+
+Sign in as Olena Marchenko or Digital Daily and open **Chats**. Their conversation
+for the banner offering contains all three demo orders.
 
 ```sh
 just seed          # safe to re-run; existing demo rows are kept

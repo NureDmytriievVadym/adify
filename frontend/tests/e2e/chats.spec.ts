@@ -1,3 +1,4 @@
+import { chatHref } from '#lib/routing/record-paths.ts';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -95,9 +96,22 @@ test('the chat list shows each conversation and opens it', async ({ page }) => {
   const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
   expect(audit.violations).toEqual([]);
 
-  await page.getByRole('link', { name: /Digital Daily/ }).click();
+  const detailEndpoint = `**/api/v1/chats/${CHAT_ID}`;
+  const { promise: responseReady, resolve: allowResponse } = Promise.withResolvers<void>();
+  await page.route(detailEndpoint, async (route) => {
+    if (route.request().method() === 'GET') await responseReady;
+    await route.fallback();
+  });
+  const request = page.waitForRequest(detailEndpoint);
+  try {
+    await page.getByRole('link', { name: /Digital Daily/ }).click();
+    await request;
+    await expect(page).toHaveURL('/chats');
+  } finally {
+    allowResponse();
+  }
 
-  await expect(page).toHaveURL(`/chats/${CHAT_ID}`);
+  await expect(page).toHaveURL(chatHref(CHAT_ID));
   await expect(page.getByRole('heading', { name: 'Chat with Digital Daily' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Your brand on a design journal' })).toHaveAttribute(
     'href',
@@ -116,7 +130,7 @@ test('a chat of a deleted listing still opens', async ({ page }) => {
 
 test('only participants can open a chat', async ({ page }) => {
   await mockApi(page);
-  await page.goto(`/chats/${FORBIDDEN_CHAT}`);
+  await page.goto(chatHref(FORBIDDEN_CHAT));
 
   await expect(page.getByRole('alert')).toHaveText('Only the two participants can open this chat.');
 });

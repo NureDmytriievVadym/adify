@@ -392,6 +392,22 @@ async def test_my_listings_only_shows_the_owners_listings(client: AsyncClient, c
     assert response.json()["total"] == 1
 
 
+async def test_public_listing_filter_shows_only_active_listings_by_owner(
+    client: AsyncClient, customer, provider
+):
+    customer_listing = (
+        await client.post("/api/v1/listings/requests", json=REQUEST, headers=customer)
+    ).json()
+    await client.post("/api/v1/listings/offers", json=OFFER, headers=provider)
+    customer_id = (await client.get("/api/v1/accounts/me", headers=customer)).json()["id"]
+
+    response = await client.get("/api/v1/listings", params={"owner_id": customer_id})
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == [customer_listing["id"]]
+    assert response.json()["total"] == 1
+
+
 async def test_my_listings_requires_sign_in(client: AsyncClient):
     response = await client.get("/api/v1/listings/mine")
 

@@ -1,11 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import type { PublicReview } from '#lib/reviews/api.ts';
 
 const ORDER_ID = '8e3f3f20-7e5c-4c75-9b59-3f4d7dae1c28';
 const REQUEST_ID = 'c1a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b';
 
-const customer = { id: '1', display_name: 'Olena Koval', role: 'customer' as const };
-const provider = { id: '2', display_name: 'Digital Daily', role: 'provider' as const };
+const customer = {
+  id: '1',
+  display_name: 'Olena Koval',
+  public_slug: 'olena-koval',
+  role: 'customer' as const,
+};
+const provider = {
+  id: '2',
+  display_name: 'Digital Daily',
+  public_slug: 'digital-daily',
+  role: 'provider' as const,
+};
 
 interface ChangeRequest {
   id: string;
@@ -24,6 +35,7 @@ interface Options {
 // The preview runs without the API; this mock applies the review transitions of ADY-023.
 async function mockApi(page: Page, { viewer, status, pendingRequest }: Options) {
   const me = viewer === 'customer' ? customer : provider;
+  const publishedReviews: PublicReview[] = [];
   const calls: string[] = [];
   const changeRequests: ChangeRequest[] = pendingRequest
     ? [
@@ -100,6 +112,39 @@ async function mockApi(page: Page, { viewer, status, pendingRequest }: Options) 
       });
     }
     const base = `/api/v1/orders/${ORDER_ID}`;
+    if (path === `${base}/reviews` && request.method() === 'POST') {
+      const { rating, text } = request.postDataJSON() as { rating: number; text: string };
+      const review = {
+        id: 'participant-review',
+        order_id: ORDER_ID,
+        author_id: customer.id,
+        author_display_name: customer.display_name,
+        author_public_slug: customer.public_slug,
+        target_id: provider.id,
+        rating,
+        text,
+        created_at: now,
+      };
+      publishedReviews.push(review);
+      return route.fulfill({ headers, json: review });
+    }
+    if (path === `/api/v1/accounts/${provider.id}/reviews`) {
+      return route.fulfill({ headers, json: publishedReviews });
+    }
+    if (path === `/api/v1/accounts/${customer.id}/reviews`) {
+      return route.fulfill({ headers, json: [] });
+    }
+    if (path === `/api/v1/accounts/${customer.public_slug}/public`) {
+      return route.fulfill({ headers, json: customer });
+    }
+    if (
+      [provider.id, provider.public_slug].some((id) => path === `/api/v1/accounts/${id}/public`)
+    ) {
+      return route.fulfill({ headers, json: provider });
+    }
+    if (path === '/api/v1/listings') {
+      return route.fulfill({ headers, json: { items: [], total: 0 } });
+    }
     if (path === `${base}/review`) {
       Object.assign(order, { status: 'in_review', review_started_at: now });
     } else if (path === `${base}/accept`) {
@@ -198,7 +243,9 @@ test('the provider declines the changes', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Agree to make changes' })).toHaveCount(0);
 });
 
-test('the customer accepts the work and the order is done', async ({ page }) => {
+test('the customer completes the order and publishes a review on the provider profile', async ({
+  page,
+}) => {
   const calls = await mockApi(page, { viewer: 'customer', status: 'in_review' });
   await page.goto(`/orders/${ORDER_ID}`);
 
@@ -206,8 +253,36 @@ test('the customer accepts the work and the order is done', async ({ page }) => 
   await confirm(page, 'Accept the work?', 'Accept work');
 
   await expect(page.locator('.order-state')).toHaveText('Done');
-  await expect(page.getByRole('status')).toContainText('the customer accepted the work.');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'the customer accepted the work.' }),
+  ).toBeVisible();
   expect(calls).toContain(`POST /api/v1/orders/${ORDER_ID}/accept`);
+
+  await page.getByLabel('Rating', { exact: true }).selectOption({ label: '4 stars' });
+  await page.getByLabel('Review (optional)').fill('Great collaboration.');
+  await page.getByRole('button', { name: 'Publish review' }).click();
+  await expect(page.getByRole('heading', { name: 'Your review' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish review' })).toHaveCount(0);
+
+  await page.getByRole('link', { name: provider.display_name, exact: true }).click();
+  await expect(page).toHaveURL('/profiles/digital-daily/rating');
+  await expect(page.getByRole('heading', { name: 'Rating', exact: true })).toBeVisible();
+  await expect(page.getByLabel('4.0 out of 5 stars')).toBeVisible();
+  await expect(page.getByText('Great collaboration.')).toBeVisible();
+
+  const tabs = page.getByRole('navigation', { name: 'Profile sections' });
+  await tabs.getByRole('link', { name: 'Listings' }).click();
+  await expect(page.getByText('No active listings published yet.')).toBeVisible();
+  await tabs.getByRole('link', { name: 'Rating' }).click();
+  await expect(page).toHaveURL('/profiles/digital-daily/rating');
+  await expect(page.getByText('Great collaboration.')).toBeVisible();
+
+  await page.goto(`/profiles/${provider.id}?tab=rating`);
+  await expect(page.getByText('Great collaboration.')).toBeVisible();
+
+  await page.getByRole('link', { name: customer.display_name, exact: true }).click();
+  await expect(page).toHaveURL('/profiles/olena-koval');
+  await expect(page.getByRole('region', { name: 'Public listings' })).toBeVisible();
 });
 
 test('a step canceled in its confirmation is not applied', async ({ page }) => {
