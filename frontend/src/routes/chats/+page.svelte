@@ -1,20 +1,19 @@
 <script lang="ts">
+  import { chatHref } from '#lib/routing/record-paths.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
-  import { fetchChats, roleName, type Chat, type ChatResult } from '#lib/chats/api.ts';
+  import { roleName } from '#lib/chats/api.ts';
+  import type { PageProps } from './$types';
 
-  let result: ChatResult<Chat[]> | null = $state(null);
-
-  $effect(() => {
-    if (!session.account) return;
-    result = null;
-    fetchChats().then((next) => (result = next));
-  });
+  let { data }: PageProps = $props();
+  const result = $derived(
+    data.loaded?.accountId === session.account?.id ? data.loaded?.value : null,
+  );
 </script>
 
 <svelte:head><title>Chats — Adify</title></svelte:head>
 
-<div class="container page-content">
+<div class="container page-content" class:is-loading={!session.restored}>
   <div class="page-intro">
     <span class="eyebrow">YOUR CHATS</span>
     <h1>Your <span>chats.</span></h1>
@@ -35,7 +34,7 @@
     <ul class="chat-list">
       {#each result.value as chat (chat.id)}
         <li>
-          <a class="chat-row" href={`/chats/${chat.id}`}>
+          <a class="chat-row" href={chatHref(chat.id)}>
             <span class="avatar">{chat.counterpart.display_name.slice(0, 2).toUpperCase()}</span>
             <span class="chat-row-text">
               <strong>{chat.counterpart.display_name}</strong>

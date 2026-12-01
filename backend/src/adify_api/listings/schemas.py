@@ -159,6 +159,7 @@ class OwnerResponse(BaseModel):
 
     id: uuid.UUID
     display_name: str
+    public_slug: str | None
     role: AccountRole
 
 
@@ -216,6 +217,7 @@ class ListingResponse(BaseModel):
             owner=OwnerResponse(
                 id=listing.owner.id,
                 display_name=listing.owner.display_name,
+                public_slug=listing.owner.public_slug,
                 role=listing.owner.role,
             ),
             attachments=[AttachmentResponse.from_model(item) for item in listing.attachments],

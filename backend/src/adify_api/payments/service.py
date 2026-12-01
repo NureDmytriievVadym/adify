@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.core.config import get_settings
+from adify_api.core.public_ids import compact_uuid
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
 from adify_api.payments.mono import MonoClient, MonoError
@@ -74,7 +75,7 @@ async def start_payment(
             amount=order.price,
             reference=str(order.id),
             destination=f"Adify order: {order.listing.title}"[:280],
-            redirect_url=f"{settings.web_base_url}/orders/{order.id}?payment=return",
+            redirect_url=f"{settings.web_base_url}/orders/{compact_uuid(order.id)}?payment=return",
             webhook_url=webhook_url,
         )
     except MonoError as error:

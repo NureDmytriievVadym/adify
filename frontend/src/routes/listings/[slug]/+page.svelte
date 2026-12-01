@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { chatHref } from '#lib/routing/record-paths.ts';
+  import { profileHref } from '#lib/accounts/public.ts';
   import { PUBLIC_API_BASE_URL } from '$app/env/public';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -18,7 +20,6 @@
     formatSize,
     type ApiAudience,
     type Attachment,
-    type FetchResult,
     type ListingStatus,
     type ListingType,
     type Spec,
@@ -33,6 +34,7 @@
   interface View {
     id: string | null;
     ownerId: string | null;
+    ownerHref: string | null;
     sample: boolean;
     categoryId: string;
     type: ListingType;
@@ -49,16 +51,7 @@
     expiryDate: string | null;
   }
 
-  let live: FetchResult | null = $state(null);
-
-  $effect(() => {
-    const id = data.listingId;
-    if (!id) return;
-    live = null;
-    fetchListing(id).then((result) => {
-      if (data.listingId === id) live = result;
-    });
-  });
+  let live = $derived(data.listingResult);
 
   const initials = (name: string) =>
     name
@@ -74,6 +67,7 @@
       return {
         id: null,
         ownerId: null,
+        ownerHref: null,
         sample: true,
         categoryId,
         type,
@@ -95,6 +89,7 @@
     return {
       id: listing.id,
       ownerId: listing.owner.id,
+      ownerHref: profileHref(listing.owner),
       sample: false,
       categoryId: listing.category,
       type: listing.type,
@@ -138,20 +133,25 @@
 
   async function toggleState() {
     if (!view?.id) return;
+    const { id, status } = view;
+    const initialResult = data.listingResult;
     changing = true;
     stateError = null;
-    const result =
-      view.status === 'paused' ? await resumeListing(view.id) : await pauseListing(view.id);
-    if (result.ok) live = { ok: true, listing: result.listing };
-    else {
-      stateError = result.message;
-      // The listing expired while the page was open: show its current state.
-      if (result.type === 'listing_expired') {
-        const fresh = await fetchListing(view.id);
-        if (fresh.ok) live = fresh;
+    try {
+      const result = status === 'paused' ? await resumeListing(id) : await pauseListing(id);
+      if (data.listingResult !== initialResult) return;
+      if (result.ok) live = { ok: true, listing: result.listing };
+      else {
+        stateError = result.message;
+        // The listing expired while the page was open: show its current state.
+        if (result.type === 'listing_expired') {
+          const fresh = await fetchListing(id);
+          if (data.listingResult === initialResult && fresh.ok) live = fresh;
+        }
       }
+    } finally {
+      changing = false;
     }
-    changing = false;
   }
 
   let copied = $state(false);
@@ -210,7 +210,7 @@
     contacting = true;
     const result = await startChat(view.id);
     contacting = false;
-    if (result.ok && result.chatId) return goto(`/chats/${result.chatId}`);
+    if (result.ok && result.chatId) return goto(chatHref(result.chatId));
     contactResult = result.ok ? null : result;
   }
 
@@ -247,12 +247,12 @@
     />{/if}</svelte:head
 >
 
-<div class="container page-content">
+<div class="container page-content" class:listing-loading={!view && !live}>
   <nav class="breadcrumbs" aria-label="Breadcrumb">
     <a href="/">Home</a><Icon name="chevron" size={13} /><a href="/listings">Marketplace</a><Icon
       name="chevron"
       size={13}
-    /><span aria-current="page">{view?.sample === false ? 'Listing' : 'Sample listing'}</span>
+    /><span aria-current="page">{data.demo ? 'Sample listing' : 'Listing'}</span>
   </nav>
   {#if view}
     {#if view.sample}<PreviewNotice />{/if}
@@ -336,7 +336,12 @@
           <div class="provider-heading">
             <span class="avatar avatar-large">{initials(view.owner)}</span>
             <div>
-              <strong>{view.owner}</strong><span>{view.ownerRole}</span>
+              {#if view.ownerHref}
+                <a class="text-link" href={view.ownerHref}><strong>{view.owner}</strong></a>
+              {:else}
+                <strong>{view.owner}</strong>
+              {/if}
+              <span>{view.ownerRole}</span>
             </div>
           </div>
           <div class="detail-price">
@@ -512,3 +517,9 @@
     <p class="field-hint" role="status">Loading the listing…</p>
   {/if}
 </div>
+
+<style>
+  .listing-loading {
+    min-height: 100vh;
+  }
+</style>

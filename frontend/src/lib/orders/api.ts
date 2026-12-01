@@ -14,6 +14,7 @@ export type OrderStatus =
 
 interface Party {
   id: string;
+  public_slug?: string | null;
   display_name: string;
   role: 'customer' | 'provider';
 }
@@ -129,10 +130,14 @@ export const formatDay = (day: string) =>
     new Date(`${day}T00:00:00`),
   );
 
-async function request<T>(path: string, body?: object | FormData): Promise<OrderResult<T>> {
+async function request<T>(
+  path: string,
+  body?: object | FormData,
+  fetchRequest: typeof fetch = fetch,
+): Promise<OrderResult<T>> {
   const isForm = body instanceof FormData;
   try {
-    const response = await fetch(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
+    const response = await fetchRequest(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
       method: body ? 'POST' : 'GET',
       headers: {
         Authorization: `Bearer ${session.accessToken}`,
@@ -151,13 +156,16 @@ async function request<T>(path: string, body?: object | FormData): Promise<Order
   }
 }
 
-export const fetchChatOrders = (chatId: string) => request<Order[]>(`/chats/${chatId}/orders`);
-export const fetchOrder = (id: string) => request<Order>(`/orders/${id}`);
+export const fetchChatOrders = (chatId: string, fetchRequest: typeof fetch = fetch) =>
+  request<Order[]>(`/chats/${chatId}/orders`, undefined, fetchRequest);
+export const fetchOrder = (id: string, fetchRequest: typeof fetch = fetch) =>
+  request<Order>(`/orders/${id}`, undefined, fetchRequest);
 
 // FR-038: the API answers with Mono's payment page; an open invoice is reused.
 export const startPayment = (orderId: string) => request<Payment>(`/orders/${orderId}/payment`, {});
 // Reading the payment also syncs it from Mono, so it works where webhooks cannot arrive.
-export const fetchPayment = (orderId: string) => request<Payment>(`/orders/${orderId}/payment`);
+export const fetchPayment = (orderId: string, fetchRequest: typeof fetch = fetch) =>
+  request<Payment>(`/orders/${orderId}/payment`, undefined, fetchRequest);
 // FR-039: the provider starts a paid order; Mono charges the held funds.
 export const startWork = (orderId: string) => request<Order>(`/orders/${orderId}/start`, {});
 // FR-046, FR-047: before work starts the customer cancels or the provider rejects; Mono

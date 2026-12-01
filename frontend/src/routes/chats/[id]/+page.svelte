@@ -1,36 +1,30 @@
 <script lang="ts">
-  import { page } from '$app/state';
+  import { orderHref } from '#lib/routing/record-paths.ts';
+  import { profileHref } from '#lib/accounts/public.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
   import { goto } from '$app/navigation';
-  import { fetchChat, roleName, type Chat, type ChatResult } from '#lib/chats/api.ts';
+  import { roleName } from '#lib/chats/api.ts';
   import CreateOrderForm from '#lib/components/CreateOrderForm.svelte';
   import { formatUah } from '#lib/listings/catalog.ts';
-  import { fetchChatOrders, statusLabel, type Order } from '#lib/orders/api.ts';
+  import { statusLabel } from '#lib/orders/api.ts';
+  import type { PageProps } from './$types';
 
-  let result: ChatResult<Chat> | null = $state(null);
-  let orders: Order[] = $state([]);
+  let { data }: PageProps = $props();
+  const loaded = $derived(
+    data.loaded?.accountId === session.account?.id ? data.loaded?.value : null,
+  );
+  const result = $derived(loaded?.chat);
+  const orders = $derived(loaded?.orders.ok ? loaded.orders.value : []);
   let creating = $state(false);
 
   $effect(() => {
-    const id = page.params.id;
-    if (!session.account || !id) return;
-    result = null;
-    orders = [];
+    void data.loaded;
     creating = false;
-    fetchChat(id).then((next) => {
-      if (page.params.id === id) result = next;
-    });
-    fetchChatOrders(id).then((next) => {
-      if (page.params.id === id && next.ok) orders = next.value;
-    });
   });
 
-  // FR-031: only the listing owner records orders, and only while the listing takes them.
-  const isOwner = $derived.by(() => {
-    const current = result as ChatResult<Chat> | null;
-    return !!(current?.ok && current.value.listing?.owner_id === session.account?.id);
-  });
+  // FR-031: only the listing owner records orders.
+  const isOwner = $derived(result?.ok && result.value.listing?.owner_id === session.account?.id);
 
   const stateLabel = (status: string) =>
     ({ paused: 'Paused', expired: 'Expired', soft_deleted: 'Deleted' })[status] ?? null;
@@ -41,7 +35,7 @@
   >
 </svelte:head>
 
-<div class="container page-content">
+<div class="container page-content" class:is-loading={!session.restored}>
   <a class="text-link chat-back" href="/chats"><Icon name="chevron" size={16} /> All chats</a>
 
   {#if !session.account && session.restored}
@@ -62,7 +56,9 @@
           >{chat.counterpart.display_name.slice(0, 2).toUpperCase()}</span
         >
         <div>
-          <h1 id="chat-title">Chat with {chat.counterpart.display_name}</h1>
+          <h1 id="chat-title">
+            Chat with <a href={profileHref(chat.counterpart)}>{chat.counterpart.display_name}</a>
+          </h1>
           <p class="field-hint">
             {roleName(chat.counterpart.role)} ·
             {#if chat.listing}
@@ -106,7 +102,7 @@
       {#if creating}
         <CreateOrderForm
           chatId={chat.id}
-          oncreated={(order) => goto(`/orders/${order.id}`)}
+          oncreated={(order) => goto(orderHref(order.id))}
           oncancel={() => (creating = false)}
         />
       {/if}
@@ -120,7 +116,7 @@
         <ul class="order-list">
           {#each orders as order (order.id)}
             <li>
-              <a class="chat-row" href={`/orders/${order.id}`}>
+              <a class="chat-row" href={orderHref(order.id)}>
                 <span class="chat-row-text">
                   <strong>{formatUah(Number(order.price_uah))}</strong>
                   <span>{order.details}</span>

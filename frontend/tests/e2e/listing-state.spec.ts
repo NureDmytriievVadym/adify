@@ -1,3 +1,4 @@
+import { chatHref } from '#lib/routing/record-paths.ts';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -181,7 +182,7 @@ test('a paused listing takes no new orders but still opens a chat (FR-026)', asy
 
   await page.getByRole('button', { name: /Start chat/ }).click();
 
-  await expect(page).toHaveURL(`/chats/${CHAT_ID}`);
+  await expect(page).toHaveURL(chatHref(CHAT_ID));
   await expect(page.locator('.listing-state')).toHaveText('Paused');
   expect(calls).toEqual(['chat']);
 });
@@ -202,7 +203,7 @@ test('an active listing lets other users start a chat', async ({ page }) => {
 
   await page.getByRole('button', { name: /Start chat/ }).click();
 
-  await expect(page).toHaveURL(`/chats/${CHAT_ID}`);
+  await expect(page).toHaveURL(chatHref(CHAT_ID));
   expect(calls).toEqual(['chat']);
 });
 
