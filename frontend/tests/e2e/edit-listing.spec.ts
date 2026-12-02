@@ -243,6 +243,7 @@ test('the owner finds the edit action on the listing and in my listings', async 
 
   await expect(page.getByRole('link', { name: 'Edit listing' })).toHaveAttribute('href', editPage);
   await expect(page.getByRole('link', { name: 'Reveal phone number' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Report listing' })).toHaveCount(0);
 
   await page.goto('/listings/mine');
   await expect(
@@ -254,6 +255,7 @@ test('other users cannot edit the listing', async ({ page }) => {
   await mockApi(page, { owner: false });
   await page.goto(`/listings/${LISTING_ID}`);
   await expect(page.getByRole('link', { name: 'Edit listing' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Report listing' })).toBeVisible();
 
   await page.goto(editPage);
   await expect(page.getByRole('heading', { name: 'This is not your listing' })).toBeVisible();

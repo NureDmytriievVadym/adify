@@ -1,6 +1,7 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { ListingStatus, ListingType } from '#lib/listings/api.ts';
+import type { ChatMessage } from './messages.ts';
 
 export interface Chat {
   id: string;
@@ -18,6 +19,7 @@ export interface Chat {
     role: 'customer' | 'provider';
   };
   created_at: string;
+  messages?: ChatMessage[];
 }
 
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; message: string };

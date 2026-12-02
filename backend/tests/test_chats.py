@@ -166,6 +166,60 @@ async def test_both_participants_see_the_chat(client: AsyncClient, customer, pro
     assert opened.json()["counterpart"]["display_name"] == "Test customer 11"
 
 
+async def test_unread_chat_count_tracks_only_messages_marked_by_the_recipient(
+    client: AsyncClient, sessionmaker, customer, provider, offer
+):
+    started = await client.post(f"/api/v1/listings/{offer}/chats", headers=customer)
+    chat_id = started.json()["id"]
+    chat_url = f"/api/v1/chats/{chat_id}"
+    count_url = "/api/v1/chats/unread-count"
+    first = await client.post(
+        f"{chat_url}/messages", headers=provider, json={"text": "First message"}
+    )
+    second = await client.post(
+        f"{chat_url}/messages", headers=provider, json={"text": "Second message"}
+    )
+    assert first.status_code == second.status_code == 201
+    first_id = first.json()["id"]
+    second_id = second.json()["id"]
+
+    outsider = await sign_up(client, sessionmaker, "customer", "third@example.com", "+380675555555")
+    first_read = {"message_ids": [first_id]}
+    assert (await client.get(count_url)).status_code == 401
+    assert (await client.get(count_url, headers=outsider)).json() == {"count": 0, "by_chat": {}}
+    assert (await client.get(count_url, headers=provider)).json() == {"count": 0, "by_chat": {}}
+    assert (
+        await client.post(f"{chat_url}/read", headers=outsider, json=first_read)
+    ).status_code == 403
+    assert (
+        await client.post(f"{chat_url}/read", headers=provider, json=first_read)
+    ).status_code == 204
+
+    opened = await client.get(chat_url, headers=customer)
+    assert [message["unread"] for message in opened.json()["messages"]] == [True, True]
+    assert (await client.get(count_url, headers=customer)).json() == {
+        "count": 2,
+        "by_chat": {chat_id: 2},
+    }
+    for _ in range(2):
+        marked = await client.post(f"{chat_url}/read", headers=customer, json=first_read)
+        assert marked.status_code == 204
+        assert (await client.get(count_url, headers=customer)).json() == {
+            "count": 1,
+            "by_chat": {chat_id: 1},
+        }
+    latest = await client.get(f"{chat_url}/messages", headers=customer)
+    assert [(item["id"], item["unread"]) for item in latest.json()] == [
+        (first_id, False),
+        (second_id, True),
+    ]
+    marked = await client.post(
+        f"{chat_url}/read", headers=customer, json={"message_ids": [second_id]}
+    )
+    assert marked.status_code == 204
+    assert (await client.get(count_url, headers=customer)).json() == {"count": 0, "by_chat": {}}
+
+
 async def test_only_participants_open_a_chat(client: AsyncClient, sessionmaker, customer, offer):
     started = (await client.post(f"/api/v1/listings/{offer}/chats", headers=customer)).json()
     outsider = await sign_up(client, sessionmaker, "customer", "third@example.com", "+380675555555")
