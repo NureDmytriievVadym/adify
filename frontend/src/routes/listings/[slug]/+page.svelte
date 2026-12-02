@@ -26,6 +26,7 @@
   } from '#lib/listings/api.ts';
   import ListingArtwork from '#lib/components/ListingArtwork.svelte';
   import PreviewNotice from '#lib/components/PreviewNotice.svelte';
+  import ReportButton from '#lib/reports/ReportButton.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
 
@@ -89,7 +90,7 @@
     return {
       id: listing.id,
       ownerId: listing.owner.id,
-      ownerHref: profileHref(listing.owner),
+      ownerHref: profileHref(listing.owner, 'listings'),
       sample: false,
       categoryId: listing.category,
       type: listing.type,
@@ -493,6 +494,11 @@
                   ? 'Sign in to reveal the owner’s phone number or start a chat. Email addresses are never shown to other users.'
                   : 'Revealing the phone number and starting a chat need a verified email address and phone number. Email addresses are never shown to other users.'}
             </p>
+          {/if}
+          {#if view.id && session.restored && view.ownerId !== session.account?.id}
+            {#key view.id}
+              <ReportButton targetType="listing" targetId={view.id} />
+            {/key}
           {/if}
         </div>
         <div class="sidebar-note">

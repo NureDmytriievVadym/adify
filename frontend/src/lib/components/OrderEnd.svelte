@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import ConfirmDialog, { type Confirmation } from './ConfirmDialog.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
   import { formatUah } from '#lib/listings/catalog.ts';
@@ -6,7 +7,17 @@
 
   // FR-046, FR-047 (ADY-025, ADY-026): before work starts the customer may cancel and the
   // provider may reject the order; Mono releases any held funds. Ended orders say why.
-  let { order, onchange }: { order: Order; onchange: (order: Order) => void } = $props();
+  let {
+    order,
+    onchange,
+    primaryAction,
+    primaryPending = false,
+  }: {
+    order: Order;
+    onchange: (order: Order) => void;
+    primaryAction?: Snippet<[boolean]>;
+    primaryPending?: boolean;
+  } = $props();
 
   let busy = $state(false);
   let error: string | null = $state(null);
@@ -16,6 +27,8 @@
   const endable = $derived(
     (order.status === 'awaiting_payment' || order.status === 'paid') && !order.work_started_at,
   );
+  const canCancel = $derived(endable && order.customer.id === me);
+  const canReject = $derived(endable && order.provider.id === me);
   const held = $derived(order.status === 'paid');
   const price = $derived(formatUah(Number(order.price_uah)));
 
@@ -57,28 +70,26 @@
   const on = $derived(order.canceled_at ? ` on ${formatMoment(order.canceled_at)}` : '');
 </script>
 
-{#if endable && order.customer.id === me}
-  <h2 class="account-title">Cancel the order</h2>
-  <p class="field-hint">
-    You can cancel until the provider starts work{held
-      ? '; Mono then releases the held funds back to your card'
-      : ''}.
-  </p>
+{#if primaryAction || canCancel || canReject}
+  <div class="order-actions">
+    {@render primaryAction?.(busy)}
+    {#if canCancel}
+      <button
+        type="button"
+        class="button button-outline"
+        disabled={busy || primaryPending}
+        onclick={confirmCancel}>{busy ? 'Canceling…' : 'Cancel order'}</button
+      >
+    {:else if canReject}
+      <button
+        type="button"
+        class="button button-outline"
+        disabled={busy || primaryPending}
+        onclick={confirmReject}>{busy ? 'Rejecting…' : 'Reject order'}</button
+      >
+    {/if}
+  </div>
   {#if error}<p class="form-alert" role="alert">{error}</p>{/if}
-  <button type="button" class="button button-outline" disabled={busy} onclick={confirmCancel}
-    >{busy ? 'Canceling…' : 'Cancel order'}</button
-  >
-{:else if endable && order.provider.id === me}
-  <h2 class="account-title">Reject the order</h2>
-  <p class="field-hint">
-    If you cannot fulfil this order, reject it before you start work{held
-      ? '; Mono then releases the held funds back to the customer'
-      : ''}.
-  </p>
-  {#if error}<p class="form-alert" role="alert">{error}</p>{/if}
-  <button type="button" class="button button-outline" disabled={busy} onclick={confirmReject}
-    >{busy ? 'Rejecting…' : 'Reject order'}</button
-  >
 {:else if order.status === 'in_progress' && order.customer.id === me}
   <p class="field-hint">
     Work has started, so the order can no longer be canceled. If something goes wrong, you will be
@@ -99,3 +110,11 @@
 {/if}
 
 <ConfirmDialog {confirmation} onclose={() => (confirmation = null)} />
+
+<style>
+  .order-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+</style>

@@ -159,6 +159,7 @@ async function mockApi(page: Page, viewer: 'customer' | 'provider') {
 }
 
 test('a participant adds a stage with a deadline and completes it', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-14T12:00:00Z'));
   await mockApi(page, 'provider');
   await page.goto(`/orders/${ORDER_ID}`);
 

@@ -269,6 +269,13 @@ test('the customer completes the order and publishes a review on the provider pr
   await expect(page.getByRole('heading', { name: 'Rating', exact: true })).toBeVisible();
   await expect(page.getByLabel('4.0 out of 5 stars')).toBeVisible();
   await expect(page.getByText('Great collaboration.')).toBeVisible();
+  const reportUser = page.getByRole('button', { name: 'Report user' });
+  await expect(reportUser).toHaveText('Report user');
+  await reportUser.click();
+  const reportDialog = page.getByRole('dialog', { name: 'Report user' });
+  await expect(reportDialog).toBeVisible();
+  await reportDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Report review' })).toHaveCount(0);
 
   const tabs = page.getByRole('navigation', { name: 'Profile sections' });
   await tabs.getByRole('link', { name: 'Listings' }).click();
@@ -283,6 +290,7 @@ test('the customer completes the order and publishes a review on the provider pr
   await page.getByRole('link', { name: customer.display_name, exact: true }).click();
   await expect(page).toHaveURL('/profiles/olena-koval');
   await expect(page.getByRole('region', { name: 'Public listings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Report user' })).toHaveCount(0);
 });
 
 test('a step canceled in its confirmation is not applied', async ({ page }) => {

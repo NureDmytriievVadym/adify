@@ -174,7 +174,10 @@ test('the listing owner creates an order with two stages', async ({ page }) => {
   }
 
   await expect(page).toHaveURL(orderHref(ORDER_ID));
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3,000 UAH');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Your brand on a design journal',
+  );
+  await expect(page.getByText('3,000 UAH', { exact: true })).toBeVisible();
   await expect(page.locator('.order-state')).toHaveText('Awaiting payment');
   await expect(page.getByText('Banner goes live')).toBeVisible();
   await expect(page.getByText('Placement report')).toBeVisible();
@@ -237,4 +240,26 @@ test('an order of an ad request without requirements says so', async ({ page }) 
   );
   const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
   expect(audit.violations).toEqual([]);
+});
+
+test('the order summary sits beside the work on desktop and below it on mobile', async ({
+  page,
+}) => {
+  await mockApi(page, { viewer: 'provider', listingType: 'request' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/orders/${ORDER_ID}`);
+
+  const payment = page.getByRole('region', { name: 'Payment' });
+  const summary = page.getByRole('complementary', { name: 'Order summary' });
+  await expect(summary).toBeVisible();
+  const desktopPayment = (await payment.boundingBox())!;
+  const desktopSummary = (await summary.boundingBox())!;
+  expect(desktopSummary.x).toBeGreaterThanOrEqual(desktopPayment.x + desktopPayment.width);
+  expect(desktopSummary.y).toBe(desktopPayment.y);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobilePayment = (await payment.boundingBox())!;
+  const mobileSummary = (await summary.boundingBox())!;
+  expect(mobileSummary.x).toBe(mobilePayment.x);
+  expect(mobileSummary.y).toBeGreaterThan(mobilePayment.y + mobilePayment.height);
 });

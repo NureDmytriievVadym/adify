@@ -2,6 +2,7 @@
   import { profileHref } from '#lib/accounts/public.ts';
   import ProfileTabs from '#lib/components/ProfileTabs.svelte';
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
+  import ReportButton from '#lib/reports/ReportButton.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
   import type { LayoutData } from './$types';
 
@@ -32,7 +33,14 @@
     <section class="register-card profile-card" aria-labelledby="profile-title">
       <div>
         <span class="eyebrow">ADIFY PROFILE</span>
-        <h1 id="profile-title">{account.display_name}</h1>
+        <div class="profile-heading">
+          <h1 id="profile-title">{account.display_name}</h1>
+          {#if session.restored && session.account?.id !== account.id}
+            {#key account.id}
+              <ReportButton targetType="account" targetId={account.id} />
+            {/key}
+          {/if}
+        </div>
         <p class="field-hint">{account.role === 'provider' ? 'Provider' : 'Customer'}</p>
       </div>
 
@@ -78,13 +86,20 @@
                     >
                     <time datetime={review.created_at}>{reviewDate(review.created_at)}</time>
                   </div>
-                  <div class="profile-review-rating">
-                    <span class="rating-stars" aria-label={`${review.rating} out of 5 stars`}
-                      >{stars(review.rating)}</span
-                    >
-                    <strong>{review.rating}/5</strong>
+                  <div class="profile-review-body">
+                    <div class="profile-review-content">
+                      <div class="profile-review-rating">
+                        <span class="rating-stars" aria-label={`${review.rating} out of 5 stars`}
+                          >{stars(review.rating)}</span
+                        >
+                        <strong>{review.rating}/5</strong>
+                      </div>
+                      {#if review.text}<p class="profile-review-text">{review.text}</p>{/if}
+                    </div>
+                    {#if session.restored && session.account?.id !== review.author_id}
+                      <ReportButton targetType="review" targetId={review.id} />
+                    {/if}
                   </div>
-                  {#if review.text}<p class="profile-review-text">{review.text}</p>{/if}
                 </li>
               {/each}
             </ol>
@@ -125,10 +140,19 @@
     margin-inline: auto;
   }
 
+  .profile-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
   .profile-card h1 {
     margin: 8px 0 4px;
     font-size: clamp(32px, 6vw, 48px);
     letter-spacing: -1.5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .profile-card > div:first-child .field-hint {
@@ -202,24 +226,37 @@
   }
 
   .profile-review-heading {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 4px 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
     margin-bottom: 12px;
     font-size: 13px;
     font-weight: 600;
   }
 
-  .profile-review-heading a {
+  .profile-review-heading > a {
+    justify-self: start;
     text-decoration: underline;
     text-decoration-color: var(--line);
     text-underline-offset: 3px;
+    overflow-wrap: anywhere;
   }
 
   .profile-review-heading time {
     color: var(--muted);
     font-weight: 400;
+  }
+
+  .profile-review-body {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .profile-review-content {
+    flex: 1;
+    min-width: 0;
   }
 
   .profile-review-rating {
@@ -243,6 +280,7 @@
     font-size: 14px;
     line-height: 1.6;
     white-space: pre-line;
+    overflow-wrap: anywhere;
   }
 
   @media (max-width: 640px) {
