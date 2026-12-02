@@ -137,6 +137,11 @@ async function mockApi(page: Page, options: MockOptions = {}) {
 
 const editPage = `/listings/${LISTING_ID}/edit`;
 
+test.beforeEach(async ({ page }) => {
+  // Keep the active listing fixture within its validity period.
+  await page.clock.setFixedTime(new Date('2026-11-15T12:00:00Z'));
+});
+
 test('the owner edits the title and price and sees them on the listing page', async ({ page }) => {
   const api = await mockApi(page);
   await page.goto(editPage);
