@@ -59,6 +59,11 @@ export interface Order {
     requires_creatives: boolean;
   };
   listing: { id: string; title: string; type: ListingType };
+  // FR-126: the customer's https link and the UTM tracking link the API builds from it.
+  destination_url: string | null;
+  tracking_url: string | null;
+  // Only the customer can change it, and not while the order is disputed or has ended.
+  destination_editable: boolean;
   chat_id: string | null;
   is_listing_owner: boolean;
   customer: Party;
@@ -129,11 +134,15 @@ export const formatDay = (day: string) =>
     new Date(`${day}T00:00:00`),
   );
 
-async function request<T>(path: string, body?: object | FormData): Promise<OrderResult<T>> {
+async function request<T>(
+  path: string,
+  body?: object | FormData,
+  method = body ? 'POST' : 'GET',
+): Promise<OrderResult<T>> {
   const isForm = body instanceof FormData;
   try {
     const response = await fetch(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: {
         Authorization: `Bearer ${session.accessToken}`,
         ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
@@ -174,6 +183,32 @@ export const answerChangeRequest = (orderId: string, requestId: string, agree: b
   request<Order>(
     `/orders/${orderId}/change-requests/${requestId}/${agree ? 'agree' : 'decline'}`,
     {},
+  );
+
+// FR-126: only https links of up to 2,048 characters; an empty value removes the link.
+export const MAX_DESTINATION_LENGTH = 2048;
+
+export function validateDestination(value: string): string | null {
+  const link = value.trim();
+  if (!link) return null;
+  if (link.length > MAX_DESTINATION_LENGTH) return 'The link can be at most 2,048 characters long.';
+  if (!/^https:\/\//i.test(link)) return 'Enter a link that starts with https://.';
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return 'Enter a valid link, for example https://example.com/page.';
+  }
+  if (/\s/.test(link) || !url.hostname || url.username || url.password)
+    return 'Enter a valid link, for example https://example.com/page.';
+  return null;
+}
+
+export const setDestinationLink = (orderId: string, link: string) =>
+  request<Order>(
+    `/orders/${orderId}/destination-link`,
+    { destination_url: link.trim() || null },
+    'PUT',
   );
 
 // FR-037: either participant can add stages and mark them complete while work is active.

@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import OrderDestination from '#lib/components/OrderDestination.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
@@ -228,6 +229,8 @@
       {/if}
 
       <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
+
+      <OrderDestination {order} onchange={(next) => (result = { ok: true, value: next })} />
 
       <OrderStages {order} onchange={(next) => (result = { ok: true, value: next })} />
 

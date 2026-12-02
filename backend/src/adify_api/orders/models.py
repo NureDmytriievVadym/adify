@@ -76,6 +76,8 @@ class Order(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     deadline: Mapped[date | None] = mapped_column(Date)
     requirements: Mapped[dict] = mapped_column(JSON)
+    # FR-126: where the ad should lead, set by the customer; the tracking link is derived.
+    destination_url: Mapped[str | None] = mapped_column(String(2048))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # FR-038: when Mono confirmed the hold; the 7-day start timeout (ADY-021) counts from it.
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

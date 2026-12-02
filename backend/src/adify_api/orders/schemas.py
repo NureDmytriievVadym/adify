@@ -19,6 +19,7 @@ from adify_api.listings.models import ListingCategory, ListingType
 from adify_api.listings.schemas import Amount, OwnerResponse, Spec
 from adify_api.orders.creatives import work_start_blocker
 from adify_api.orders.models import ChangeRequestStatus, Order, OrderStatus
+from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
 
 Details = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 ChangeMessage = Annotated[
@@ -42,6 +43,20 @@ class ChangeRequestResponse(BaseModel):
     status: ChangeRequestStatus
     created_at: datetime
     answered_at: datetime | None
+
+
+class DestinationLinkUpdate(BaseModel):
+    """FR-126: the customer's destination link; ``null`` or an empty string removes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    destination_url: str | None
+
+    @field_validator("destination_url")
+    @classmethod
+    def https_link(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        return check_destination_url(value) if value else None
 
 
 StageTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -152,6 +167,11 @@ class OrderResponse(BaseModel):
     deadline: date | None
     stages: list[StageResponse]
     requirements: RequirementsSnapshot
+    # FR-126: the customer's link and the UTM-tagged tracking link built from it. Whether the
+    # viewer may change it depends on their role and the order's state.
+    destination_url: str | None
+    tracking_url: str | None
+    destination_editable: bool
     listing: OrderListing
     chat_id: uuid.UUID | None
     is_listing_owner: bool
@@ -197,6 +217,13 @@ class OrderResponse(BaseModel):
                 for s in order.stages
             ],
             requirements=RequirementsSnapshot.model_validate(order.requirements),
+            destination_url=order.destination_url,
+            tracking_url=(
+                tracking_url(order.destination_url, order.requirements["category"], order.id)
+                if order.destination_url
+                else None
+            ),
+            destination_editable=can_edit_destination(order, viewer.id),
             listing=OrderListing(
                 id=order.listing.id, title=order.listing.title, type=order.listing.type
             ),

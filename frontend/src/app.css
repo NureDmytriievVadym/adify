@@ -5735,3 +5735,38 @@ body {
   font-size: 13px;
   line-height: 1.5;
 }
+
+.destination-form {
+  display: grid;
+  gap: 16px;
+}
+.destination-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.destination-value,
+.tracking-link {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.tracking-box {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+.tracking-title {
+  margin: 0;
+  font-size: 15px;
+}
+.tracking-link {
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}

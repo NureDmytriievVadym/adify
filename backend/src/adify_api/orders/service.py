@@ -10,6 +10,7 @@ from adify_api.listings.models import Listing
 from adify_api.listings.service import ListingError, ensure_accepts_orders
 from adify_api.orders.models import Order, OrderStage, OrderStatus
 from adify_api.orders.schemas import OrderCreate
+from adify_api.orders.tracking import can_edit_destination
 
 
 class OrderError(Exception):
@@ -62,6 +63,26 @@ async def create_order(
         ],
     )
     session.add(order)
+    await session.commit()
+    await session.refresh(order)
+    return order
+
+
+async def set_destination_link(
+    session: AsyncSession, order: Order, account: Account, destination_url: str | None
+) -> Order:
+    """FR-126: the customer sets, changes, or removes the order's destination link."""
+    if account.id != order.customer_id:
+        raise OrderError(
+            403, "not_order_customer", "Only the customer can set the destination link."
+        )
+    if not can_edit_destination(order, account.id):
+        raise OrderError(
+            409,
+            "destination_locked",
+            "The destination link cannot be changed while the order is disputed or after it ended.",
+        )
+    order.destination_url = destination_url
     await session.commit()
     await session.refresh(order)
     return order

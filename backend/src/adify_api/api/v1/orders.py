@@ -17,7 +17,13 @@ from adify_api.core.config import get_settings
 from adify_api.core.db import get_session
 from adify_api.orders import review, service, work, workflow
 from adify_api.orders.models import Order
-from adify_api.orders.schemas import ChangeRequestCreate, OrderCreate, OrderResponse, StageInput
+from adify_api.orders.schemas import (
+    ChangeRequestCreate,
+    DestinationLinkUpdate,
+    OrderCreate,
+    OrderResponse,
+    StageInput,
+)
 from adify_api.orders.service import OrderError
 from adify_api.payments.mono import MonoClient, get_mono
 
@@ -92,6 +98,29 @@ async def get_order(
     except OrderError as error:
         raise http_error(error) from None
     return OrderResponse.for_viewer(order, account)
+
+
+@router.put(
+    "/orders/{order_id}/destination-link",
+    response_model=OrderResponse,
+    responses=ERRORS
+    | {
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "The order is disputed or has ended",
+        }
+    },
+)
+async def set_destination_link(
+    order_id: uuid.UUID, data: DestinationLinkUpdate, account: VerifiedAccount, session: SessionDep
+) -> OrderResponse:
+    """FR-126: the customer sets an https destination link; the tracking link is derived."""
+    return await _act(
+        session,
+        order_id,
+        account,
+        lambda order: service.set_destination_link(session, order, account, data.destination_url),
+    )
 
 
 @router.post(
