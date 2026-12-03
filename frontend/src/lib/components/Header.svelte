@@ -46,7 +46,17 @@
         {/each}
       </div>
       <div class="header-actions">
-        {#if session.account}
+        {#if session.account?.role === 'administrator'}
+          <a
+            class="sign-in-link"
+            href="/admin/settings"
+            aria-current={page.url.pathname.startsWith('/admin/settings') ? 'page' : undefined}
+            >Platform settings</a
+          >
+          <a class="button button-dark button-small" href="/account"
+            >My account <Icon name="arrow" size={16} /></a
+          >
+        {:else if session.account}
           <a class="sign-in-link" href="/chats">Chats</a>
           <a class="sign-in-link" href="/listings/mine">My listings</a>
           <a class="sign-in-link" href="/listings/new">New listing</a>

@@ -5735,3 +5735,99 @@ body {
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* FR-113, FR-116: platform settings */
+.settings-page .register-card + .register-card {
+  margin-top: 24px;
+}
+
+.settings-group {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-group legend {
+  padding: 0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.setting-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.form-field .setting-input input {
+  max-width: 140px;
+}
+
+.setting-unit {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.settings-notice {
+  padding: 12px 14px;
+  border-radius: 3px;
+  background: var(--night);
+  color: var(--paper);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-notice p,
+.settings-notice ul {
+  margin: 0;
+}
+
+.settings-notice ul {
+  padding-left: 18px;
+}
+
+.settings-notice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.settings-history table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.settings-history th,
+.settings-history td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.settings-history th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.settings-history td:first-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .settings-history table {
+    min-width: 480px;
+  }
+}

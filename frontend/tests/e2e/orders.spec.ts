@@ -68,6 +68,10 @@ async function mockApi(page: Page, { viewer, listingType = 'offer', status = 'ac
           status: 'awaiting_payment',
           details: body.details,
           price_uah: `${Number(body.price_uah).toFixed(2)}`,
+          // FR-113: the commission in effect when the order was created.
+          commission_percent: '12.00',
+          platform_fee_uah: (Number(body.price_uah) * 0.12).toFixed(2),
+          provider_payout_uah: (Number(body.price_uah) * 0.88).toFixed(2),
           deadline: body.deadline,
           stages: (body.stages as { title: string; deadline: string }[]).map((stage, index) => ({
             ...stage,
@@ -162,6 +166,8 @@ test('the listing owner creates an order with two stages', async ({ page }) => {
   await expect(page).toHaveURL(`/orders/${ORDER_ID}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('3,000 UAH');
   await expect(page.locator('.order-state')).toHaveText('Awaiting payment');
+  await expect(page.getByText('12% · 360 UAH')).toBeVisible();
+  await expect(page.getByText('2,640 UAH')).toBeVisible();
   await expect(page.getByText('Banner goes live')).toBeVisible();
   await expect(page.getByText('Placement report')).toBeVisible();
   await expect(page.getByText('728 x 90 px')).toBeVisible();
