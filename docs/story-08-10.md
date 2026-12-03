@@ -55,8 +55,8 @@ Errors use the shared `{"detail": [{"loc", "msg", "type"}]}` shape:
 | 403    | `role_not_allowed`                          | A provider creating a request, or the reverse  |
 | 403    | `not_listing_owner`                         | Changing attachments of someone else's listing |
 | 404    | `listing_not_found`, `attachment_not_found` | Unknown id                                     |
-| 409    | `too_many_attachments`                      | More than 5 files on one listing               |
-| 413    | `attachment_too_large`                      | A file over 10 MB                              |
+| 409    | `too_many_attachments`                      | More files than the limit (default 5)          |
+| 413    | `attachment_too_large`                      | A file over the size limit (default 10 MB)     |
 | 415    | `attachment_type_not_allowed`               | Not JPG, PNG, GIF, WebP, MP4, or PDF           |
 | 422    | `attachment_empty` and validation types     | Empty file, or invalid fields                  |
 
@@ -70,8 +70,8 @@ details never include the owner's email address or phone number.
 Migration `0003` adds `listings` (owner, type, category, title, description,
 `price`, `delivery_days`, `specs` JSON) and `listing_attachments` (metadata). The
 bytes are written to `ADIFY_STORAGE_DIR` (default `storage`, a Docker volume
-mounted at `/app/storage`), limited by `ADIFY_MAX_ATTACHMENT_BYTES` and
-`ADIFY_MAX_ATTACHMENTS`.
+mounted at `/app/storage`), limited by the attachment limits administrators set on **Platform settings**
+(default 5 files of 10 MB; see [platform settings](story-platform-settings.md)).
 
 ## Web
 

@@ -26,6 +26,7 @@ from adify_api.orders.schemas import (
 )
 from adify_api.orders.service import OrderError
 from adify_api.payments.mono import MonoClient, get_mono
+from adify_api.platform_settings.service import current_settings
 
 router = APIRouter(tags=["Orders"])
 
@@ -42,6 +43,11 @@ ERRORS = {
 def http_error(error: OrderError) -> HTTPException:
     detail = [{"loc": ["body"], "msg": error.msg, "type": error.type}]
     return HTTPException(status_code=error.status_code, detail=detail)
+
+
+async def _view(session: AsyncSession, order: Order, account: Account) -> OrderResponse:
+    """The order for one participant, with the timeouts in effect now (FR-113)."""
+    return OrderResponse.for_viewer(order, account, await current_settings(session))
 
 
 @router.post(
@@ -67,7 +73,7 @@ async def create_order(
         raise chat_http_error(error) from None
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    return await _view(session, order, account)
 
 
 @router.get("/chats/{chat_id}/orders", response_model=list[OrderResponse], responses=ERRORS)
@@ -79,13 +85,17 @@ async def chat_orders(
         chat = await chats.get_chat(session, chat_id, account)
     except ChatError as error:
         raise chat_http_error(error) from None
-    return [OrderResponse.for_viewer(o, account) for o in await service.chat_orders(session, chat)]
+    settings = await current_settings(session)
+    orders = await service.chat_orders(session, chat)
+    return [OrderResponse.for_viewer(o, account, settings) for o in orders]
 
 
 @router.get("/orders", response_model=list[OrderResponse], responses=ERRORS)
 async def my_orders(account: CurrentAccount, session: SessionDep) -> list[OrderResponse]:
     """The signed-in user's orders as customer or provider, newest first."""
-    return [OrderResponse.for_viewer(o, account) for o in await service.my_orders(session, account)]
+    settings = await current_settings(session)
+    orders = await service.my_orders(session, account)
+    return [OrderResponse.for_viewer(o, account, settings) for o in orders]
 
 
 @router.get("/orders/{order_id}", response_model=OrderResponse, responses=ERRORS)
@@ -97,7 +107,7 @@ async def get_order(
         order = await service.get_order(session, order_id, account)
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    return await _view(session, order, account)
 
 
 @router.put(
@@ -151,7 +161,7 @@ async def start_work(
         order = await workflow.start_work(session, order, account, mono)
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    return await _view(session, order, account)
 
 
 REVIEW_ERRORS = ERRORS | {
@@ -174,7 +184,7 @@ async def _act(
         order = await action(order)
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    return await _view(session, order, account)
 
 
 @router.post("/orders/{order_id}/review", response_model=OrderResponse, responses=REVIEW_ERRORS)

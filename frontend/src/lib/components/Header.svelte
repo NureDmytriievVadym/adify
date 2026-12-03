@@ -14,6 +14,12 @@
     { href: '/how-it-works', label: 'How it works' },
     { href: '/orders', label: 'Orders preview' },
   ];
+  // FR-113, FR-114, FR-121: the administration pages.
+  const adminLinks = [
+    { href: '/admin/settings', label: 'Platform settings' },
+    { href: '/admin/categories', label: 'Categories' },
+    { href: '/admin/validation', label: 'Validation rules' },
+  ];
 </script>
 
 <svelte:window
@@ -46,7 +52,19 @@
         {/each}
       </div>
       <div class="header-actions">
-        {#if session.account}
+        {#if session.account?.role === 'administrator'}
+          {#each adminLinks as link (link.href)}
+            <a
+              class="sign-in-link"
+              href={link.href}
+              aria-current={page.url.pathname.startsWith(link.href) ? 'page' : undefined}
+              >{link.label}</a
+            >
+          {/each}
+          <a class="button button-dark button-small" href="/account"
+            >My account <Icon name="arrow" size={16} /></a
+          >
+        {:else if session.account}
           <a class="sign-in-link" href="/chats">Chats</a>
           <a class="sign-in-link" href="/listings/mine">My listings</a>
           <a class="sign-in-link" href="/listings/new">New listing</a>

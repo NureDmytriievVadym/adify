@@ -1,4 +1,6 @@
-import { categories } from './catalog.ts';
+// FR-114: categories change at run time, so any well-formed slug is kept; the API simply
+// finds nothing for one that does not exist.
+const CATEGORY_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type ListingSort = 'newest' | 'oldest' | 'price_asc' | 'price_desc';
 export type ListingTypeValue = 'offer' | 'request';
@@ -58,7 +60,8 @@ export function filtersFromParams(params: {
   const sort = params.get('sort');
   filters.q = text(params.get('q'));
   filters.type = type === 'offer' || type === 'request' ? type : undefined;
-  filters.category = categories.some((item) => item.id === category) ? category! : undefined;
+  filters.category =
+    category && category.length <= 40 && CATEGORY_SLUG.test(category) ? category : undefined;
   filters.priceMin = money(params.get('price_min'));
   filters.priceMax = money(params.get('price_max'));
   filters.deliveryMax = digits(params.get('delivery_max'), 365);

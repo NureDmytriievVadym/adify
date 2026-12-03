@@ -4,11 +4,14 @@ from fastapi import APIRouter
 
 from adify_api.api.v1.accounts import router as accounts_router
 from adify_api.api.v1.auth import router as auth_router
+from adify_api.api.v1.categories import router as categories_router
 from adify_api.api.v1.chats import router as chats_router
 from adify_api.api.v1.health import router as health_router
 from adify_api.api.v1.listings import router as listings_router
 from adify_api.api.v1.orders import router as orders_router
 from adify_api.api.v1.payments import router as payments_router
+from adify_api.api.v1.platform_settings import router as platform_settings_router
+from adify_api.api.v1.validation_rules import router as validation_rules_router
 from adify_api.api.v1.verification import router as verification_router
 
 router = APIRouter(prefix="/api/v1")
@@ -20,3 +23,6 @@ router.include_router(listings_router)
 router.include_router(chats_router)
 router.include_router(orders_router)
 router.include_router(payments_router)
+router.include_router(platform_settings_router)
+router.include_router(categories_router)
+router.include_router(validation_rules_router)

@@ -16,9 +16,8 @@ class Settings(BaseSettings):
     refresh_token_days: int = 30
     refresh_cookie_secure: bool = False
     # Local disk for listing attachments; a deployment should mount durable storage here.
+    # Their count and size limits are platform settings (FR-113, adify_api.platform_settings).
     storage_dir: str = "storage"
-    max_attachment_bytes: int = 10 * 1024 * 1024
-    max_attachments: int = 5
     # The create form and demo data start with this many days; the owner chooses the
     # actual FR-021 expiry date.
     listing_lifetime_days: int = 30
@@ -54,9 +53,8 @@ class Settings(BaseSettings):
     # Public base URL of this API that Mono can reach for webhooks. Left empty locally,
     # where the order page syncs the invoice status from Mono instead.
     api_public_url: str = ""
-    # FR-132: a paid order the provider has not started is canceled after this many days.
-    # Mono cancels an unfinalized hold after 9 days, so the platform must act first.
-    paid_order_start_timeout_days: int = 7
+    # Order timeouts and the commission are platform settings an administrator changes
+    # without a deployment (FR-113, adify_api.platform_settings).
 
 
 @lru_cache

@@ -1,4 +1,4 @@
-"""Development-only demo data: six accounts, thirteen listings, and one active order.
+"""Development-only demo data: seven accounts, thirteen listings, and one active order.
 
 Run inside the backend container while the development stack is up:
 
@@ -7,7 +7,13 @@ Run inside the backend container while the development stack is up:
 
 Re-running is safe: accounts are matched by email and listings by a deterministic
 UUID, so existing demo rows are left untouched. ``--reset`` removes only rows this
-script created (accounts with ``@demo.adify.app`` emails, their listings and orders).
+script created (accounts with ``@demo.adify.app`` emails, their listings and orders, and
+the audit entries of the demo administrator).
+
+The administrator account opens the platform settings at /admin/settings (FR-113), the ad
+categories and placement presets at /admin/categories (FR-114, FR-115), and the prohibited
+words and characters at /admin/validation (FR-121, FR-122). Until staff accounts have their
+own bootstrap command (ADY-052) it is the way to sign in as one.
 
 The active order on Digital Daily's banner offering demonstrates FR-017: its owner can
 edit every detail except the category. Digital Daily's newsletter offering was paused
@@ -28,20 +34,20 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from adify_api.accounts.models import Account, AccountBan, AccountRole
+from adify_api.audit.models import AuditEntry
 from adify_api.auth.models import RefreshToken
+from adify_api.categories.defaults import DefaultCategory, default_category
+from adify_api.categories.models import AdCategory
+from adify_api.categories.service import preset_copy
 from adify_api.chats.models import Chat
 from adify_api.core.config import get_settings
 from adify_api.core.db import get_sessionmaker
 from adify_api.core.security import hash_password
 from adify_api.listings.expiry import expiry_date, expiry_moment
-from adify_api.listings.models import (
-    Listing,
-    ListingAttachment,
-    ListingCategory,
-    ListingType,
-)
+from adify_api.listings.models import Listing, ListingAttachment, ListingType
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.orders.service import requirements_snapshot
+from adify_api.platform_settings.service import current_settings
 from adify_api.verification.models import VerificationCode
 
 DEFAULT_PASSWORD = "AdifyDemo123"
@@ -63,7 +69,7 @@ class DemoListing:
     key: str
     owner: str
     type: ListingType
-    category: ListingCategory
+    category: DefaultCategory
     title: str
     description: str
     price: str
@@ -139,6 +145,13 @@ ACCOUNTS: tuple[DemoAccount, ...] = (
         "+380501110103",
         AccountRole.PROVIDER,
     ),
+    DemoAccount(
+        "admin",
+        "Adify Admin",
+        f"admin@{DEMO_DOMAIN}",
+        "+380501110901",
+        AccountRole.ADMINISTRATOR,
+    ),
 )
 
 LISTINGS: tuple[DemoListing, ...] = (
@@ -146,7 +159,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "banners-journal",
         "digital-daily",
         ListingType.OFFER,
-        ListingCategory.WEBSITE_BANNERS,
+        DefaultCategory.WEBSITE_BANNERS,
         "Your brand, front and centre on a design journal",
         "A display banner placement on an independent design journal read by "
         "designers and creative teams. We agree the publication week and the exact "
@@ -165,7 +178,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "banners-homeware",
         "olena",
         ListingType.REQUEST,
-        ListingCategory.WEBSITE_BANNERS,
+        DefaultCategory.WEBSITE_BANNERS,
         "Looking for banner placements on home and lifestyle sites",
         "We are launching a small homeware collection and want two weeks of banner "
         "coverage on Ukrainian home, lifestyle, or interior websites. Share your "
@@ -178,7 +191,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "articles-slow-edit",
         "sofiia",
         ListingType.OFFER,
-        ListingCategory.SPONSORED_ARTICLES,
+        DefaultCategory.SPONSORED_ARTICLES,
         "A sponsored story in The Slow Edit",
         "An editorial feature on our slow-living blog, written by our editor with "
         "your input. The article stays online indefinitely and is shared with our "
@@ -196,7 +209,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "articles-b2b",
         "andrii",
         ListingType.REQUEST,
-        ListingCategory.SPONSORED_ARTICLES,
+        DefaultCategory.SPONSORED_ARTICLES,
         "B2B software story looking for a business publication",
         "We build inventory software for small retailers and want a sponsored "
         "article in a Ukrainian business or retail publication. We can provide a "
@@ -209,7 +222,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "social-everyday",
         "sofiia",
         ListingType.OFFER,
-        ListingCategory.SOCIAL_MEDIA_POSTS,
+        DefaultCategory.SOCIAL_MEDIA_POSTS,
         "An Instagram post for brands with a little more soul",
         "A thoughtfully styled Instagram post for a lifestyle, home, or independent "
         "brand. We agree on the concept, caption, and publication date before work "
@@ -227,7 +240,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "social-coffee",
         "tetiana",
         ListingType.REQUEST,
-        ListingCategory.SOCIAL_MEDIA_POSTS,
+        DefaultCategory.SOCIAL_MEDIA_POSTS,
         "Launch posts for a specialty coffee subscription",
         "We need three consecutive Instagram posts introducing our coffee "
         "subscription to a Ukrainian audience aged 22–40. We will supply the bag "
@@ -240,7 +253,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "video-creator",
         "pocket-studio",
         ListingType.OFFER,
-        ListingCategory.VIDEO_INTEGRATIONS,
+        DefaultCategory.VIDEO_INTEGRATIONS,
         "A natural YouTube integration, made for your brand",
         "A scripted 60-second brand integration inside a technology review video. "
         "We share the draft script for approval, then film and publish. The video "
@@ -257,7 +270,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "video-saas",
         "andrii",
         ListingType.REQUEST,
-        ListingCategory.VIDEO_INTEGRATIONS,
+        DefaultCategory.VIDEO_INTEGRATIONS,
         "SaaS walkthrough for a YouTube product review",
         "We want a short walkthrough of our inventory dashboard inside a YouTube "
         "review of small-business tools. We can give a demo account and a list of "
@@ -270,7 +283,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "stream-overlay",
         "pocket-studio",
         ListingType.OFFER,
-        ListingCategory.STREAM_ADS,
+        DefaultCategory.STREAM_ADS,
         "Bring your brand into the live conversation",
         "A stream overlay and a spoken brand mention during a live gaming "
         "broadcast. We agree the placement, the mention script, and the stream "
@@ -288,7 +301,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "stream-boardgames",
         "olena",
         ListingType.REQUEST,
-        ListingCategory.STREAM_ADS,
+        DefaultCategory.STREAM_ADS,
         "Board-game publisher looking for two live stream slots",
         "We publish family board games and want two live placements in Ukrainian "
         "gaming or family streamer channels. We will provide the overlay artwork "
@@ -301,7 +314,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "app-discovery",
         "digital-daily",
         ListingType.OFFER,
-        ListingCategory.IN_APP_MOBILE_ADS,
+        DefaultCategory.IN_APP_MOBILE_ADS,
         "A little screen space for your next big idea",
         "An in-app advertising placement in a reading and discovery app. Choose a "
         "banner, an interstitial, or a short video; we agree the placement and the "
@@ -318,7 +331,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "articles-newsletter",
         "digital-daily",
         ListingType.OFFER,
-        ListingCategory.SPONSORED_ARTICLES,
+        DefaultCategory.SPONSORED_ARTICLES,
         "A sponsored story in our weekly design newsletter",
         "A sponsored story in the Digital Daily newsletter, sent every Friday to readers "
         "who work in design and product. This summer campaign slot has ended; the listing "
@@ -332,7 +345,7 @@ LISTINGS: tuple[DemoListing, ...] = (
         "app-fitness",
         "tetiana",
         ListingType.REQUEST,
-        ListingCategory.IN_APP_MOBILE_ADS,
+        DefaultCategory.IN_APP_MOBILE_ADS,
         "Fitness app wants a two-week in-app campaign",
         "We are promoting a training-plan subscription inside a Ukrainian fitness "
         "or habit-tracking app. We prefer a 300 × 250 banner and can supply three "
@@ -410,6 +423,7 @@ async def reset_demo_data(
             )
             await session.execute(delete(Listing).where(Listing.id.in_(listing_ids)))
         await session.execute(delete(AccountBan).where(AccountBan.account_id.in_(account_ids)))
+        await session.execute(delete(AuditEntry).where(AuditEntry.actor_id.in_(account_ids)))
         await session.execute(delete(RefreshToken).where(RefreshToken.account_id.in_(account_ids)))
         await session.execute(
             delete(VerificationCode).where(VerificationCode.account_id.in_(account_ids))
@@ -473,6 +487,7 @@ async def seed_demo_data(
         await session.commit()
         result.accounts = [accounts[spec.key] for spec in ACCOUNTS]
 
+        categories = await _demo_categories(session)
         for index, spec in enumerate(LISTINGS):
             listing_id = _listing_id(spec.key)
             if await session.get(Listing, listing_id) is not None:
@@ -495,6 +510,7 @@ async def seed_demo_data(
                     price=Decimal(spec.price),
                     delivery_days=spec.delivery_days,
                     specs=[{"label": label, "value": value} for label, value in spec.specs],
+                    preset=preset_copy(categories[spec.category]),
                     created_at=created_at,
                     paused_at=paused_at,
                     expires_at=expires_at,
@@ -503,6 +519,7 @@ async def seed_demo_data(
             result.listings_created += 1
         await session.commit()
 
+        commission = (await current_settings(session)).commission_percent
         for spec in ORDERS:
             order_id = _order_id(spec.key)
             if await session.get(Order, order_id) is not None:
@@ -519,6 +536,7 @@ async def seed_demo_data(
                     status=spec.status,
                     details=f"Demo order for “{listing.title}”.",
                     price=listing.price,
+                    commission_percent=commission,
                     requirements=requirements_snapshot(listing),
                 )
             )
@@ -526,6 +544,19 @@ async def seed_demo_data(
         await session.commit()
 
     return result
+
+
+async def _demo_categories(session: AsyncSession) -> dict[str, AdCategory]:
+    """The categories the demo listings use. Migration 0018 creates them; one an
+    administrator deleted is added back (inactive ones stay inactive)."""
+    categories = {item.slug: item for item in await session.scalars(select(AdCategory))}
+    for slug in sorted({spec.category.value for spec in LISTINGS} - categories.keys()):
+        category = default_category(slug)
+        category.position = max((item.position for item in categories.values()), default=0) + 1
+        session.add(category)
+        categories[slug] = category
+    await session.flush()
+    return categories
 
 
 def _print_summary(result: SeedResult, password: str) -> None:
@@ -542,9 +573,9 @@ def _print_summary(result: SeedResult, password: str) -> None:
     )
     print(f"Orders: {result.orders_created} created, {result.orders_existing} already present.")
     print(f"\nPassword for every demo account: {password}\n")
-    print(f"{'ROLE':<9} {'EMAIL':<40} NAME")
+    print(f"{'ROLE':<13} {'EMAIL':<40} NAME")
     for account in result.accounts:
-        print(f"{account.role.value:<9} {account.email:<40} {account.display_name}")
+        print(f"{account.role.value:<13} {account.email:<40} {account.display_name}")
     print("\nSign in at http://localhost:5173/sign-in")
 
 

@@ -9,12 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
-from adify_api.core.config import get_settings
 from adify_api.orders.creatives import work_start_blocker
 from adify_api.orders.models import CancelReason, Order, OrderStatus
 from adify_api.orders.service import OrderError
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
 from adify_api.payments.mono import MonoClient, MonoError
+from adify_api.platform_settings.service import current_settings
 
 logger = logging.getLogger(__name__)
 
@@ -196,11 +196,13 @@ async def cancel_unstarted_orders(
 ) -> list[Order]:
     """FR-132: cancel paid orders not started within the timeout and release their holds.
 
-    An order whose hold Mono does not release is left paid, logged, and retried on the
-    next run; Mono itself cancels a hold after 9 days.
+    The timeout is the administrator's setting in effect at this run (FR-113). An order
+    whose hold Mono does not release is left paid, logged, and retried on the next run;
+    Mono itself cancels a hold after 9 days.
     """
     now = now or datetime.now(UTC)
-    cutoff = now - timedelta(days=get_settings().paid_order_start_timeout_days)
+    timeout = (await current_settings(session)).paid_order_start_timeout_days
+    cutoff = now - timedelta(days=timeout)
     due = await session.scalars(
         select(Order)
         .where(Order.status == OrderStatus.PAID, Order.paid_at <= cutoff)

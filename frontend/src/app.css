@@ -5770,3 +5770,292 @@ body {
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* FR-113, FR-116: platform settings */
+.settings-page .register-card + .register-card {
+  margin-top: 24px;
+}
+
+.settings-group {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-group legend {
+  padding: 0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.setting-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.form-field .setting-input input {
+  max-width: 140px;
+}
+
+.setting-unit {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.settings-notice {
+  padding: 12px 14px;
+  border-radius: 3px;
+  background: var(--night);
+  color: var(--paper);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-notice p,
+.settings-notice ul {
+  margin: 0;
+}
+
+.settings-notice ul {
+  padding-left: 18px;
+}
+
+.settings-notice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.settings-history table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.settings-history th,
+.settings-history td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.settings-history th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.settings-history td:first-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .settings-history table {
+    min-width: 480px;
+  }
+}
+
+/* ==========================================================================
+   ADY-054: ad categories and validation rules (/admin/categories, /admin/validation)
+   ========================================================================== */
+.category-admin-list {
+  display: grid;
+  gap: 20px;
+  margin: 0 0 28px;
+  padding: 0;
+  list-style: none;
+}
+.category-admin-card {
+  max-width: 760px;
+  gap: 18px;
+}
+.category-admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.category-admin-state {
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: var(--night);
+  color: var(--paper);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.category-admin-state.inactive {
+  background: #e4e1da;
+  color: #4c4b47;
+}
+.category-admin-card code,
+.rule-list code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+}
+.category-admin-card .specification-list {
+  margin: 0;
+}
+.category-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.category-admin-delete {
+  color: #b3261e;
+}
+.category-admin-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: var(--night);
+  color: var(--paper);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.category-admin-notice:focus,
+.check-result:focus {
+  outline: none;
+}
+.category-admin-page-notice {
+  max-width: 760px;
+  margin-bottom: 20px;
+}
+.category-admin-editor {
+  display: grid;
+  gap: 20px;
+}
+.category-admin-preset,
+.category-admin-formats {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.category-admin-preset > legend,
+.category-admin-formats > legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.category-admin-preset {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.category-admin-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.category-admin-formats > legend {
+  width: 100%;
+}
+.category-admin-formats label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.category-admin-formats input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+}
+.category-admin-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.category-admin-add {
+  max-width: 760px;
+}
+
+.validation-admin-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.validation-admin-columns > .register-card,
+.validation-admin-check {
+  width: 100%;
+  max-width: none;
+}
+.rule-add {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.rule-add .form-field {
+  width: 100%;
+}
+.rule-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.rule-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.rule-glyph {
+  display: inline-block;
+  min-width: 22px;
+  margin-right: 8px;
+  font-weight: 600;
+  text-align: center;
+}
+.rule-list code {
+  margin-right: 6px;
+}
+.rule-remove {
+  flex: none;
+  color: #a3401d;
+  font-size: 13px;
+}
+.check-result .form-alert p,
+.check-result .form-alert ul {
+  margin: 0;
+}
+.check-result .form-alert ul {
+  padding-left: 18px;
+}
+
+@media (max-width: 860px) {
+  .validation-admin-columns,
+  .category-admin-limits {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* ======================= end of ADY-054 section ======================== */

@@ -158,21 +158,22 @@ async function mockApi(page: Page, viewer: 'customer' | 'provider') {
   });
 }
 
+// A deadline far ahead, so the form never rejects it as past.
 test('a participant adds a stage with a deadline and completes it', async ({ page }) => {
   await mockApi(page, 'provider');
   await page.goto(`/orders/${ORDER_ID}`);
 
   await page.getByLabel('Stage name').fill('Banner goes live');
-  await page.getByLabel('Stage deadline (optional)').fill('2026-12-01');
+  await page.getByLabel('Stage deadline (optional)').fill('2030-12-01');
   await page.getByRole('button', { name: /Add stage/ }).click();
 
   await expect(page.getByText('Banner goes live')).toBeVisible();
-  await expect(page.getByText('Due December 1, 2026.')).toBeVisible();
+  await expect(page.getByText('Due December 1, 2030.')).toBeVisible();
   await page.getByRole('button', { name: 'Mark complete' }).click();
 
   await expect(page.getByText(/Complete on .* by Digital Daily\./)).toBeVisible();
   await page.getByRole('button', { name: 'Reopen stage' }).click();
-  await expect(page.getByText('Due December 1, 2026.')).toBeVisible();
+  await expect(page.getByText('Due December 1, 2030.')).toBeVisible();
 });
 
 test('a participant submits a note and a screenshot as evidence', async ({ page }) => {

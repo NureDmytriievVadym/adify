@@ -48,6 +48,10 @@ export interface Order {
   status: OrderStatus;
   details: string;
   price_uah: string;
+  // FR-113: the commission fixed when the order was created, and what it means in UAH.
+  commission_percent: string;
+  platform_fee_uah: string;
+  provider_payout_uah: string;
   deadline: string | null;
   stages: Stage[];
   evidence: Evidence[];

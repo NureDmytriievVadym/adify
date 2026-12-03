@@ -12,10 +12,9 @@ from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount
 from adify_api.chats import service as chats_service
 from adify_api.chats.schemas import ChatResponse
 from adify_api.core import storage
-from adify_api.core.config import get_settings
 from adify_api.core.db import get_session
 from adify_api.listings import service
-from adify_api.listings.models import Listing, ListingCategory, ListingType
+from adify_api.listings.models import Listing, ListingType
 from adify_api.listings.schemas import (
     AttachmentResponse,
     ListingDeletion,
@@ -29,6 +28,7 @@ from adify_api.listings.schemas import (
     RequestCreate,
 )
 from adify_api.listings.service import ListingError
+from adify_api.platform_settings.service import current_settings
 
 router = APIRouter(prefix="/listings", tags=["Listings"])
 
@@ -42,6 +42,12 @@ ERRORS = {
 
 
 def _http_error(error: ListingError) -> HTTPException:
+    if error.problems:
+        detail = [
+            {"loc": ["body", *problem.loc], "msg": problem.msg, "type": problem.type}
+            for problem in error.problems
+        ]
+        return HTTPException(status_code=error.status_code, detail=detail)
     loc = ["body", error.field] if error.field else ["body"]
     detail = [{"loc": loc, "msg": error.msg, "type": error.type}]
     return HTTPException(status_code=error.status_code, detail=detail)
@@ -67,9 +73,17 @@ def _require_role(account: VerifiedAccount, role: AccountRole, msg: str) -> None
 async def create_request(
     data: RequestCreate, account: VerifiedAccount, session: SessionDep
 ) -> ListingResponse:
-    """A customer publishes an ad request with a budget (ADY-008)."""
+    """A customer publishes an ad request with a budget (ADY-008).
+
+    The category must be active (`422 category_unknown`/`category_inactive`, FR-114), and the
+    text must not contain a prohibited word or character (`422 prohibited_word`/
+    `prohibited_character`, FR-121, FR-122); every such problem is reported with its `loc`.
+    """
     _require_role(account, AccountRole.CUSTOMER, "Only customers can create ad requests.")
-    return ListingResponse.from_model(await service.create_request(session, account, data))
+    try:
+        return ListingResponse.from_model(await service.create_request(session, account, data))
+    except ListingError as error:
+        raise _http_error(error) from None
 
 
 @router.post(
@@ -81,9 +95,16 @@ async def create_request(
 async def create_offer(
     data: OfferCreate, account: VerifiedAccount, session: SessionDep
 ) -> ListingResponse:
-    """A provider publishes an ad offering with a price and delivery time (ADY-009)."""
+    """A provider publishes an ad offering with a price and delivery time (ADY-009).
+
+    The category and text rules are those of `POST /listings/requests`. The listing keeps
+    the category's placement preset in effect now (FR-115).
+    """
     _require_role(account, AccountRole.PROVIDER, "Only providers can create ad offerings.")
-    return ListingResponse.from_model(await service.create_offer(session, account, data))
+    try:
+        return ListingResponse.from_model(await service.create_offer(session, account, data))
+    except ListingError as error:
+        raise _http_error(error) from None
 
 
 def _page(
@@ -101,7 +122,7 @@ async def list_listings(
     session: SessionDep,
     page: PageDep,
     type: Annotated[ListingType | None, Query()] = None,
-    category: Annotated[ListingCategory | None, Query()] = None,
+    category: Annotated[str | None, Query(min_length=1, max_length=40)] = None,
     q: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
     price_min: Annotated[Decimal | None, Query(ge=0, max_digits=10, decimal_places=2)] = None,
     price_max: Annotated[Decimal | None, Query(ge=0, max_digits=10, decimal_places=2)] = None,
@@ -118,7 +139,9 @@ async def list_listings(
     Paused, expired, and soft-deleted listings are left out (FR-018–FR-020); they stay
     reachable by id.
 
-    ``q`` matches title, description, or category without regard to case. Price
+    ``category`` is a category slug (``GET /api/v1/categories``); listings keep an inactive
+    category, so it still finds them. ``q`` matches title, description, or the category's
+    name or slug without regard to case. Price
     bounds apply to the price or budget in UAH. ``delivery_max`` is the maximum
     estimated delivery time in days. Audience bounds select listings whose declared
     age range overlaps the requested one; absent limits are treated as open-ended.
@@ -207,7 +230,10 @@ async def update_listing(
     """Edit your listing (FR-017). Send only the fields to change.
 
     While the listing has an active order its category cannot change (`409
-    category_locked`); every other field stays editable. A failed rule saves nothing.
+    category_locked`); every other field stays editable. A listing keeps an inactive
+    category but cannot move into one; moving takes the new category's current placement
+    preset (FR-114, FR-115). The text sent must meet the current prohibited-word and
+    character lists (FR-121, FR-122). A failed rule saves nothing.
     """
     try:
         listing = await service.get_listing(session, listing_id)
@@ -365,7 +391,8 @@ async def add_attachment(
     filename: Annotated[str, Query(min_length=1, max_length=255)],
 ) -> AttachmentResponse:
     """Attach a file to your listing. The request body is the raw file; the type is detected."""
-    limit = get_settings().max_attachment_bytes
+    # FR-113: the administrator's size limit in effect now.
+    limit = (await current_settings(session)).max_attachment_bytes
     too_large = ListingError(
         413, "attachment_too_large", f"A file can be at most {limit // (1024 * 1024)} MB."
     )

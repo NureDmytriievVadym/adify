@@ -65,7 +65,13 @@
             <Icon name="arrow" /></a
           >
         {/if}
-        <a class="button button-outline register-submit" href="/listings/mine">My listings</a>
+        {#if session.account.role === 'administrator'}
+          <a class="button button-dark register-submit" href="/admin/settings"
+            >Platform settings <Icon name="arrow" /></a
+          >
+        {:else}
+          <a class="button button-outline register-submit" href="/listings/mine">My listings</a>
+        {/if}
         <button class="button button-outline register-submit" type="button" onclick={leave}
           >Sign out</button
         >

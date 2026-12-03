@@ -74,7 +74,7 @@ for the order's customer while the order is not locked, so clients do not repeat
 
 ## Persistence
 
-Migration `0017` adds the nullable `orders.destination_url` (`VARCHAR(2048)`).
+Migration `0019` adds the nullable `orders.destination_url` (`VARCHAR(2048)`).
 
 ## Web
 

@@ -74,6 +74,9 @@ class Order(Base):
     )
     details: Mapped[str] = mapped_column(Text, default="")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # FR-113: the platform commission when the order was created; later setting changes never
+    # change it. Orders from before the setting existed have the then-fixed 10%.
+    commission_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("10.00"))
     deadline: Mapped[date | None] = mapped_column(Date)
     requirements: Mapped[dict] = mapped_column(JSON)
     # FR-126: where the ad should lead, set by the customer; the tracking link is derived.
