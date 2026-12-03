@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from adify_api.accounts.models import Account
+from adify_api.categories.defaults import default_categories
 from adify_api.core import mail
 from adify_api.core.db import Base, get_session
 from adify_api.main import create_app
@@ -26,7 +27,12 @@ async def sessionmaker() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, expire_on_commit=False)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    # Migration 0018 creates the six default categories; the test schema needs them too.
+    async with maker() as session:
+        session.add_all(default_categories())
+        await session.commit()
+    yield maker
     await engine.dispose()
 
 

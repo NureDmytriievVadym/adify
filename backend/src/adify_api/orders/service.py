@@ -22,13 +22,18 @@ class OrderError(Exception):
 
 
 def requirements_snapshot(listing: Listing) -> dict:
-    """FR-118: a frozen copy of the listing's technical requirements."""
+    """FR-118: a frozen copy of the listing's technical requirements.
+
+    ``preset`` is the listing's copy of its category's placement preset (FR-115), which
+    creative validation (ADY-055) checks uploads against; ``None`` without limits.
+    """
     specs = [{"label": spec["label"], "value": spec["value"]} for spec in listing.specs]
     return {
         "listing_type": listing.type.value,
-        "category": listing.category.value,
+        "category": listing.category,
         "has_requirements": bool(specs),
         "specs": specs,
+        "preset": dict(listing.preset) if listing.preset else None,
     }
 
 

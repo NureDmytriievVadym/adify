@@ -1,10 +1,11 @@
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from adify_api.accounts.models import Account, AccountRole
+from adify_api.categories.models import AdCategory
 from adify_api.core.security import verify_password
 from adify_api.listings.models import Listing, ListingStatus
 from adify_api.listings.service import locked_fields
@@ -49,6 +50,22 @@ async def test_creates_demo_accounts_and_listings(sessionmaker):
     assert len(list(providers)) == 3
     assert listing is not None
     assert listing.specs
+    # FR-115: demo listings copy their category's placement preset like any new listing.
+    assert listing.preset["max_file_size_kb"] == 150
+
+
+async def test_restores_a_deleted_default_category_the_demo_listings_need(sessionmaker):
+    async with sessionmaker() as session:
+        await session.execute(delete(AdCategory).where(AdCategory.slug == "stream-ads"))
+        await session.commit()
+
+    await seed_demo_data(sessionmaker)
+
+    async with sessionmaker() as session:
+        restored = await session.get(AdCategory, "stream-ads")
+        positions = list(await session.scalars(select(AdCategory.position)))
+    assert restored is not None and restored.name == "Stream ads"
+    assert len(positions) == len(set(positions)) == 6
 
 
 async def test_seeds_an_administrator_for_the_platform_settings(sessionmaker):

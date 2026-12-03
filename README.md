@@ -131,8 +131,9 @@ Start with [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md)
 [editing listings](docs/story-edit-listing.md),
 [password reset](docs/story-password-reset.md),
 [pausing and resuming listings](docs/story-pause-resume-listing.md),
-[deleting listings](docs/story-delete-listing.md), and
-[platform settings](docs/story-platform-settings.md). The source
+[deleting listings](docs/story-delete-listing.md),
+[platform settings](docs/story-platform-settings.md), and
+[categories and validation rules](docs/story-categories-validation.md). The source
 documents are supplied alongside this repository and are not modified here.
 
 Executed checks and the Docker-based browser-test command are recorded in

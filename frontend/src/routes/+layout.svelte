@@ -8,8 +8,13 @@
   import Footer from '#lib/components/Footer.svelte';
   import { onMount } from 'svelte';
   import { restoreSession } from '#lib/accounts/session.svelte.ts';
+  import { loadCategories } from '#lib/catalog/categories.svelte.ts';
   let { children } = $props();
-  onMount(restoreSession);
+  onMount(() => {
+    void restoreSession();
+    // FR-114: category names come from the API, so a rename shows on every page.
+    void loadCategories();
+  });
 </script>
 
 <a class="skip-link" href="#main-content">Skip to content</a>

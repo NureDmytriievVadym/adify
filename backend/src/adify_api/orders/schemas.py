@@ -14,7 +14,8 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from adify_api.accounts.models import Account
-from adify_api.listings.models import ListingCategory, ListingType
+from adify_api.categories.presets import PlacementPreset
+from adify_api.listings.models import ListingType
 from adify_api.listings.schemas import Amount, OwnerResponse, Spec
 from adify_api.orders.creatives import work_start_blocker
 from adify_api.orders.fees import platform_fee, provider_payout
@@ -90,12 +91,17 @@ class OrderCreate(BaseModel):
 
 
 class RequirementsSnapshot(BaseModel):
-    """FR-118: copied at creation; ``has_requirements`` is false for an ad request without any."""
+    """FR-118: copied at creation; ``has_requirements`` is false for an ad request without any
+    specification lines."""
 
     listing_type: ListingType
-    category: ListingCategory
+    # The category slug when the order was created.
+    category: str
     has_requirements: bool
     specs: list[Spec]
+    # FR-115: the listing's placement preset when the order was created; older orders and
+    # categories without limits have none.
+    preset: PlacementPreset | None = None
     # FR-124: set by creative validation (ADY-055); older snapshots never ask for creatives.
     requires_creatives: bool = False
 

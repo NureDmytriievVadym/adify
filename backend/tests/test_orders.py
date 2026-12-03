@@ -150,6 +150,18 @@ async def test_snapshot_copies_the_offer_requirements(client: AsyncClient, provi
         "has_requirements": True,
         "specs": [{"label": "Dimensions", "value": "728 x 90 px"}],
         "requires_creatives": False,
+        # FR-115: the listing's copy of the category's placement preset.
+        "preset": {
+            "formats": ["JPG", "PNG", "GIF"],
+            "dimensions": [
+                {"width": 728, "height": 90},
+                {"width": 300, "height": 250},
+                {"width": 160, "height": 600},
+                {"width": 320, "height": 50},
+            ],
+            "max_file_size_kb": 150,
+            "max_duration_seconds": None,
+        },
     }
 
 
@@ -171,6 +183,12 @@ async def test_snapshot_records_an_ad_request_without_requirements(
         "has_requirements": False,
         "specs": [],
         "requires_creatives": False,
+        "preset": {
+            "formats": ["JPG", "PNG", "PDF", "TXT"],
+            "dimensions": [],
+            "max_file_size_kb": 5120,
+            "max_duration_seconds": None,
+        },
     }
 
 
