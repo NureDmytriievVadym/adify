@@ -5,13 +5,15 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.schemas import ErrorResponse
-from adify_api.auth.dependencies import CurrentAccount
+from adify_api.auth.dependencies import CurrentAccount, require_participant_account
 from adify_api.chats import messages, service
 from adify_api.chats.schemas import ChatResponse
 from adify_api.chats.service import ChatError
 from adify_api.core.db import get_session
 
-router = APIRouter(prefix="/chats", tags=["Chats"])
+router = APIRouter(
+    prefix="/chats", tags=["Chats"], dependencies=[Depends(require_participant_account)]
+)
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 

@@ -3,6 +3,8 @@
   import ProfileTabs from '#lib/components/ProfileTabs.svelte';
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
   import ReportButton from '#lib/reports/ReportButton.svelte';
+  import ReviewModeration from '#lib/moderation/ReviewModeration.svelte';
+  import { canModerate } from '#lib/moderation/api.ts';
   import { session } from '#lib/accounts/session.svelte.ts';
   import type { LayoutData } from './$types';
 
@@ -11,6 +13,7 @@
   const profileData = $derived(data.profileData);
   const profile = $derived(profileData?.account);
   const activeTab = $derived(showRating ? 'rating' : 'profile');
+  const moderating = $derived(canModerate(session.account?.role));
   const stars = (rating: number) => `${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}`;
   const reviewDate = (value: string) =>
     new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(value));
@@ -35,7 +38,7 @@
         <span class="eyebrow">ADIFY PROFILE</span>
         <div class="profile-heading">
           <h1 id="profile-title">{account.display_name}</h1>
-          {#if session.restored && session.account?.id !== account.id}
+          {#if session.restored && !moderating && session.account?.id !== account.id}
             {#key account.id}
               <ReportButton targetType="account" targetId={account.id} />
             {/key}
@@ -53,9 +56,7 @@
           <h2 id="rating-title" class="account-title">Rating</h2>
           {#if !reviews.ok}
             <p class="form-alert" role="alert">{reviews.message}</p>
-          {:else if reviews.value.length === 0}
-            <p class="field-hint">No reviews yet.</p>
-          {:else}
+          {:else if reviews.value.length}
             {@const average =
               reviews.value.reduce((sum, review) => sum + review.rating, 0) / reviews.value.length}
             <div class="rating-summary">
@@ -71,38 +72,67 @@
                 {reviews.value.length === 1 ? 'review' : 'reviews'}</span
               >
             </div>
-            <ol class="profile-review-list">
-              {#each reviews.value as review (review.id)}
-                <li>
-                  <div class="profile-review-heading">
-                    <a
-                      href={profileHref(
-                        {
-                          id: review.author_id,
-                          public_slug: review.author_public_slug,
-                        },
-                        'listings',
-                      )}>{review.author_display_name}</a
+          {/if}
+          {#if reviews.ok}
+            {#key account.id}
+              <ReviewModeration reviews={reviews.value} enabled={moderating}>
+                {#snippet children(checkbox, removeButton)}
+                  {#if reviews.value.length === 0}
+                    <p class="field-hint">No reviews yet.</p>
+                  {:else}
+                    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll area is keyboard accessible.) -->
+                    <div
+                      class="profile-review-scroll"
+                      role="region"
+                      aria-label="Reviews"
+                      tabindex="0"
                     >
-                    <time datetime={review.created_at}>{reviewDate(review.created_at)}</time>
-                  </div>
-                  <div class="profile-review-body">
-                    <div class="profile-review-content">
-                      <div class="profile-review-rating">
-                        <span class="rating-stars" aria-label={`${review.rating} out of 5 stars`}
-                          >{stars(review.rating)}</span
-                        >
-                        <strong>{review.rating}/5</strong>
-                      </div>
-                      {#if review.text}<p class="profile-review-text">{review.text}</p>{/if}
+                      <ol class="profile-review-list">
+                        {#each reviews.value as review (review.id)}
+                          <li id={`review-${review.id}`}>
+                            <div class="profile-review-heading">
+                              <a
+                                href={profileHref(
+                                  {
+                                    id: review.author_id,
+                                    public_slug: review.author_public_slug,
+                                  },
+                                  'listings',
+                                )}>{review.author_display_name}</a
+                              >
+                              <time datetime={review.created_at}
+                                >{reviewDate(review.created_at)}</time
+                              >
+                            </div>
+                            <div class="profile-review-body">
+                              <div class="profile-review-content">
+                                <div class="profile-review-rating">
+                                  {@render checkbox(review)}
+                                  <span
+                                    class="rating-stars"
+                                    aria-label={`${review.rating} out of 5 stars`}
+                                    >{stars(review.rating)}</span
+                                  >
+                                  <strong>{review.rating}/5</strong>
+                                </div>
+                                {#if review.text}<p class="profile-review-text">
+                                    {review.text}
+                                  </p>{/if}
+                              </div>
+                              {#if moderating}
+                                {@render removeButton(review)}
+                              {:else if session.restored && session.account?.id !== review.author_id}
+                                <ReportButton targetType="review" targetId={review.id} />
+                              {/if}
+                            </div>
+                          </li>
+                        {/each}
+                      </ol>
                     </div>
-                    {#if session.restored && session.account?.id !== review.author_id}
-                      <ReportButton targetType="review" targetId={review.id} />
-                    {/if}
-                  </div>
-                </li>
-              {/each}
-            </ol>
+                  {/if}
+                {/snippet}
+              </ReviewModeration>
+            {/key}
           {/if}
         </section>
       {:else}
@@ -211,11 +241,17 @@
     font-size: 13px;
   }
 
+  .profile-review-scroll {
+    max-block-size: min(55dvh, 36rem);
+    overflow-y: auto;
+    margin-block-start: 18px;
+  }
+
   .profile-review-list {
     display: grid;
     gap: 12px;
     margin: 0;
-    padding: 18px 0 0;
+    padding: 0;
     list-style: none;
   }
 
@@ -223,6 +259,11 @@
     padding: 18px 20px;
     border: 1px solid var(--line);
     background: #fff;
+    scroll-margin-block-start: 6rem;
+  }
+
+  .profile-review-list li:target {
+    border-color: var(--accent);
   }
 
   .profile-review-heading {

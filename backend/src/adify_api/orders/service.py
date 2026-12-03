@@ -35,7 +35,11 @@ async def create_order(
     session: AsyncSession, chat: Chat, account: Account, data: OrderCreate
 ) -> Order:
     """FR-031, FR-033–FR-037: the listing owner records an order with the other participant."""
-    listing = chat.listing
+    listing = (
+        await session.get(Listing, chat.listing_id, with_for_update=True, populate_existing=True)
+        if chat.listing_id is not None
+        else None
+    )
     if listing is None:
         raise OrderError(409, "listing_deleted", "The listing was deleted, so no new orders.")
     if listing.owner_id != account.id:

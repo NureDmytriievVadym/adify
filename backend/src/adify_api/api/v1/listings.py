@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import AccountRole
 from adify_api.accounts.schemas import ErrorResponse
-from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount
+from adify_api.auth.dependencies import ParticipantAccount, VerifiedAccount
 from adify_api.chats import service as chats_service
 from adify_api.chats.schemas import ChatResponse
 from adify_api.core import storage
@@ -116,8 +116,8 @@ async def list_listings(
 ) -> ListingPage:
     """Active public listings with search and filters (FR-015, FR-016, FR-084–FR-086).
 
-    Paused, expired, and soft-deleted listings are left out (FR-018–FR-020); they stay
-    reachable by id.
+    Paused, expired, and deleted listings are left out. Paused, expired, and owner
+    soft-deleted listings remain reachable by id (FR-018–FR-020).
 
     ``q`` matches title, description, or category without regard to case. Price
     bounds apply to the price or budget in UAH. ``delivery_max`` is the maximum
@@ -168,7 +168,9 @@ async def list_listings(
 
 
 @router.get("/mine", response_model=ListingPage, responses=ERRORS)
-async def my_listings(account: CurrentAccount, session: SessionDep, page: PageDep) -> ListingPage:
+async def my_listings(
+    account: ParticipantAccount, session: SessionDep, page: PageDep
+) -> ListingPage:
     """The signed-in account's own listings, newest first, including paused and expired ones.
 
     Soft-deleted listings are left out (FR-020)."""
@@ -181,7 +183,7 @@ async def my_listings(account: CurrentAccount, session: SessionDep, page: PageDe
 
 @router.get("/mine/{listing_id}", response_model=OwnListingResponse, responses=ERRORS)
 async def my_listing(
-    listing_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+    listing_id: uuid.UUID, account: ParticipantAccount, session: SessionDep
 ) -> OwnListingResponse:
     """One of your own listings, with the fields you cannot change right now (FR-017)."""
     try:
@@ -212,7 +214,7 @@ async def update_listing(
     category_locked`); every other field stays editable. A failed rule saves nothing.
     """
     try:
-        listing = await service.get_listing(session, listing_id)
+        listing = await service.get_listing(session, listing_id, lock=True)
         service.ensure_owner(listing, account)
         listing = await service.update_listing(session, listing, data)
     except ListingError as error:
@@ -230,7 +232,7 @@ STATE_ERRORS = ERRORS | {
 
 @router.post("/{listing_id}/pause", response_model=OwnListingResponse, responses=STATE_ERRORS)
 async def pause_listing(
-    listing_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+    listing_id: uuid.UUID, account: ParticipantAccount, session: SessionDep
 ) -> OwnListingResponse:
     """Pause your listing (FR-018): it leaves the marketplace and takes no new orders.
 
@@ -238,7 +240,7 @@ async def pause_listing(
     owner may pause, so a listing can always be withdrawn.
     """
     try:
-        listing = await service.get_listing(session, listing_id)
+        listing = await service.get_listing(session, listing_id, lock=True)
         service.ensure_owner(listing, account)
         listing = await service.pause_listing(session, listing)
     except ListingError as error:
@@ -256,7 +258,7 @@ async def resume_listing(
     publishing, resuming needs a verified email address and phone number.
     """
     try:
-        listing = await service.get_listing(session, listing_id)
+        listing = await service.get_listing(session, listing_id, lock=True)
         service.ensure_owner(listing, account)
         listing = await service.resume_listing(session, listing)
     except ListingError as error:
@@ -266,7 +268,7 @@ async def resume_listing(
 
 @router.delete("/{listing_id}", response_model=ListingDeletion, responses=ERRORS)
 async def delete_listing(
-    listing_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+    listing_id: uuid.UUID, account: ParticipantAccount, session: SessionDep
 ) -> ListingDeletion:
     """Delete your listing (FR-020).
 
@@ -276,7 +278,7 @@ async def delete_listing(
     delete, so a listing can always be withdrawn.
     """
     try:
-        listing = await service.get_listing(session, listing_id)
+        listing = await service.get_listing(session, listing_id, lock=True)
         service.ensure_owner(listing, account)
         kept = await service.delete_listing(session, listing)
     except ListingError as error:
@@ -320,14 +322,14 @@ async def start_chat(
     listing_id: uuid.UUID, account: VerifiedAccount, session: SessionDep, response: Response
 ) -> ChatResponse:
     """FR-026: start a chat with the owner of an active, paused, expired, or soft-deleted
-    listing. A permanently deleted listing is not found.
+    listing. Moderation removals and permanent deletions return a 404.
 
     Pausing, expiry, or a soft delete stops new orders, not conversations; order
     creation checks that.
     Starting the same chat again returns it with `200`.
     """
     try:
-        listing = await service.get_listing(session, listing_id)
+        listing = await service.get_listing(session, listing_id, lock=True)
         service.ensure_can_chat(listing, account)
     except ListingError as error:
         raise _http_error(error) from None
@@ -362,7 +364,7 @@ async def start_chat(
 async def add_attachment(
     listing_id: uuid.UUID,
     request: Request,
-    account: CurrentAccount,
+    account: ParticipantAccount,
     session: SessionDep,
     filename: Annotated[str, Query(min_length=1, max_length=255)],
 ) -> AttachmentResponse:
@@ -381,6 +383,7 @@ async def add_attachment(
             data.extend(chunk)
             if len(data) > limit:
                 raise too_large
+        listing = await service.get_listing(session, listing_id, lock=True)
         attachment = await service.add_attachment(session, listing, filename, bytes(data))
     except ListingError as error:
         raise _http_error(error) from None
@@ -420,10 +423,13 @@ async def download_attachment(
     responses=ERRORS,
 )
 async def delete_attachment(
-    listing_id: uuid.UUID, attachment_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+    listing_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    account: ParticipantAccount,
+    session: SessionDep,
 ) -> Response:
     try:
-        listing = await service.get_listing(session, listing_id)
+        listing = await service.get_listing(session, listing_id, lock=True)
         service.ensure_owner(listing, account)
         await service.delete_attachment(session, listing, attachment_id)
     except ListingError as error:

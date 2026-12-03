@@ -276,9 +276,11 @@ async def list_listings(
     return list(listings), total or 0
 
 
-async def get_listing(session: AsyncSession, listing_id: uuid.UUID) -> Listing:
-    listing = await session.get(Listing, listing_id)
-    if listing is None:
+async def get_listing(
+    session: AsyncSession, listing_id: uuid.UUID, *, lock: bool = False
+) -> Listing:
+    listing = await session.get(Listing, listing_id, with_for_update=lock, populate_existing=lock)
+    if listing is None or listing.moderated_at is not None:
         raise ListingError(404, "listing_not_found", "This listing could not be found.")
     return listing
 
