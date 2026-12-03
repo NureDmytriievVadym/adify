@@ -314,7 +314,17 @@ test('moderator sign-in opens a filterable queue and removal keeps related repor
   page,
 }) => {
   const calls = await mockModeration(page, { signInRequired: true, extraReports: true });
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.addInitScript(() => {
+    let copiedText = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          copiedText = text;
+        },
+        readText: async () => copiedText,
+      },
+    });
+  });
   await page.goto('/sign-in?next=%2Fchats');
   await page.getByLabel('Email address').fill('moderator@demo.adify.app');
   await page.getByLabel('Password', { exact: true }).fill('AdifyDemo123');
