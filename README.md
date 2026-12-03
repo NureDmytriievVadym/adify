@@ -30,9 +30,10 @@ Compose network; the backend applies database migrations on start.
 
 ## Demo data
 
-With the development stack running, fill PostgreSQL with six verified demo accounts
-(three customers, three providers), thirteen listings covering all six categories, and
-one active order that locks the category of Digital Daily's banner offering (FR-017).
+With the development stack running, fill PostgreSQL with seven verified demo accounts
+(three customers, three providers, one administrator), thirteen listings covering all
+six categories, and one active order that locks the category of Digital Daily's banner
+offering (FR-017).
 Digital Daily's newsletter offering is expired, so it cannot be resumed (FR-019):
 
 ```sh
@@ -43,14 +44,15 @@ just seed --reset  # remove the demo accounts and listings, then recreate them
 The password for every demo account is **`AdifyDemo123`**. Sign in at
 http://localhost:5173/sign-in.
 
-| Role     | Email                               | Name               |
-| -------- | ----------------------------------- | ------------------ |
-| customer | `olena.marchenko@demo.adify.app`    | Olena Marchenko    |
-| customer | `andrii.bondar@demo.adify.app`      | Andrii Bondar      |
-| customer | `tetiana.shevchenko@demo.adify.app` | Tetiana Shevchenko |
-| provider | `digital.daily@demo.adify.app`      | Digital Daily      |
-| provider | `sofiia.k@demo.adify.app`           | Sofiia K.          |
-| provider | `pocket.studio@demo.adify.app`      | Pocket Studio      |
+| Role          | Email                               | Name               |
+| ------------- | ----------------------------------- | ------------------ |
+| customer      | `olena.marchenko@demo.adify.app`    | Olena Marchenko    |
+| customer      | `andrii.bondar@demo.adify.app`      | Andrii Bondar      |
+| customer      | `tetiana.shevchenko@demo.adify.app` | Tetiana Shevchenko |
+| provider      | `digital.daily@demo.adify.app`      | Digital Daily      |
+| provider      | `sofiia.k@demo.adify.app`           | Sofiia K.          |
+| provider      | `pocket.studio@demo.adify.app`      | Pocket Studio      |
+| administrator | `admin@demo.adify.app`              | Adify Admin        |
 
 Demo data is development-only. The CLI refuses to run unless
 `ADIFY_ALLOW_SEED=true`; the `just seed` recipe sets it only for the local backend
@@ -128,8 +130,9 @@ Start with [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md)
 [listings ADY-008–010](docs/story-08-10.md),
 [editing listings](docs/story-edit-listing.md),
 [password reset](docs/story-password-reset.md),
-[pausing and resuming listings](docs/story-pause-resume-listing.md), and
-[deleting listings](docs/story-delete-listing.md). The source
+[pausing and resuming listings](docs/story-pause-resume-listing.md),
+[deleting listings](docs/story-delete-listing.md), and
+[platform settings](docs/story-platform-settings.md). The source
 documents are supplied alongside this repository and are not modified here.
 
 Executed checks and the Docker-based browser-test command are recorded in

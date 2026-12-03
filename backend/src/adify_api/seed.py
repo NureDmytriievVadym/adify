@@ -1,4 +1,4 @@
-"""Development-only demo data: six accounts, thirteen listings, and one active order.
+"""Development-only demo data: seven accounts, thirteen listings, and one active order.
 
 Run inside the backend container while the development stack is up:
 
@@ -7,7 +7,11 @@ Run inside the backend container while the development stack is up:
 
 Re-running is safe: accounts are matched by email and listings by a deterministic
 UUID, so existing demo rows are left untouched. ``--reset`` removes only rows this
-script created (accounts with ``@demo.adify.app`` emails, their listings and orders).
+script created (accounts with ``@demo.adify.app`` emails, their listings and orders, and
+the audit entries of the demo administrator).
+
+The administrator account opens the platform settings at /admin/settings (FR-113). Until
+staff accounts have their own bootstrap command (ADY-052) it is the way to sign in as one.
 
 The active order on Digital Daily's banner offering demonstrates FR-017: its owner can
 edit every detail except the category. Digital Daily's newsletter offering was paused
@@ -28,6 +32,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from adify_api.accounts.models import Account, AccountBan, AccountRole
+from adify_api.audit.models import AuditEntry
 from adify_api.auth.models import RefreshToken
 from adify_api.chats.models import Chat
 from adify_api.core.config import get_settings
@@ -42,6 +47,7 @@ from adify_api.listings.models import (
 )
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.orders.service import requirements_snapshot
+from adify_api.platform_settings.service import current_settings
 from adify_api.verification.models import VerificationCode
 
 DEFAULT_PASSWORD = "AdifyDemo123"
@@ -138,6 +144,13 @@ ACCOUNTS: tuple[DemoAccount, ...] = (
         f"pocket.studio@{DEMO_DOMAIN}",
         "+380501110103",
         AccountRole.PROVIDER,
+    ),
+    DemoAccount(
+        "admin",
+        "Adify Admin",
+        f"admin@{DEMO_DOMAIN}",
+        "+380501110901",
+        AccountRole.ADMINISTRATOR,
     ),
 )
 
@@ -410,6 +423,7 @@ async def reset_demo_data(
             )
             await session.execute(delete(Listing).where(Listing.id.in_(listing_ids)))
         await session.execute(delete(AccountBan).where(AccountBan.account_id.in_(account_ids)))
+        await session.execute(delete(AuditEntry).where(AuditEntry.actor_id.in_(account_ids)))
         await session.execute(delete(RefreshToken).where(RefreshToken.account_id.in_(account_ids)))
         await session.execute(
             delete(VerificationCode).where(VerificationCode.account_id.in_(account_ids))
@@ -503,6 +517,7 @@ async def seed_demo_data(
             result.listings_created += 1
         await session.commit()
 
+        commission = (await current_settings(session)).commission_percent
         for spec in ORDERS:
             order_id = _order_id(spec.key)
             if await session.get(Order, order_id) is not None:
@@ -519,6 +534,7 @@ async def seed_demo_data(
                     status=spec.status,
                     details=f"Demo order for “{listing.title}”.",
                     price=listing.price,
+                    commission_percent=commission,
                     requirements=requirements_snapshot(listing),
                 )
             )
@@ -542,9 +558,9 @@ def _print_summary(result: SeedResult, password: str) -> None:
     )
     print(f"Orders: {result.orders_created} created, {result.orders_existing} already present.")
     print(f"\nPassword for every demo account: {password}\n")
-    print(f"{'ROLE':<9} {'EMAIL':<40} NAME")
+    print(f"{'ROLE':<13} {'EMAIL':<40} NAME")
     for account in result.accounts:
-        print(f"{account.role.value:<9} {account.email:<40} {account.display_name}")
+        print(f"{account.role.value:<13} {account.email:<40} {account.display_name}")
     print("\nSign in at http://localhost:5173/sign-in")
 
 

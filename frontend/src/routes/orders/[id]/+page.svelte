@@ -153,6 +153,20 @@
           <dt>Deadline</dt>
           <dd>{order.deadline ? formatDay(order.deadline) : 'No overall deadline'}</dd>
         </div>
+        {#if order.commission_percent}
+          <div>
+            <dt>Platform fee</dt>
+            <dd>
+              {Number(order.commission_percent)}% · {formatUah(
+                Number(order.platform_fee_uah),
+              )}{order.status === 'done' ? ' withheld' : ''}
+            </dd>
+          </div>
+          <div>
+            <dt>Provider receives</dt>
+            <dd>{formatUah(Number(order.provider_payout_uah))}</dd>
+          </div>
+        {/if}
       </dl>
 
       {#if order.status === 'awaiting_payment' || order.status === 'paid'}

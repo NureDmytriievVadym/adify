@@ -6,11 +6,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 import adify_api.accounts.models  # noqa: F401
+import adify_api.audit.models  # noqa: F401
 import adify_api.auth.models  # noqa: F401
 import adify_api.chats.models  # noqa: F401
 import adify_api.listings.models  # noqa: F401
 import adify_api.orders.models  # noqa: F401
 import adify_api.payments.models  # noqa: F401
+import adify_api.platform_settings.models  # noqa: F401
 import adify_api.verification.models  # noqa: F401
 from adify_api.core.config import get_settings
 from adify_api.core.db import Base

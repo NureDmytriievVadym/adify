@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import verify_contacts
+from conftest import save_setting, verify_contacts
 from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -275,20 +275,21 @@ async def test_rejects_files_that_are_not_allowed(client: AsyncClient, customer)
     assert error_type(empty) == "attachment_empty"
 
 
-async def test_rejects_oversized_files(client: AsyncClient, customer, monkeypatch):
-    monkeypatch.setattr(get_settings(), "max_attachment_bytes", 100)
+async def test_rejects_oversized_files(client: AsyncClient, customer, sessionmaker):
+    await save_setting(sessionmaker, "max_attachment_size_mb", 1)
     listing = (
         await client.post("/api/v1/listings/requests", json=REQUEST, headers=customer)
     ).json()
 
-    response = await upload(client, listing["id"], customer, PNG + b"0" * 100)
+    response = await upload(client, listing["id"], customer, PNG + b"0" * 1024 * 1024)
 
     assert response.status_code == 413
     assert error_type(response) == "attachment_too_large"
+    assert response.json()["detail"][0]["msg"] == "A file can be at most 1 MB."
 
 
-async def test_limits_the_number_of_attachments(client: AsyncClient, customer, monkeypatch):
-    monkeypatch.setattr(get_settings(), "max_attachments", 2)
+async def test_limits_the_number_of_attachments(client: AsyncClient, customer, sessionmaker):
+    await save_setting(sessionmaker, "max_listing_attachments", 2)
     listing = (
         await client.post("/api/v1/listings/requests", json=REQUEST, headers=customer)
     ).json()

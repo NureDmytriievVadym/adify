@@ -6,7 +6,11 @@
   import { session } from '#lib/accounts/session.svelte.ts';
   import { isVerified } from '#lib/accounts/verification.ts';
   import {
-    MAX_ATTACHMENTS,
+    attachmentLimits,
+    loadAttachmentLimits,
+    megabytes,
+  } from '#lib/platform/limits.svelte.ts';
+  import {
     createListing,
     defaultExpiryDate,
     formatSize,
@@ -52,6 +56,12 @@
   let submitting = $state(false);
   let created: { id: string; failures: string[] } | null = $state(null);
   let form: HTMLFormElement | undefined = $state();
+
+  $effect(() => {
+    loadAttachmentLimits().then(() => {
+      if (files.length) fileError = validateFiles(files) ?? '';
+    });
+  });
 
   function pickFiles(event: Event) {
     const picker = event.currentTarget as HTMLInputElement;
@@ -168,7 +178,8 @@
             .join(' ')}
         />
         <p class="field-hint" id="attachments-hint">
-          Up to {MAX_ATTACHMENTS} files of 10 MB each: JPG, PNG, GIF, WebP, MP4, or PDF.
+          Up to {attachmentLimits.maxFiles} files of {megabytes(attachmentLimits.maxBytes)} each: JPG,
+          PNG, GIF, WebP, MP4, or PDF.
         </p>
         {#if files.length}
           <ul class="file-list">

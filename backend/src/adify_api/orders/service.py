@@ -10,6 +10,7 @@ from adify_api.listings.models import Listing
 from adify_api.listings.service import ListingError, ensure_accepts_orders
 from adify_api.orders.models import Order, OrderStage, OrderStatus
 from adify_api.orders.schemas import OrderCreate
+from adify_api.platform_settings.service import current_settings
 
 
 class OrderError(Exception):
@@ -44,6 +45,7 @@ async def create_order(
         ensure_accepts_orders(listing)
     except ListingError as error:
         raise OrderError(error.status_code, error.type, error.msg) from None
+    settings = await current_settings(session)
     order = Order(
         listing_id=listing.id,
         chat_id=chat.id,
@@ -53,6 +55,8 @@ async def create_order(
         status=OrderStatus.AWAITING_PAYMENT,
         details=data.details,
         price=data.price_uah,
+        # FR-113: the order keeps this commission even if an administrator changes it later.
+        commission_percent=settings.commission_percent,
         deadline=data.deadline,
         requirements=requirements_snapshot(listing),
         created_at=datetime.now(UTC),
