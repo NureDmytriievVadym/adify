@@ -1,14 +1,28 @@
-"""FR-124 (ADY-056): work starts only with a validated creative when the order needs one.
+"""FR-124: work starts only with a validated creative when the order needs one.
 
-The rule is complete; only its data is pending. Uploading and validating creatives against
-the requirements snapshot is ADY-055, which will mark snapshots that need customer
-creatives and store creatives with their validation result. Until then no snapshot asks
-for creatives and no order has one, so nothing is blocked.
+Only creatives that passed validation are stored (ADY-055, ``creative_upload``), so any
+stored creative counts. Whether an order needs one is recorded in its requirements snapshot
+at creation; orders created before ADY-055 never ask for creatives.
 """
 
-from adify_api.orders.models import Order
+import uuid
+
+from adify_api.listings.models import ListingType
+from adify_api.orders.models import Order, OrderStatus
 
 NO_VALIDATED_CREATIVE = "No validated creative"
+
+# SRS FR-124 does not list them: these are the placements where the customer's banner, post
+# or overlay is what gets published. Articles and video integrations are made by the provider.
+CREATIVE_CATEGORIES = frozenset(
+    {"website-banners", "social-media-posts", "stream-ads", "in-app-mobile-ads"}
+)
+# FR-120: the first upload happens before the provider first starts work.
+UPLOAD_STATES = frozenset({OrderStatus.AWAITING_PAYMENT, OrderStatus.PAID})
+
+
+def snapshot_requires_creatives(listing_type: ListingType, category: str) -> bool:
+    return listing_type == ListingType.OFFER and category in CREATIVE_CATEGORIES
 
 
 def requires_creatives(order: Order) -> bool:
@@ -17,12 +31,12 @@ def requires_creatives(order: Order) -> bool:
 
 
 def has_validated_creative(order: Order) -> bool:
-    """Whether a creative attached to the order passed validation.
+    """Whether a creative attached to the order passed validation."""
+    return bool(order.creatives)
 
-    Stub until ADY-055 stores creatives: it then becomes a check that at least one of the
-    order's creatives has a passed validation result.
-    """
-    return False
+
+def can_upload_creative(order: Order, account_id: uuid.UUID) -> bool:
+    return order.customer_id == account_id and order.status in UPLOAD_STATES
 
 
 def work_start_blocker(order: Order) -> str | None:

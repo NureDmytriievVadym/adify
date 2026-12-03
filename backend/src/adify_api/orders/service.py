@@ -8,8 +8,10 @@ from adify_api.accounts.models import Account
 from adify_api.chats.models import Chat
 from adify_api.listings.models import Listing
 from adify_api.listings.service import ListingError, ensure_accepts_orders
+from adify_api.orders.creatives import snapshot_requires_creatives
 from adify_api.orders.models import Order, OrderStage, OrderStatus
 from adify_api.orders.schemas import OrderCreate
+from adify_api.orders.tracking import can_edit_destination
 from adify_api.platform_settings.service import current_settings
 
 
@@ -34,6 +36,7 @@ def requirements_snapshot(listing: Listing) -> dict:
         "has_requirements": bool(specs),
         "specs": specs,
         "preset": dict(listing.preset) if listing.preset else None,
+        "requires_creatives": snapshot_requires_creatives(listing.type, listing.category),
     }
 
 
@@ -71,6 +74,26 @@ async def create_order(
         ],
     )
     session.add(order)
+    await session.commit()
+    await session.refresh(order)
+    return order
+
+
+async def set_destination_link(
+    session: AsyncSession, order: Order, account: Account, destination_url: str | None
+) -> Order:
+    """FR-126: the customer sets, changes, or removes the order's destination link."""
+    if account.id != order.customer_id:
+        raise OrderError(
+            403, "not_order_customer", "Only the customer can set the destination link."
+        )
+    if not can_edit_destination(order, account.id):
+        raise OrderError(
+            409,
+            "destination_locked",
+            "The destination link cannot be changed while the order is disputed or after it ended.",
+        )
+    order.destination_url = destination_url
     await session.commit()
     await session.refresh(order)
     return order

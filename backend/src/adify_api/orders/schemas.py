@@ -17,9 +17,10 @@ from adify_api.accounts.models import Account
 from adify_api.categories.presets import PlacementPreset
 from adify_api.listings.models import ListingType
 from adify_api.listings.schemas import Amount, OwnerResponse, Spec
-from adify_api.orders.creatives import work_start_blocker
+from adify_api.orders.creatives import can_upload_creative, work_start_blocker
 from adify_api.orders.fees import platform_fee, provider_payout
 from adify_api.orders.models import ChangeRequestStatus, Order, OrderStatus
+from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
 from adify_api.platform_settings.service import PlatformSettings
 
 Details = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -44,6 +45,20 @@ class ChangeRequestResponse(BaseModel):
     status: ChangeRequestStatus
     created_at: datetime
     answered_at: datetime | None
+
+
+class DestinationLinkUpdate(BaseModel):
+    """FR-126: the customer's destination link; ``null`` or an empty string removes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    destination_url: str | None
+
+    @field_validator("destination_url")
+    @classmethod
+    def https_link(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        return check_destination_url(value) if value else None
 
 
 StageTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -121,6 +136,33 @@ def start_deadline(order: Order, timeout_days: int) -> datetime | None:
     return _utc(order.paid_at) + timedelta(days=timeout_days)
 
 
+class CheckResponse(BaseModel):
+    """FR-123: one line of a validation report."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    label: str
+    passed: bool
+    actual: str
+    allowed: str
+
+
+class CreativeResponse(BaseModel):
+    id: uuid.UUID
+    version: int
+    text: str | None
+    filename: str | None
+    content_type: str | None
+    size: int | None
+    width: int | None
+    height: int | None
+    duration_seconds: float | None
+    report: list[CheckResponse]
+    url: str | None
+    created_at: datetime
+
+
 class StageResponse(BaseModel):
     id: uuid.UUID
     title: str
@@ -166,6 +208,14 @@ class OrderResponse(BaseModel):
     deadline: date | None
     stages: list[StageResponse]
     requirements: RequirementsSnapshot
+    # FR-126: the customer's link and the UTM-tagged tracking link built from it. Whether the
+    # viewer may change it depends on their role and the order's state.
+    destination_url: str | None
+    tracking_url: str | None
+    destination_editable: bool
+    # FR-120: creatives that passed validation, and whether the viewer may add more.
+    creatives: list[CreativeResponse]
+    creative_upload_allowed: bool
     listing: OrderListing
     chat_id: uuid.UUID | None
     is_listing_owner: bool
@@ -216,6 +266,33 @@ class OrderResponse(BaseModel):
                 for s in order.stages
             ],
             requirements=RequirementsSnapshot.model_validate(order.requirements),
+            destination_url=order.destination_url,
+            tracking_url=(
+                tracking_url(order.destination_url, order.requirements["category"], order.id)
+                if order.destination_url
+                else None
+            ),
+            destination_editable=can_edit_destination(order, viewer.id),
+            creatives=[
+                CreativeResponse(
+                    id=c.id,
+                    version=c.version,
+                    text=c.text,
+                    filename=c.filename,
+                    content_type=c.content_type,
+                    size=c.size,
+                    width=c.width,
+                    height=c.height,
+                    duration_seconds=c.duration_seconds,
+                    report=c.report,
+                    url=(
+                        f"/api/v1/orders/{order.id}/creatives/{c.id}/file" if c.filename else None
+                    ),
+                    created_at=c.created_at,
+                )
+                for c in order.creatives
+            ],
+            creative_upload_allowed=can_upload_creative(order, viewer.id),
             listing=OrderListing(
                 id=order.listing.id, title=order.listing.title, type=order.listing.type
             ),
@@ -258,3 +335,11 @@ class OrderResponse(BaseModel):
                 for e in order.evidence
             ],
         )
+
+
+class CreativeUploadResponse(BaseModel):
+    """The report of one upload; the creative was stored only if ``accepted``."""
+
+    accepted: bool
+    report: list[CheckResponse]
+    order: OrderResponse
