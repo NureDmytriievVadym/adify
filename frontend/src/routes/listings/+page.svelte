@@ -15,6 +15,8 @@
     type ListingFilters,
   } from '#lib/listings/filters.ts';
   import { categoryName } from '#lib/listings/catalog.ts';
+  import { session } from '#lib/accounts/session.svelte.ts';
+  import { canModerate } from '#lib/moderation/api.ts';
 
   const initial = untrack(() => filtersFromParams(page.url.searchParams));
   let filters = $state<ListingFilters>(initial);
@@ -255,10 +257,12 @@
             </div>
           {:else}
             <h2>No listings yet.</h2>
-            <p>Be the first to publish an advertising offer or request.</p>
-            <a class="button button-dark" href="/listings/new"
-              >Create a listing <Icon name="arrow" /></a
-            >
+            {#if !canModerate(session.account?.role)}
+              <p>Be the first to publish an advertising offer or request.</p>
+              <a class="button button-dark" href="/listings/new"
+                >Create a listing <Icon name="arrow" /></a
+              >
+            {/if}
           {/if}
         </div>
       {:else}

@@ -27,6 +27,8 @@
   import ListingArtwork from '#lib/components/ListingArtwork.svelte';
   import PreviewNotice from '#lib/components/PreviewNotice.svelte';
   import ReportButton from '#lib/reports/ReportButton.svelte';
+  import ListingModeration from '#lib/moderation/ListingModeration.svelte';
+  import { canModerate } from '#lib/moderation/api.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
 
@@ -53,6 +55,7 @@
   }
 
   let live = $derived(data.listingResult);
+  const moderating = $derived(canModerate(session.account?.role));
 
   const initials = (name: string) =>
     name
@@ -353,7 +356,16 @@
           <div class="delivery-info">
             <Icon name="clock" size={18} /><span>Estimated delivery: {view.delivery}</span>
           </div>
-          {#if !view.sample && session.account && view.ownerId === session.account.id && view.status === 'soft_deleted'}
+          {#if moderating}
+            {#if view.id}
+              {#key view.id}
+                <ListingModeration
+                  listingId={view.id}
+                  alreadyRemoved={view.status === 'soft_deleted'}
+                />
+              {/key}
+            {/if}
+          {:else if !view.sample && session.account && view.ownerId === session.account.id && view.status === 'soft_deleted'}
             <p class="listing-state-note closed-note">
               You deleted this listing. It is hidden from the marketplace and kept only because
               orders refer to it.
@@ -412,7 +424,7 @@
                 >
               {/if}
             </div>
-          {:else}
+          {:else if session.restored || view.sample}
             <div class="preview-actions" aria-describedby="contact-note">
               {#if view.sample}
                 <button class="button button-dark" type="button" disabled
@@ -495,7 +507,7 @@
                   : 'Revealing the phone number and starting a chat need a verified email address and phone number. Email addresses are never shown to other users.'}
             </p>
           {/if}
-          {#if view.id && session.restored && view.ownerId !== session.account?.id}
+          {#if view.id && session.restored && !moderating && view.ownerId !== session.account?.id}
             {#key view.id}
               <ReportButton targetType="listing" targetId={view.id} />
             {/key}
@@ -508,9 +520,11 @@
             specification before agreeing on an order.
           </p>
         </div>
-        <a class="text-link" href="/orders/demo"
-          >View an example order <Icon name="arrow" size={17} /></a
-        >
+        {#if !moderating}
+          <a class="text-link" href="/orders/demo"
+            >View an example order <Icon name="arrow" size={17} /></a
+          >
+        {/if}
       </aside>
     </div>
   {:else if live && !live.ok}

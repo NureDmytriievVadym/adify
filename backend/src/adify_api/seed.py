@@ -142,6 +142,13 @@ ACCOUNTS: tuple[DemoAccount, ...] = (
         "+380501110103",
         AccountRole.PROVIDER,
     ),
+    DemoAccount(
+        "moderator",
+        "Demo Moderator",
+        f"moderator@{DEMO_DOMAIN}",
+        "+380501110201",
+        AccountRole.MODERATOR,
+    ),
 )
 
 LISTINGS: tuple[DemoListing, ...] = (

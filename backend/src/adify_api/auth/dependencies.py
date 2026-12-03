@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from adify_api.accounts.models import Account
+from adify_api.accounts.models import Account, AccountRole
 from adify_api.auth.service import AuthError, ensure_active
 from adify_api.core.db import get_session
 from adify_api.core.security import decode_access_token
@@ -48,7 +48,27 @@ async def get_current_account(
 CurrentAccount = Annotated[Account, Depends(get_current_account)]
 
 
-def get_verified_account(account: CurrentAccount) -> Account:
+def require_participant_account(account: CurrentAccount) -> Account:
+    if account.role not in (AccountRole.CUSTOMER, AccountRole.PROVIDER):
+        raise auth_error(
+            403, "role_not_allowed", "This action requires a customer or provider account."
+        )
+    return account
+
+
+ParticipantAccount = Annotated[Account, Depends(require_participant_account)]
+
+
+def require_moderation(account: CurrentAccount) -> Account:
+    if account.role not in (AccountRole.MODERATOR, AccountRole.ADMINISTRATOR):
+        raise HTTPException(status_code=403, detail="Moderation access required.")
+    return account
+
+
+Moderator = Annotated[Account, Depends(require_moderation)]
+
+
+def get_verified_account(account: ParticipantAccount) -> Account:
     """FR-008: phone reveals, chats, listings, and orders need both contacts verified."""
     missing = [
         name

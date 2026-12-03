@@ -82,6 +82,8 @@ class Listing(Base):
     expiry_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # FR-020: a deleted listing with order history stays in records, hidden from search.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-064: moderation also hides the public detail page and attachments.
+    moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[Account] = relationship(lazy="selectin")
     attachments: Mapped[list["ListingAttachment"]] = relationship(

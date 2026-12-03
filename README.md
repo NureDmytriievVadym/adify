@@ -30,7 +30,7 @@ Compose network; the backend applies database migrations on start.
 
 ## Demo data
 
-With the development stack running, seed six verified demo accounts, thirteen listings,
+With the development stack running, seed seven verified demo accounts, thirteen listings,
 and an active order that locks the category of Digital Daily's banner offering (FR-017).
 The seed also adds two completed orders for ADY-034, one for practicing review submission
 and one with a published review. Digital Daily's expired newsletter offering demonstrates
@@ -47,14 +47,18 @@ just seed --reset  # remove the demo accounts and listings, then recreate them
 The password for every demo account is **`AdifyDemo123`**. Sign in at
 http://localhost:5173/sign-in.
 
-| Role     | Email                               | Name               |
-| -------- | ----------------------------------- | ------------------ |
-| customer | `olena.marchenko@demo.adify.app`    | Olena Marchenko    |
-| customer | `andrii.bondar@demo.adify.app`      | Andrii Bondar      |
-| customer | `tetiana.shevchenko@demo.adify.app` | Tetiana Shevchenko |
-| provider | `digital.daily@demo.adify.app`      | Digital Daily      |
-| provider | `sofiia.k@demo.adify.app`           | Sofiia K.          |
-| provider | `pocket.studio@demo.adify.app`      | Pocket Studio      |
+| Role      | Email                               | Name               |
+| --------- | ----------------------------------- | ------------------ |
+| customer  | `olena.marchenko@demo.adify.app`    | Olena Marchenko    |
+| customer  | `andrii.bondar@demo.adify.app`      | Andrii Bondar      |
+| customer  | `tetiana.shevchenko@demo.adify.app` | Tetiana Shevchenko |
+| provider  | `digital.daily@demo.adify.app`      | Digital Daily      |
+| provider  | `sofiia.k@demo.adify.app`           | Sofiia K.          |
+| provider  | `pocket.studio@demo.adify.app`      | Pocket Studio      |
+| moderator | `moderator@demo.adify.app`          | Demo Moderator     |
+
+Sign in as Demo Moderator to remove listings from the listing details page or reviews
+from a public profile's **Rating** tab.
 
 Demo data is development-only. The CLI refuses to run unless
 `ADIFY_ALLOW_SEED=true`; the `just seed` recipe sets it only for the local backend

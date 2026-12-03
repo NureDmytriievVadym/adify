@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import Icon from '#lib/components/Icon.svelte';
   import { session, signIn } from '#lib/accounts/session.svelte.ts';
+  import { canModerate } from '#lib/moderation/api.ts';
 
   let email = $state('');
   let password = $state('');
@@ -18,7 +19,9 @@
   });
 
   $effect(() => {
-    if (session.account) goto(next, { replaceState: true });
+    if (session.account) {
+      goto(canModerate(session.account.role) ? '/reports' : next, { replaceState: true });
+    }
   });
 
   async function submit(event: SubmitEvent) {

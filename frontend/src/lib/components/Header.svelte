@@ -9,8 +9,10 @@
   import { fetchUnreadCount, messagesReadEvent } from '#lib/chats/messages.ts';
   import { unreadChats } from '#lib/chats/unread.svelte.ts';
   import UnreadBadge from '#lib/chats/UnreadBadge.svelte';
+  import { canModerate } from '#lib/moderation/api.ts';
 
   let open = $state(false);
+  const moderating = $derived(canModerate(session.account?.role));
   const unreadCount = $derived(unreadChats.summary?.count ?? 0);
   afterNavigate(() => {
     open = false;
@@ -18,7 +20,7 @@
 
   $effect(() => {
     unreadChats.summary = null;
-    if (!session.account?.id) return;
+    if (!session.account?.id || moderating) return;
     const controller = new AbortController();
     let pending = false;
     let requestId = 0;
@@ -46,11 +48,15 @@
     };
   });
 
-  const links = [
+  const links = $derived([
     { href: '/listings', label: 'Marketplace' },
-    { href: '/how-it-works', label: 'How it works' },
-    { href: '/orders', label: 'Orders preview' },
-  ];
+    ...(moderating
+      ? [{ href: '/reports', label: 'Reports' }]
+      : [
+          { href: '/how-it-works', label: 'How it works' },
+          { href: '/orders', label: 'Orders preview' },
+        ]),
+  ]);
 </script>
 
 <svelte:window
@@ -61,7 +67,7 @@
 
 <header class="site-header">
   <div class="container header-inner">
-    <Brand />
+    <Brand href={moderating ? '/listings' : '/'} />
     <button
       class="menu-toggle"
       type="button"
@@ -84,19 +90,21 @@
       </div>
       <div class="header-actions">
         {#if session.account}
-          <a
-            class="sign-in-link chats-link"
-            href="/chats"
-            aria-label={unreadCount
-              ? `Chats, ${unreadCount} unread ${unreadCount === 1 ? 'message' : 'messages'}`
-              : undefined}
-          >
-            Chats
-            <UnreadBadge count={unreadCount} />
-          </a>
-          <a class="sign-in-link" href="/listings/mine">My listings</a>
-          <a class="sign-in-link" href="/listings/new">New listing</a>
-          <a class="sign-in-link" href={profileHref(session.account)}>Rating</a>
+          {#if !moderating}
+            <a
+              class="sign-in-link chats-link"
+              href="/chats"
+              aria-label={unreadCount
+                ? `Chats, ${unreadCount} unread ${unreadCount === 1 ? 'message' : 'messages'}`
+                : undefined}
+            >
+              Chats
+              <UnreadBadge count={unreadCount} />
+            </a>
+            <a class="sign-in-link" href="/listings/mine">My listings</a>
+            <a class="sign-in-link" href="/listings/new">New listing</a>
+            <a class="sign-in-link" href={profileHref(session.account)}>Rating</a>
+          {/if}
           <a class="button button-dark button-small" href="/account"
             >My account <Icon name="arrow" size={16} /></a
           >

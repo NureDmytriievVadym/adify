@@ -61,7 +61,9 @@ async def public_reviews(session: AsyncSession, account_id: uuid.UUID) -> list[P
     return list(
         await session.scalars(
             select(ParticipantReview)
-            .where(ParticipantReview.target_id == account_id)
+            .where(
+                ParticipantReview.target_id == account_id, ParticipantReview.deleted_at.is_(None)
+            )
             .order_by(ParticipantReview.created_at.desc())
         )
     )

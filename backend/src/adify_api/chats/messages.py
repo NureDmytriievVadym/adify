@@ -72,7 +72,7 @@ class MessageResponse(BaseModel):
 
 
 async def list_messages(
-    session: AsyncSession, chat_id: uuid.UUID, viewer_id: uuid.UUID
+    session: AsyncSession, chat_id: uuid.UUID, viewer_id: uuid.UUID | None
 ) -> list[MessageResponse]:
     messages = await session.scalars(
         select(ChatMessage)
@@ -83,7 +83,9 @@ async def list_messages(
     result = []
     for message in messages:
         item = MessageResponse.model_validate(message)
-        item.unread = message.author_id != viewer_id and message.read_at is None
+        item.unread = (
+            viewer_id is not None and message.author_id != viewer_id and message.read_at is None
+        )
         result.append(item)
     return result
 
