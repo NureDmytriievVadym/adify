@@ -21,7 +21,7 @@
     type CategoryChanges,
     type PresetDraft,
   } from '#lib/catalog/admin.ts';
-  import { isAdministratorRole, type LoadResult } from '#lib/catalog/request.ts';
+  import { type LoadResult } from '#lib/catalog/request.ts';
 
   // FR-014, FR-114–FR-116: administrators rename, deactivate, delete, and add the ad
   // categories, and set the placement preset each one gives new listings.
@@ -60,7 +60,7 @@
 
   // A derived only changes when the id does, so a token refresh does not reload the page.
   const accountId = $derived(session.account?.id);
-  const isAdministrator = $derived(isAdministratorRole(session.account?.role));
+  const isAdministrator = $derived(session.account?.role === 'administrator');
 
   $effect(() => {
     if (!accountId || !isAdministrator) return;

@@ -188,6 +188,10 @@ test('the administrator renames Stream ads to Live-stream ads', async ({ page })
   const api = await mockApi(page);
   await page.goto('/admin/categories');
 
+  await expect(page.getByRole('link', { name: 'Categories', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await page.getByRole('button', { name: 'Edit Stream ads' }).click();
   const name = page.getByRole('form', { name: 'Edit Stream ads' }).getByLabel('Name');
   await expect(name).toBeFocused();

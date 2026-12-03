@@ -207,6 +207,10 @@ test('the administrator prohibits the word casino and allows it again', async ({
   const api = await mockApi(page);
   await page.goto('/admin/validation');
 
+  await expect(page.getByRole('link', { name: 'Validation rules', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   const list = page.getByRole('list', { name: 'Prohibited words' });
   await expect(list.getByRole('listitem')).toHaveText([/gambling/]);
 

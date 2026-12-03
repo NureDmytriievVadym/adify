@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
-  import { isAdministratorRole, type LoadResult } from '#lib/catalog/request.ts';
+  import { type LoadResult } from '#lib/catalog/request.ts';
   import {
     addCharacter,
     addWord,
@@ -47,7 +47,7 @@
   let resultBox = $state<HTMLElement>();
 
   const accountId = $derived(session.account?.id);
-  const isAdministrator = $derived(isAdministratorRole(session.account?.role));
+  const isAdministrator = $derived(session.account?.role === 'administrator');
 
   $effect(() => {
     if (!accountId || !isAdministrator) return;

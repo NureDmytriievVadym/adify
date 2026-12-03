@@ -5,9 +5,6 @@ import { session } from '#lib/accounts/session.svelte.ts';
 
 export const UNREACHABLE = 'Adify is unreachable. Try again in a moment.';
 
-/** Staff roles are not part of the registration `AccountRole` type, so compare as text. */
-export const isAdministratorRole = (role: string | undefined) => role === 'administrator';
-
 export interface ApiError {
   loc: (string | number)[];
   msg: string;
