@@ -15,10 +15,12 @@ from adify_api.chats.service import ChatError
 from adify_api.core import storage
 from adify_api.core.config import get_settings
 from adify_api.core.db import get_session
-from adify_api.orders import review, service, work, workflow
+from adify_api.orders import creative_upload, review, service, work, workflow
 from adify_api.orders.models import Order
 from adify_api.orders.schemas import (
     ChangeRequestCreate,
+    CheckResponse,
+    CreativeUploadResponse,
     DestinationLinkUpdate,
     OrderCreate,
     OrderResponse,
@@ -421,5 +423,73 @@ async def download_evidence_file(
         media_type=attachment.content_type,
         filename=attachment.filename,
         content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post(
+    "/orders/{order_id}/creatives",
+    response_model=CreativeUploadResponse,
+    responses=ERRORS
+    | {
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "Work has started, or the order has too many creatives",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "The malware scanner is unavailable",
+        },
+    },
+)
+async def upload_creative(
+    order_id: uuid.UUID,
+    account: VerifiedAccount,
+    session: SessionDep,
+    file: Annotated[UploadFile | None, File()] = None,
+    text: Annotated[str | None, Form()] = None,
+) -> CreativeUploadResponse:
+    """FR-120, FR-121, FR-123: the customer uploads a file, a text, or both. The answer is
+    the validation report; the creative is stored only if every check passed."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        upload = None
+        if file is not None:
+            limit = creative_upload.size_limit(order)
+            upload = (file.filename or "creative", await file.read(limit + 1))
+        inspection = await creative_upload.upload_creative(session, order, account, upload, text)
+    except OrderError as error:
+        raise http_error(error) from None
+    return CreativeUploadResponse(
+        accepted=inspection.passed,
+        report=[CheckResponse.model_validate(check) for check in inspection.checks],
+        order=OrderResponse.for_viewer(order, account, await current_settings(session)),
+    )
+
+
+@router.get(
+    "/orders/{order_id}/creatives/{creative_id}/file",
+    response_class=FileResponse,
+    responses=ERRORS,
+)
+async def download_creative_file(
+    order_id: uuid.UUID, creative_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+) -> FileResponse:
+    """A creative file for the two order participants only."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        creative = creative_upload.creative_file(order, creative_id)
+    except OrderError as error:
+        raise http_error(error) from None
+    path = storage.path_of(creative.id)
+    if not path.is_file():
+        raise http_error(
+            OrderError(404, "creative_file_missing", "This file is no longer available.")
+        )
+    return FileResponse(
+        path,
+        media_type=creative.content_type,
+        filename=creative.filename,
+        content_disposition_type="attachment",
         headers={"X-Content-Type-Options": "nosniff"},
     )

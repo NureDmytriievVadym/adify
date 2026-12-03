@@ -1,5 +1,6 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import { session } from '#lib/accounts/session.svelte.ts';
+import type { PlacementPreset } from '#lib/catalog/categories.svelte.ts';
 import type { ListingType, Spec } from '#lib/listings/api.ts';
 
 export type OrderStatus =
@@ -43,6 +44,37 @@ export interface Evidence {
   created_at: string;
 }
 
+// FR-123: one line of a validation report.
+export interface CreativeCheck {
+  name: string;
+  label: string;
+  passed: boolean;
+  actual: string;
+  allowed: string;
+}
+
+export interface Creative {
+  id: string;
+  version: number;
+  text: string | null;
+  filename: string | null;
+  content_type: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  report: CreativeCheck[];
+  url: string | null;
+  created_at: string;
+}
+
+export interface CreativeUpload {
+  // The creative was stored only if every check passed.
+  accepted: boolean;
+  report: CreativeCheck[];
+  order: Order;
+}
+
 export interface Order {
   id: string;
   status: OrderStatus;
@@ -61,7 +93,11 @@ export interface Order {
     has_requirements: boolean;
     specs: Spec[];
     requires_creatives: boolean;
+    preset?: PlacementPreset | null;
   };
+  // FR-120: creatives that passed validation, and whether the viewer may add more.
+  creatives: Creative[];
+  creative_upload_allowed: boolean;
   listing: { id: string; title: string; type: ListingType };
   // FR-126: the customer's https link and the UTM tracking link the API builds from it.
   destination_url: string | null;
@@ -234,13 +270,24 @@ export function addEvidence(orderId: string, note: string, files: File[]) {
   return request<Order>(`/orders/${orderId}/evidence`, form);
 }
 
-/** Evidence files require the bearer token, so a plain anchor cannot open them. */
-export async function downloadEvidenceFile(file: EvidenceFile): Promise<OrderResult<null>> {
+// FR-120, FR-121: a file, a text, or both; the answer is the validation report.
+export function uploadCreative(orderId: string, file: File | null, text: string) {
+  const form = new FormData();
+  if (file) form.set('file', file);
+  if (text.trim()) form.set('text', text.trim());
+  return request<CreativeUpload>(`/orders/${orderId}/creatives`, form);
+}
+
+/** Order files require the bearer token, so a plain anchor cannot open them. */
+export async function downloadOrderFile(file: {
+  url: string;
+  filename: string;
+}): Promise<OrderResult<null>> {
   try {
     const response = await fetch(`${PUBLIC_API_BASE_URL}${file.url}`, {
       headers: { Authorization: `Bearer ${session.accessToken}` },
     });
-    if (!response.ok) return { ok: false, message: 'The evidence file could not be downloaded.' };
+    if (!response.ok) return { ok: false, message: 'The file could not be downloaded.' };
     const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement('a');
     anchor.href = url;

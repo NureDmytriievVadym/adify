@@ -149,7 +149,7 @@ async def test_snapshot_copies_the_offer_requirements(client: AsyncClient, provi
         "category": "website-banners",
         "has_requirements": True,
         "specs": [{"label": "Dimensions", "value": "728 x 90 px"}],
-        "requires_creatives": False,
+        "requires_creatives": True,
         # FR-115: the listing's copy of the category's placement preset.
         "preset": {
             "formats": ["JPG", "PNG", "GIF"],

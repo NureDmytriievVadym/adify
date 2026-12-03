@@ -8,6 +8,7 @@ from adify_api.accounts.models import Account
 from adify_api.chats.models import Chat
 from adify_api.listings.models import Listing
 from adify_api.listings.service import ListingError, ensure_accepts_orders
+from adify_api.orders.creatives import snapshot_requires_creatives
 from adify_api.orders.models import Order, OrderStage, OrderStatus
 from adify_api.orders.schemas import OrderCreate
 from adify_api.orders.tracking import can_edit_destination
@@ -35,6 +36,7 @@ def requirements_snapshot(listing: Listing) -> dict:
         "has_requirements": bool(specs),
         "specs": specs,
         "preset": dict(listing.preset) if listing.preset else None,
+        "requires_creatives": snapshot_requires_creatives(listing.type, listing.category),
     }
 
 

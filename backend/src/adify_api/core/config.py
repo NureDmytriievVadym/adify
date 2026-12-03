@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     # FR-041: evidence limits are TBD in the SRS; these are the interim rules.
     max_evidence_files: int = 5
     max_evidence_bytes: int = 10 * 1024 * 1024
+    # FR-121: the largest creative where the order's placement preset sets no file size.
+    max_creative_bytes: int = 50 * 1024 * 1024
     # FR-041, NFR-SEC-004: ClamAV INSTREAM scanner. An empty host uses the built-in
     # EICAR signature check; a configured but unreachable scanner rejects the upload.
     clamav_host: str = ""

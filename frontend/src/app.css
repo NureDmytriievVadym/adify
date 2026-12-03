@@ -6059,3 +6059,37 @@ body {
   }
 }
 /* ======================= end of ADY-054 section ======================== */
+
+/* FR-123: the creative validation report */
+.creative-report {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.creative-report li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border-left: 3px solid #2f7d4f;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.creative-report li.failed {
+  border-left-color: var(--accent);
+  background: #fff1ed;
+}
+.creative-file {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.creative-outcome {
+  margin-top: 16px;
+}

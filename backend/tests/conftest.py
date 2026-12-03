@@ -12,9 +12,16 @@ from sqlalchemy.pool import StaticPool
 from adify_api.accounts.models import Account
 from adify_api.categories.defaults import default_categories
 from adify_api.core import mail
+from adify_api.core.config import get_settings
 from adify_api.core.db import Base, get_session
 from adify_api.main import create_app
 from adify_api.platform_settings.models import StoredSetting
+
+
+@pytest.fixture(autouse=True)
+def attachment_storage(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uploads made by tests never reach the developer's storage directory."""
+    monkeypatch.setattr(get_settings(), "storage_dir", str(tmp_path / "attachments"))
 
 
 @pytest.fixture
