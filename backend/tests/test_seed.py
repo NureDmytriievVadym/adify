@@ -33,9 +33,9 @@ async def counts(sessionmaker: async_sessionmaker[AsyncSession]) -> tuple[int, i
 async def test_creates_demo_accounts_and_listings(sessionmaker):
     result = await seed_demo_data(sessionmaker)
 
-    assert result.accounts_created == len(ACCOUNTS) == 6
+    assert result.accounts_created == len(ACCOUNTS) == 7
     assert result.listings_created == len(LISTINGS) == 13
-    assert await counts(sessionmaker) == (6, 13)
+    assert await counts(sessionmaker) == (7, 13)
 
     async with sessionmaker() as session:
         customers = await session.scalars(
@@ -49,6 +49,18 @@ async def test_creates_demo_accounts_and_listings(sessionmaker):
     assert len(list(providers)) == 3
     assert listing is not None
     assert listing.specs
+
+
+async def test_seeds_an_administrator_for_the_platform_settings(sessionmaker):
+    await seed_demo_data(sessionmaker)
+
+    async with sessionmaker() as session:
+        admins = list(
+            await session.scalars(select(Account).where(Account.role == AccountRole.ADMINISTRATOR))
+        )
+
+    assert [admin.email for admin in admins] == ["admin@demo.adify.app"]
+    assert admins[0].email_verified and admins[0].phone_verified
 
 
 async def test_demo_accounts_can_sign_in_with_the_documented_password(sessionmaker):
@@ -71,9 +83,9 @@ async def test_seeding_twice_is_idempotent(sessionmaker):
 
     assert second.accounts_created == 0
     assert second.listings_created == 0
-    assert second.accounts_existing == 6
+    assert second.accounts_existing == 7
     assert second.listings_existing == 13
-    assert await counts(sessionmaker) == (6, 13)
+    assert await counts(sessionmaker) == (7, 13)
 
 
 async def test_reset_recreates_only_demo_rows(sessionmaker):
@@ -93,11 +105,11 @@ async def test_reset_recreates_only_demo_rows(sessionmaker):
 
     result = await seed_demo_data(sessionmaker, reset=True)
 
-    assert result.accounts_removed == 6
+    assert result.accounts_removed == 7
     assert result.listings_removed == 13
-    assert result.accounts_created == 6
+    assert result.accounts_created == 7
     assert result.listings_created == 13
-    assert await counts(sessionmaker) == (7, 13)
+    assert await counts(sessionmaker) == (8, 13)
     async with sessionmaker() as session:
         assert await session.scalar(select(Account).where(Account.email == "real@example.com"))
 

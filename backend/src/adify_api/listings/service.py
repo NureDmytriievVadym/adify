@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.core import storage
-from adify_api.core.config import get_settings
 from adify_api.listings.expiry import expiry_date as selected_expiry_date
 from adify_api.listings.expiry import expiry_moment
 from adify_api.listings.models import (
@@ -25,6 +24,7 @@ from adify_api.listings.schemas import (
     RequestCreate,
 )
 from adify_api.orders.models import ACTIVE_ORDER_STATUSES, Order
+from adify_api.platform_settings.service import current_settings
 
 LIKE_ESCAPE = "\\"
 
@@ -370,7 +370,6 @@ async def add_attachment(
     session: AsyncSession, listing: Listing, filename: str, data: bytes
 ) -> ListingAttachment:
     ensure_not_deleted(listing)
-    settings = get_settings()
     if not data:
         raise ListingError(422, "attachment_empty", "The file is empty.")
     content_type = storage.sniff_content_type(data)
@@ -380,11 +379,13 @@ async def add_attachment(
             "attachment_type_not_allowed",
             "Attach a JPG, PNG, GIF, WebP, MP4, or PDF file.",
         )
-    if len(listing.attachments) >= settings.max_attachments:
+    # FR-113: the administrator's limit in effect now.
+    limit = (await current_settings(session)).max_listing_attachments
+    if len(listing.attachments) >= limit:
         raise ListingError(
             409,
             "too_many_attachments",
-            f"A listing can have at most {settings.max_attachments} attachments.",
+            f"A listing can have at most {limit} attachments.",
         )
     attachment = ListingAttachment(
         id=uuid.uuid4(),

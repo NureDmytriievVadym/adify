@@ -12,7 +12,6 @@ from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount
 from adify_api.chats import service as chats_service
 from adify_api.chats.schemas import ChatResponse
 from adify_api.core import storage
-from adify_api.core.config import get_settings
 from adify_api.core.db import get_session
 from adify_api.listings import service
 from adify_api.listings.models import Listing, ListingCategory, ListingType
@@ -29,6 +28,7 @@ from adify_api.listings.schemas import (
     RequestCreate,
 )
 from adify_api.listings.service import ListingError
+from adify_api.platform_settings.service import current_settings
 
 router = APIRouter(prefix="/listings", tags=["Listings"])
 
@@ -365,7 +365,8 @@ async def add_attachment(
     filename: Annotated[str, Query(min_length=1, max_length=255)],
 ) -> AttachmentResponse:
     """Attach a file to your listing. The request body is the raw file; the type is detected."""
-    limit = get_settings().max_attachment_bytes
+    # FR-113: the administrator's size limit in effect now.
+    limit = (await current_settings(session)).max_attachment_bytes
     too_large = ListingError(
         413, "attachment_too_large", f"A file can be at most {limit // (1024 * 1024)} MB."
     )
