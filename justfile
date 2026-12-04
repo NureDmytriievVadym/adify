@@ -44,6 +44,11 @@ e2e *args:
 seed *args:
     docker compose exec -T -e ADIFY_ALLOW_SEED=true backend python -m adify_api.seed {{args}}
 
+# FR-109: create the first administrator on a deployment with no active one.
+# The password is read from ADIFY_BOOTSTRAP_PASSWORD or prompted for.
+bootstrap-admin *args:
+    docker compose exec -e ADIFY_BOOTSTRAP_PASSWORD="${ADIFY_BOOTSTRAP_PASSWORD:-}" backend python -m adify_api.bootstrap_admin {{args}}
+
 # FR-132: cancel paid orders not started within the administrator's start timeout
 # (7 days by default, FR-113) and release their Mono holds.
 # A deployment schedules it daily with cron; `--now 2026-12-01` replays a later date.
