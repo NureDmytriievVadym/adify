@@ -11,9 +11,10 @@ script created (accounts with ``@demo.adify.app`` emails, their listings and ord
 the audit entries of the demo administrator).
 
 The administrator account opens the platform settings at /admin/settings (FR-113), the ad
-categories and placement presets at /admin/categories (FR-114, FR-115), and the prohibited
-words and characters at /admin/validation (FR-121, FR-122). Until staff accounts have their
-own bootstrap command (ADY-052) it is the way to sign in as one.
+categories and placement presets at /admin/categories (FR-114, FR-115), the prohibited
+words and characters at /admin/validation (FR-121, FR-122), and staff accounts at
+/admin/staff (ADY-052). The demo administrator is a local shortcut; a real deployment
+creates its first administrator with `python -m adify_api.bootstrap_admin`.
 
 The active order on Digital Daily's banner offering demonstrates FR-017: its owner can
 edit every detail except the category. Digital Daily's newsletter offering was paused

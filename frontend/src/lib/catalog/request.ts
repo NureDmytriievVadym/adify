@@ -73,7 +73,10 @@ export async function send<T>(
     return { ok: false, fieldErrors: {}, message: UNREACHABLE };
   }
   if (response.ok) {
-    const value = response.status === 204 ? undefined : await response.json();
+    // 202 and 204 actions have no body, such as a queued password-reset email.
+    if (response.status === 202 || response.status === 204)
+      return { ok: true, value: undefined as T };
+    const value = await response.json();
     return { ok: true, value: value as T };
   }
   const fieldErrors: Record<string, string> = {};

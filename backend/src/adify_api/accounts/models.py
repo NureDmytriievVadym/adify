@@ -49,6 +49,9 @@ class Account(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # FR-022: three months without a successful sign-in expires the owner's listings.
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-111: when an administrator deactivated this staff account. A moderation
+    # suspension leaves it empty, so the staff panel never reactivates a suspended user.
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AccountBan(Base):
