@@ -1,17 +1,27 @@
-"""Order transitions that move money through Mono: Start work, canceling or rejecting an
-order before work starts, and the start timeout."""
+"""Order transitions that move money through Mono and the scheduled order timeouts.
+
+Start work charges the hold; canceling and rejecting before work starts release the money
+first; the unpaid, review, and start timeouts run from the order job (FR-048–FR-050,
+FR-132). Interactive actions raise ``OrderError``; the job skips an order it cannot finish
+and retries it on the next run."""
 
 import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.orders.creatives import work_start_blocker
 from adify_api.orders.errors import OrderError
-from adify_api.orders.models import CancelReason, Order, OrderStatus
+from adify_api.orders.models import (
+    CancelReason,
+    ChangeRequestStatus,
+    Order,
+    OrderStatus,
+    PaymentContext,
+)
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
 from adify_api.payments.mono import MonoClient, MonoError
@@ -172,35 +182,160 @@ async def release_stray_hold(session: AsyncSession, payment: Payment, mono: Mono
     await session.commit()
 
 
-async def cancel_unstarted_orders(
-    session: AsyncSession, mono: MonoClient, now: datetime | None = None
-) -> list[Order]:
-    """FR-132: cancel paid orders not started within the timeout and release their holds.
+async def _timeout_cancel(
+    session: AsyncSession,
+    order: Order,
+    mono: MonoClient | None,
+    now: datetime,
+    *,
+    action: OrderAction,
+    reason: CancelReason,
+) -> Order | None:
+    """Apply one scheduled cancellation, or leave the order for the next run."""
+    try:
+        target = check_transition(order, action)
+    except OrderError as error:
+        # A participant or a webhook changed the order after the job selected it.
+        logger.info("Skipping order %s: %s", order.id, error.msg)
+        return None
 
-    The timeout is the administrator's setting in effect at this run (FR-113). An order
-    whose hold Mono does not release is left paid, logged, and retried on the next run;
-    Mono itself cancels a hold after 9 days.
-    """
-    now = now or datetime.now(UTC)
-    timeout = (await current_settings(session)).paid_order_start_timeout_days
-    cutoff = now - timedelta(days=timeout)
-    due = await session.scalars(
-        select(Order)
-        .where(Order.status == OrderStatus.PAID, Order.paid_at <= cutoff)
-        .order_by(Order.paid_at, Order.id)
-    )
-    canceled = []
-    for order in list(due):
+    payments = await _payments(session, order, [*OPEN_PAYMENT_STATUSES, *MONEY_AT_MONO])
+    if payments:
+        if mono is None:
+            logger.error("Cannot release order %s: Mono is not configured", order.id)
+            return None
         try:
             await _release_funds(session, order, mono)
         except MonoError as error:
             await session.commit()  # keep what Mono already did; the order is unchanged
             logger.error("Releasing the hold of order %s failed: %s", order.id, error)
+            return None
+
+    order.status = target
+    order.canceled_at = now
+    order.cancel_reason = reason
+    await session.commit()
+    logger.info("Canceled order %s: %s", order.id, reason.value)
+    return order
+
+
+async def cancel_unpaid_orders(
+    session: AsyncSession, mono: MonoClient | None, now: datetime | None = None
+) -> list[Order]:
+    """FR-048: cancel an order whose initial payment is overdue.
+
+    The timeout is the administrator's setting in effect at this run (FR-113). The rule
+    never applies to an additional payment; FR-045 still owns that TBD. An open Mono
+    invoice is invalidated before the order changes, and a failed release leaves the order
+    awaiting payment for the next run.
+    """
+    now = now or datetime.now(UTC)
+    timeout = (await current_settings(session)).unpaid_order_timeout_days
+    cutoff = now - timedelta(days=timeout)
+    due = await session.scalars(
+        select(Order)
+        .where(
+            Order.status == OrderStatus.AWAITING_PAYMENT,
+            Order.payment_context == PaymentContext.INITIAL,
+            Order.created_at <= cutoff,
+        )
+        .order_by(Order.created_at, Order.id)
+        .with_for_update()
+    )
+    canceled = []
+    for order in list(due):
+        changed = await _timeout_cancel(
+            session,
+            order,
+            mono,
+            now,
+            action=OrderAction.UNPAID_TIMEOUT,
+            reason=CancelReason.UNPAID_TIMEOUT,
+        )
+        if changed is not None:
+            canceled.append(changed)
+    return canceled
+
+
+async def complete_reviewed_orders(
+    session: AsyncSession, now: datetime | None = None
+) -> list[Order]:
+    """FR-049, FR-050: complete an order that sat in review for the full window.
+
+    A disputed order is no longer in review, and an accepted unpaid increase blocks the
+    transition, so neither can be completed here. The review timer is the administrator's
+    setting in effect at this run (FR-113).
+    """
+    now = now or datetime.now(UTC)
+    settings = await current_settings(session)
+    cutoff = now - timedelta(days=settings.review_auto_complete_days)
+    due = await session.scalars(
+        select(Order)
+        .where(
+            Order.status == OrderStatus.IN_REVIEW,
+            Order.payment_context == PaymentContext.INITIAL,
+            Order.review_started_at <= cutoff,
+        )
+        .order_by(Order.review_started_at, Order.id)
+        .with_for_update()
+    )
+    completed = []
+    for order in list(due):
+        try:
+            target = check_transition(order, OrderAction.AUTO_COMPLETE, now=now, settings=settings)
+        except OrderError as error:
+            logger.info("Skipping automatic completion of order %s: %s", order.id, error.msg)
             continue
-        order.status = OrderStatus.CANCELED
-        order.canceled_at = now
-        order.cancel_reason = CancelReason.START_TIMEOUT
+        order.status = target
+        order.completed_at = now
+        # A pending change request is moot once the review window accepted the work.
+        for request in order.change_requests:
+            if request.status == ChangeRequestStatus.PENDING:
+                request.status = ChangeRequestStatus.WITHDRAWN
+                request.answered_at = now
         await session.commit()
-        logger.info("Canceled order %s: work did not start in time", order.id)
-        canceled.append(order)
+        logger.info("Completed order %s automatically after the review window", order.id)
+        completed.append(order)
+    return completed
+
+
+async def cancel_unstarted_orders(
+    session: AsyncSession, mono: MonoClient | None, now: datetime | None = None
+) -> list[Order]:
+    """FR-132: cancel paid orders not started within the timeout and release their holds.
+
+    The timeout counts from the initial hold confirmation and never restarts after a price
+    change or additional payment. The timeout is the administrator's setting in effect at
+    this run (FR-113). An order whose hold Mono does not release is left in place, logged,
+    and retried on the next run; Mono itself cancels a hold after 9 days.
+    """
+    now = now or datetime.now(UTC)
+    timeout = (await current_settings(session)).paid_order_start_timeout_days
+    cutoff = now - timedelta(days=timeout)
+    additional_before_work = and_(
+        Order.status == OrderStatus.AWAITING_PAYMENT,
+        Order.payment_context == PaymentContext.ADDITIONAL,
+        Order.work_started_at.is_(None),
+    )
+    due = await session.scalars(
+        select(Order)
+        .where(
+            or_(Order.status == OrderStatus.PAID, additional_before_work),
+            Order.paid_at <= cutoff,
+        )
+        .order_by(Order.paid_at, Order.id)
+        .with_for_update()
+    )
+    canceled = []
+    for order in list(due):
+        changed = await _timeout_cancel(
+            session,
+            order,
+            mono,
+            now,
+            action=OrderAction.START_TIMEOUT,
+            reason=CancelReason.START_TIMEOUT,
+        )
+        if changed is not None:
+            canceled.append(changed)
     return canceled

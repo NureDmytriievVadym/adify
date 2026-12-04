@@ -90,6 +90,8 @@
     {#if order.cancel_reason === 'start_timeout'}
       Canceled{on}: the provider did not start work in time. Mono released the held funds to the
       customer.
+    {:else if order.cancel_reason === 'unpaid_timeout'}
+      Canceled{on}: the customer did not pay in time. Nothing was charged.
     {:else if order.cancel_reason === 'provider_rejected'}
       Rejected by the provider{on}.{order.paid_at ? ' Funds released:' : ''}{released}
     {:else}
