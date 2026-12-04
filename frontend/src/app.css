@@ -6093,3 +6093,200 @@ body {
 .creative-outcome {
   margin-top: 16px;
 }
+
+/* ==========================================================================
+   ADY-052: staff accounts (/admin/staff) and the web-only staff panel (/staff)
+   ========================================================================== */
+.staff-page-notice {
+  max-width: 760px;
+  margin-bottom: 20px;
+}
+.staff-create {
+  max-width: 760px;
+}
+.staff-create-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+}
+.staff-create-fields .form-field:last-child {
+  grid-column: 1 / -1;
+}
+.staff-list-section {
+  margin-top: 32px;
+}
+.staff-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.staff-card {
+  max-width: none;
+  gap: 16px;
+  padding: 28px 30px;
+}
+.staff-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.staff-card-head h3 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.staff-card-head .field-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.staff-badge {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: #e7eddf;
+  color: #3e5a2d;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.staff-badge.deactivated {
+  background: #e4e1da;
+  color: #4c4b47;
+}
+.staff-badge.suspended {
+  background: #fbefe9;
+  color: #8a3b1f;
+}
+.staff-badge.banned {
+  background: var(--night);
+  color: var(--paper);
+}
+.staff-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+.staff-details dt {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.staff-details dd {
+  margin: 0;
+  font-size: 14px;
+}
+.staff-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.staff-history {
+  max-width: 900px;
+  margin-top: 32px;
+}
+.staff-history table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.staff-history th,
+.staff-history td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.staff-history th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.staff-panel-page {
+  max-width: 1000px;
+}
+.staff-panel-card,
+.staff-panel-page .register-card {
+  max-width: 900px;
+}
+.staff-access {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.staff-access h3 {
+  margin: 0 0 5px;
+  font-size: 15px;
+}
+.staff-access p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.staff-section-title {
+  margin: 36px 0 16px;
+}
+.staff-admin-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.staff-admin-card {
+  max-width: none;
+  gap: 10px;
+  padding: 24px;
+  color: inherit;
+  text-decoration: none;
+}
+.staff-admin-card:hover,
+.staff-admin-card:focus-visible {
+  border-color: var(--ink);
+}
+.staff-admin-card h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.staff-admin-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+@media (max-width: 760px) {
+  .staff-create-fields,
+  .staff-list,
+  .staff-access,
+  .staff-admin-links {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .staff-create-fields .form-field:last-child {
+    grid-column: auto;
+  }
+  .staff-card,
+  .staff-panel-card,
+  .staff-panel-page .register-card {
+    padding: 24px;
+  }
+  .staff-history table {
+    min-width: 560px;
+  }
+}
