@@ -1,5 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import { profileHref } from '#lib/accounts/public.ts';
+  import { recordUuid } from '#lib/routing/record-paths.ts';
   import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import OrderCreatives from '#lib/components/OrderCreatives.svelte';
@@ -8,6 +10,7 @@
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
   import OrderStages from '#lib/components/OrderStages.svelte';
+  import ParticipantReviewForm from '#lib/components/ParticipantReviewForm.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
   import { categoryName, formatUah } from '#lib/listings/catalog.ts';
   import {
@@ -45,7 +48,7 @@
     // The payment is read first: reading it syncs the invoice, which may mark the order paid.
     const payment = returning ? await fetchPayment(id) : null;
     const next = await fetchOrder(id);
-    if (page.params.id !== id) return;
+    if (!page.params.id || recordUuid(page.params.id) !== id) return;
     result = next;
     paymentNote = payment?.ok ? returnNote(payment.value) : null;
   }
@@ -90,8 +93,10 @@
   }
 
   $effect(() => {
-    const id = page.params.id;
-    if (!session.account || !id) return;
+    // Links use the compact id, so the API needs the UUID back.
+    const raw = page.params.id;
+    if (!session.account || !raw) return;
+    const id = recordUuid(raw);
     result = null;
     paymentNote = null;
     paymentError = null;
@@ -138,13 +143,15 @@
         <div>
           <dt>Customer</dt>
           <dd>
-            {order.customer.display_name}{partyNote(order, order.customer.id)}
+            <a class="text-link" href={profileHref(order.customer)}>{order.customer.display_name}</a
+            >{partyNote(order, order.customer.id)}
           </dd>
         </div>
         <div>
           <dt>Provider</dt>
           <dd>
-            {order.provider.display_name}{partyNote(order, order.provider.id)}
+            <a class="text-link" href={profileHref(order.provider)}>{order.provider.display_name}</a
+            >{partyNote(order, order.provider.id)}
           </dd>
         </div>
         <div>
@@ -241,6 +248,10 @@
           </p>
         {/if}
         <OrderReview {order} onchange={(next) => (result = { ok: true, value: next })} />
+      {/if}
+
+      {#if order.status === 'done'}
+        <ParticipantReviewForm {order} />
       {/if}
 
       <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />

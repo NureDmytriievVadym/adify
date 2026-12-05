@@ -30,11 +30,16 @@ Compose network; the backend applies database migrations on start.
 
 ## Demo data
 
-With the development stack running, fill PostgreSQL with seven verified demo accounts
-(three customers, three providers, one administrator), thirteen listings covering all
-six categories, and one active order that locks the category of Digital Daily's banner
-offering (FR-017).
-Digital Daily's newsletter offering is expired, so it cannot be resumed (FR-019):
+With the development stack running, fill PostgreSQL with eight verified demo accounts
+(three customers, three providers, one administrator, one moderator), thirteen listings
+covering all six categories, and three orders that lock the category of Digital Daily's
+banner offering (FR-017). Two completed orders carry participant reviews: one is left for
+practicing review submission and one has a published review to report or remove
+(ADY-034, ADY-035, ADY-037). Digital Daily's newsletter offering is expired, so it
+cannot be resumed (FR-019):
+
+Sign in as Olena Marchenko or Digital Daily and open **Chats**. Their conversation
+for the banner offering contains all three demo orders.
 
 ```sh
 just seed          # safe to re-run; existing demo rows are kept
@@ -53,6 +58,11 @@ http://localhost:5173/sign-in.
 | provider      | `sofiia.k@demo.adify.app`           | Sofiia K.          |
 | provider      | `pocket.studio@demo.adify.app`      | Pocket Studio      |
 | administrator | `admin@demo.adify.app`              | Adify Admin        |
+| moderator     | `moderator@demo.adify.app`          | Demo Moderator     |
+
+Sign in as Demo Moderator to remove listings from the listing details page or reviews
+from a public profile's **Rating** tab. Sign in as Adify Admin to change platform settings
+and to open the administrator-only audit log.
 
 Demo data is development-only. The CLI refuses to run unless
 `ADIFY_ALLOW_SEED=true`; the `just seed` recipe sets it only for the local backend

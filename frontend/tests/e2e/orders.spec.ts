@@ -1,3 +1,4 @@
+import { orderHref } from '#lib/routing/record-paths.ts';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -163,7 +164,7 @@ test('the listing owner creates an order with two stages', async ({ page }) => {
   expect(audit.violations).toEqual([]);
   await page.getByRole('button', { name: 'Create order', exact: true }).last().click();
 
-  await expect(page).toHaveURL(`/orders/${ORDER_ID}`);
+  await expect(page).toHaveURL(orderHref(ORDER_ID));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('3,000 UAH');
   await expect(page.locator('.order-state')).toHaveText('Awaiting payment');
   await expect(page.getByText('12% · 360 UAH')).toBeVisible();

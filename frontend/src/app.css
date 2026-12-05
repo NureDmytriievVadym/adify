@@ -6290,3 +6290,7 @@ body {
     min-width: 560px;
   }
 }
+
+.page-content.is-loading {
+  min-height: 100vh;
+}
