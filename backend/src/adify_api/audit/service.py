@@ -1,6 +1,9 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
@@ -31,3 +34,41 @@ def record(
     )
     session.add(entry)
     return entry
+
+
+@dataclass(frozen=True)
+class AuditPage:
+    items: list[AuditEntry]
+    total: int
+
+
+async def entries_page(
+    session: AsyncSession,
+    *,
+    action: str | None = None,
+    actor_id: UUID | None = None,
+    target_type: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> AuditPage:
+    """FR-070, FR-116: the audit log, newest first, for the administrator page.
+
+    The log is append-only and retained indefinitely; this query never changes it.
+    """
+    filters = []
+    if action is not None:
+        filters.append(AuditEntry.action == action)
+    if actor_id is not None:
+        filters.append(AuditEntry.actor_id == actor_id)
+    if target_type is not None:
+        filters.append(AuditEntry.target_type == target_type)
+
+    total = await session.scalar(select(func.count()).select_from(AuditEntry).where(*filters))
+    entries = await session.scalars(
+        select(AuditEntry)
+        .where(*filters)
+        .order_by(AuditEntry.created_at.desc(), AuditEntry.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return AuditPage(items=list(entries), total=total or 0)

@@ -31,6 +31,11 @@
       title: 'Validation rules',
       text: 'Maintain the prohibited words and characters used by listing and creative checks.',
     },
+    {
+      href: '/admin/audit',
+      title: 'Audit log',
+      text: 'Every moderation decision, setting change, and staff action, kept for administrators.',
+    },
   ];
 
   const moderation = [

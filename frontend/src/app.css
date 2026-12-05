@@ -6294,3 +6294,91 @@ body {
 .page-content.is-loading {
   min-height: 100vh;
 }
+
+/* ==========================================================================
+   ADY-039: the administrator's audit log (/admin/audit)
+   ========================================================================== */
+.audit-page {
+  max-width: 1100px;
+}
+.audit-card {
+  max-width: none;
+}
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 16px;
+}
+.audit-filters .form-field {
+  gap: 4px;
+  min-width: 200px;
+}
+.audit-filters select {
+  min-height: 36px;
+  padding: 7px 10px;
+}
+.audit-filters .field-hint {
+  margin: 0 0 8px;
+}
+.audit-card table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.audit-card th,
+.audit-card td {
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.audit-card th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.audit-when {
+  white-space: nowrap;
+}
+.audit-actor {
+  display: block;
+  font-weight: 500;
+}
+.audit-role {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.audit-target {
+  display: block;
+}
+.audit-target-id {
+  display: block;
+  color: var(--muted);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+}
+.audit-change {
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}
+.audit-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .audit-card table {
+    min-width: 720px;
+  }
+}
