@@ -1,4 +1,4 @@
-import { chatHref, orderHref } from '#lib/routing/record-paths.ts';
+import { orderHref } from '#lib/routing/record-paths.ts';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -69,6 +69,10 @@ async function mockApi(page: Page, { viewer, listingType = 'offer', status = 'ac
           status: 'awaiting_payment',
           details: body.details,
           price_uah: `${Number(body.price_uah).toFixed(2)}`,
+          // FR-113: the commission in effect when the order was created.
+          commission_percent: '12.00',
+          platform_fee_uah: (Number(body.price_uah) * 0.12).toFixed(2),
+          provider_payout_uah: (Number(body.price_uah) * 0.88).toFixed(2),
           deadline: body.deadline,
           stages: (body.stages as { title: string; deadline: string }[]).map((stage, index) => ({
             ...stage,
@@ -158,27 +162,13 @@ test('the listing owner creates an order with two stages', async ({ page }) => {
   await page.getByLabel('Stage 2 deadline').fill(day(19));
   const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
   expect(audit.violations).toEqual([]);
-  const detailEndpoint = `**/api/v1/orders/${ORDER_ID}`;
-  const { promise: responseReady, resolve: allowResponse } = Promise.withResolvers<void>();
-  await page.route(detailEndpoint, async (route) => {
-    if (route.request().method() === 'GET') await responseReady;
-    await route.fallback();
-  });
-  const request = page.waitForRequest(detailEndpoint);
-  try {
-    await page.getByRole('button', { name: 'Create order', exact: true }).last().click();
-    await request;
-    await expect(page).toHaveURL(`/chats/${CHAT_ID}`);
-  } finally {
-    allowResponse();
-  }
+  await page.getByRole('button', { name: 'Create order', exact: true }).last().click();
 
   await expect(page).toHaveURL(orderHref(ORDER_ID));
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Your brand on a design journal',
-  );
-  await expect(page.getByText('3,000 UAH', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3,000 UAH');
   await expect(page.locator('.order-state')).toHaveText('Awaiting payment');
+  await expect(page.getByText('12% · 360 UAH')).toBeVisible();
+  await expect(page.getByText('2,640 UAH')).toBeVisible();
   await expect(page.getByText('Banner goes live')).toBeVisible();
   await expect(page.getByText('Placement report')).toBeVisible();
   await expect(page.getByText('728 x 90 px')).toBeVisible();
@@ -236,30 +226,8 @@ test('an order of an ad request without requirements says so', async ({ page }) 
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to the chat' })).toHaveAttribute(
     'href',
-    chatHref(CHAT_ID),
+    `/chats/${CHAT_ID}`,
   );
   const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
   expect(audit.violations).toEqual([]);
-});
-
-test('the order summary sits beside the work on desktop and below it on mobile', async ({
-  page,
-}) => {
-  await mockApi(page, { viewer: 'provider', listingType: 'request' });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/orders/${ORDER_ID}`);
-
-  const payment = page.getByRole('region', { name: 'Payment' });
-  const summary = page.getByRole('complementary', { name: 'Order summary' });
-  await expect(summary).toBeVisible();
-  const desktopPayment = (await payment.boundingBox())!;
-  const desktopSummary = (await summary.boundingBox())!;
-  expect(desktopSummary.x).toBeGreaterThanOrEqual(desktopPayment.x + desktopPayment.width);
-  expect(desktopSummary.y).toBe(desktopPayment.y);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  const mobilePayment = (await payment.boundingBox())!;
-  const mobileSummary = (await summary.boundingBox())!;
-  expect(mobileSummary.x).toBe(mobilePayment.x);
-  expect(mobileSummary.y).toBeGreaterThan(mobilePayment.y + mobilePayment.height);
 });

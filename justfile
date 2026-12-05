@@ -39,12 +39,19 @@ format:
 e2e *args:
     docker compose run --rm --build e2e npm run test:e2e --workspace @adify/web -- {{args}}
 
-# Demo data: 3 customers, 3 providers, 1 moderator, 13 listings (1 expired), and 3 orders.
+# Demo data: 3 customers, 3 providers, 1 administrator, 1 moderator, 13 listings
+# (1 expired), and 3 orders.
 # Safe to re-run; `just seed --reset` recreates the demo rows.
 seed *args:
     docker compose exec -T -e ADIFY_ALLOW_SEED=true backend python -m adify_api.seed {{args}}
 
-# FR-132: cancel paid orders not started within 7 days and release their Mono holds.
+# FR-109: create the first administrator on a deployment with no active one.
+# The password is read from ADIFY_BOOTSTRAP_PASSWORD or prompted for.
+bootstrap-admin *args:
+    docker compose exec -e ADIFY_BOOTSTRAP_PASSWORD="${ADIFY_BOOTSTRAP_PASSWORD:-}" backend python -m adify_api.bootstrap_admin {{args}}
+
+# FR-132: cancel paid orders not started within the administrator's start timeout
+# (7 days by default, FR-113) and release their Mono holds.
 # A deployment schedules it daily with cron; `--now 2026-12-01` replays a later date.
 order-timeouts *args:
     docker compose exec -T backend python -m adify_api.jobs --job orders {{args}}

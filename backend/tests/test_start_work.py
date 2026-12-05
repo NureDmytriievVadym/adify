@@ -1,5 +1,6 @@
 """ADY-021: the provider starts work on a paid order; unstarted orders time out after 7 days."""
 
+import io
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -7,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
+from PIL import Image
 from sqlalchemy import update
 from test_orders import OFFER, order_body, sign_up
 from test_payments import FakeMono, error_type, invoice, send_webhook
@@ -43,13 +45,28 @@ async def provider(client, sessionmaker):
     return await sign_up(client, sessionmaker, "provider", "provider@example.com", "+380672222222")
 
 
-async def create_order(client: AsyncClient, customer, provider) -> str:
+async def attach_creative(client: AsyncClient, customer, order: str) -> None:
+    """A banner that passes the website-banner preset, so the order can be started (FR-124)."""
+    banner = io.BytesIO()
+    Image.new("RGB", (728, 90), "white").save(banner, "PNG")
+    uploaded = await client.post(
+        f"/api/v1/orders/{order}/creatives",
+        files={"file": ("banner.png", banner.getvalue())},
+        headers=customer,
+    )
+    assert uploaded.json()["accepted"] is True, uploaded.text
+
+
+async def create_order(client: AsyncClient, customer, provider, creative: bool = True) -> str:
     listing = await client.post("/api/v1/listings/offers", json=OFFER, headers=provider)
     chat = await client.post(f"/api/v1/listings/{listing.json()['id']}/chats", headers=customer)
     created = await client.post(
         f"/api/v1/chats/{chat.json()['id']}/orders", json=order_body(), headers=provider
     )
-    return created.json()["id"]
+    order = created.json()["id"]
+    if creative:
+        await attach_creative(client, customer, order)
+    return order
 
 
 async def pay(client: AsyncClient, mono: FakeMono, customer, order: str) -> str:
@@ -136,23 +153,24 @@ async def test_starting_twice_charges_once(client: AsyncClient, mono, provider, 
     assert len(mono.finalized) == 1
 
 
-async def test_a_required_creative_blocks_the_start(
-    client: AsyncClient, mono, provider, sessionmaker, paid
-):
-    """FR-124: the rule is live; ADY-055 will set the flag and store creatives."""
-    seen = await get_order(client, paid, provider)
-    await set_order(
-        sessionmaker, paid, requirements=seen["requirements"] | {"requires_creatives": True}
-    )
+async def test_a_required_creative_blocks_the_start(client: AsyncClient, mono, customer, provider):
+    """FR-124: a banner order starts only once a creative has passed validation."""
+    order = await create_order(client, customer, provider, creative=False)
+    await pay(client, mono, customer, order)
 
-    blocked = await get_order(client, paid, provider)
-    response = await client.post(f"/api/v1/orders/{paid}/start", headers=provider)
+    blocked = await get_order(client, order, provider)
+    response = await client.post(f"/api/v1/orders/{order}/start", headers=provider)
 
     assert blocked["work_start_blocker"] == "No validated creative"
     assert blocked["requirements"]["requires_creatives"] is True
     assert response.status_code == 409
     assert error_type(response) == "no_validated_creative"
     assert mono.finalized == []
+
+    await attach_creative(client, customer, order)
+    started = await client.post(f"/api/v1/orders/{order}/start", headers=provider)
+
+    assert started.json()["status"] == "in_progress"
 
 
 async def test_a_mono_failure_leaves_the_order_paid(

@@ -1,6 +1,8 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 
-export type AccountRole = 'customer' | 'provider' | 'moderator' | 'administrator';
+export type AccountRole = 'customer' | 'provider';
+// Staff accounts cannot register; administrators create them through the staff panel (FR-109).
+export type StaffRole = 'moderator' | 'administrator';
 export type RegistrationField = 'display_name' | 'email' | 'phone' | 'role' | 'password';
 export type RegistrationInput = Record<RegistrationField, string>;
 export type FieldErrors = Partial<Record<RegistrationField, string>>;
@@ -11,7 +13,7 @@ export interface Account {
   public_slug?: string | null;
   email: string;
   phone: string;
-  role: AccountRole;
+  role: AccountRole | StaffRole;
   email_verified: boolean;
   phone_verified: boolean;
 }

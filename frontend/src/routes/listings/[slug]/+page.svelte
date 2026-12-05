@@ -31,6 +31,7 @@
   import { canModerate } from '#lib/moderation/api.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
+  import { presetLines, type PlacementPreset } from '#lib/catalog/categories.svelte.ts';
 
   let { data }: { data: PageData } = $props();
 
@@ -48,6 +49,8 @@
     price: number;
     delivery: string;
     placement: Spec[];
+    /** FR-115: the category's preset when the listing was published or moved to it. */
+    preset: PlacementPreset | null;
     audience: ApiAudience | null;
     attachments: Attachment[];
     status: ListingStatus;
@@ -82,6 +85,7 @@
         price,
         delivery,
         placement,
+        preset: null,
         audience: null,
         attachments: [],
         status: 'active',
@@ -104,6 +108,7 @@
       price: Number(listing.price_uah),
       delivery: formatDelivery(listing.delivery_days),
       placement: listing.specs,
+      preset: (listing as { preset?: PlacementPreset | null }).preset ?? null,
       audience: listing.audience,
       attachments: listing.attachments,
       status: listing.status,
@@ -301,6 +306,21 @@
                 : 'No technical requirements specified by the customer.'}
             </p>{/if}
         </section>
+        {#if view.preset}
+          <section class="detail-section">
+            <h2>Placement preset</h2>
+            <p class="muted">
+              The {categoryName(view.categoryId)} limits in effect when this listing was published. Creatives
+              for its orders follow them.
+            </p>
+            <dl class="specification-list">
+              {#each presetLines(view.preset) as line (line.label)}<div>
+                  <dt>{line.label}</dt>
+                  <dd>{line.value}</dd>
+                </div>{/each}
+            </dl>
+          </section>
+        {/if}
         {#if view.audience}
           <section class="detail-section">
             <h2>Target audience</h2>

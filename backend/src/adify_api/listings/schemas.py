@@ -15,12 +15,12 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from adify_api.accounts.models import AccountRole
+from adify_api.categories.presets import PlacementPreset
 from adify_api.listings.expiry import expiry_date as selected_expiry_date
 from adify_api.listings.expiry import today_in_kyiv
 from adify_api.listings.models import (
     Listing,
     ListingAttachment,
-    ListingCategory,
     ListingStatus,
     ListingType,
 )
@@ -31,6 +31,8 @@ Stripped = StringConstraints(strip_whitespace=True)
 Age = Annotated[int, Field(ge=0, le=120)]
 Title = Annotated[str, Stripped, Field(min_length=5, max_length=120)]
 Description = Annotated[str, Stripped, Field(min_length=20, max_length=5000)]
+# FR-114: a category slug; the service checks that it exists and is active.
+CategorySlug = Annotated[str, Stripped, Field(max_length=40)]
 
 
 class ListingSort(StrEnum):
@@ -89,7 +91,7 @@ Specs = Annotated[list[Spec], Field(max_length=10)]
 class _ListingCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    category: ListingCategory
+    category: CategorySlug
     title: Title
     description: Description
     # FR-021: the owner chooses the day; the listing ends at 23:59 Kyiv time.
@@ -127,7 +129,7 @@ class ListingUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    category: ListingCategory | None = None
+    category: CategorySlug | None = None
     title: Title | None = None
     description: Description | None = None
     expiry_date: date | None = None
@@ -186,12 +188,16 @@ class AttachmentResponse(BaseModel):
 class ListingResponse(BaseModel):
     id: uuid.UUID
     type: ListingType
-    category: ListingCategory
+    # The category slug; ``GET /api/v1/categories`` has its current name.
+    category: str
     title: str
     description: str
     price_uah: Decimal
     delivery_days: int | None
     specs: list[Spec]
+    # FR-115: the placement preset copied when the listing was published or moved to its
+    # category; ``null`` when the category set no limits.
+    preset: PlacementPreset | None
     audience: Audience | None
     owner: OwnerResponse
     attachments: list[AttachmentResponse]
@@ -213,6 +219,7 @@ class ListingResponse(BaseModel):
             price_uah=listing.price,
             delivery_days=listing.delivery_days,
             specs=[Spec.model_validate(spec) for spec in listing.specs],
+            preset=PlacementPreset.from_stored(listing.preset),
             audience=_audience_from_model(listing),
             owner=OwnerResponse(
                 id=listing.owner.id,

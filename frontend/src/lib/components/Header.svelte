@@ -13,6 +13,7 @@
 
   let open = $state(false);
   const moderating = $derived(canModerate(session.account?.role));
+  const isAdministrator = $derived(session.account?.role === 'administrator');
   const unreadCount = $derived(unreadChats.summary?.count ?? 0);
   afterNavigate(() => {
     open = false;
@@ -57,6 +58,15 @@
           { href: '/orders', label: 'Orders preview' },
         ]),
   ]);
+
+  // FR-109–FR-112, FR-113, FR-114, FR-121, FR-070: the administration pages.
+  const adminLinks = [
+    { href: '/admin/staff', label: 'Staff accounts' },
+    { href: '/admin/settings', label: 'Platform settings' },
+    { href: '/admin/categories', label: 'Categories' },
+    { href: '/admin/validation', label: 'Validation rules' },
+    { href: '/admin/audit', label: 'Audit log' },
+  ];
 </script>
 
 <svelte:window
@@ -87,10 +97,26 @@
             >{link.label}</a
           >
         {/each}
+        {#if isAdministrator}
+          {#each adminLinks as link (link.href)}
+            <a
+              href={link.href}
+              aria-current={page.url.pathname.startsWith(link.href) ? 'page' : undefined}
+              >{link.label}</a
+            >
+          {/each}
+        {/if}
       </div>
       <div class="header-actions">
         {#if session.account}
-          {#if !moderating}
+          {#if moderating}
+            <a
+              class="sign-in-link"
+              href="/staff"
+              aria-current={page.url.pathname === '/staff' ? 'page' : undefined}
+              >{isAdministrator ? 'Staff panel' : 'Moderation panel'}</a
+            >
+          {:else}
             <a
               class="sign-in-link chats-link"
               href="/chats"

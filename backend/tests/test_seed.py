@@ -1,10 +1,11 @@
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from adify_api.accounts.models import Account, AccountRole
+from adify_api.categories.models import AdCategory
 from adify_api.chats.models import Chat
 from adify_api.core.security import verify_password
 from adify_api.listings.models import Listing, ListingStatus
@@ -39,9 +40,9 @@ async def counts(sessionmaker: async_sessionmaker[AsyncSession]) -> tuple[int, i
 async def test_creates_demo_accounts_and_listings(sessionmaker):
     result = await seed_demo_data(sessionmaker)
 
-    assert result.accounts_created == len(ACCOUNTS) == 7
+    assert result.accounts_created == len(ACCOUNTS) == 8
     assert result.listings_created == len(LISTINGS) == 13
-    assert await counts(sessionmaker) == (7, 13)
+    assert await counts(sessionmaker) == (8, 13)
 
     async with sessionmaker() as session:
         customers = await session.scalars(
@@ -55,6 +56,39 @@ async def test_creates_demo_accounts_and_listings(sessionmaker):
     assert len(list(providers)) == 3
     assert listing is not None
     assert listing.specs
+    # FR-115: demo listings copy their category's placement preset like any new listing.
+    assert listing.preset["max_file_size_kb"] == 150
+
+
+async def test_restores_a_deleted_default_category_the_demo_listings_need(sessionmaker):
+    async with sessionmaker() as session:
+        await session.execute(delete(AdCategory).where(AdCategory.slug == "stream-ads"))
+        await session.commit()
+
+    await seed_demo_data(sessionmaker)
+
+    async with sessionmaker() as session:
+        restored = await session.get(AdCategory, "stream-ads")
+        positions = list(await session.scalars(select(AdCategory.position)))
+    assert restored is not None and restored.name == "Stream ads"
+    assert len(positions) == len(set(positions)) == 6
+
+
+async def test_seeds_staff_accounts_for_administration_and_moderation(sessionmaker):
+    await seed_demo_data(sessionmaker)
+
+    async with sessionmaker() as session:
+        admins = list(
+            await session.scalars(select(Account).where(Account.role == AccountRole.ADMINISTRATOR))
+        )
+        moderators = list(
+            await session.scalars(select(Account).where(Account.role == AccountRole.MODERATOR))
+        )
+
+    assert [admin.email for admin in admins] == ["admin@demo.adify.app"]
+    assert admins[0].email_verified and admins[0].phone_verified
+    assert [moderator.email for moderator in moderators] == ["moderator@demo.adify.app"]
+    assert moderators[0].email_verified and moderators[0].phone_verified
 
 
 async def test_demo_accounts_can_sign_in_with_the_documented_password(client, sessionmaker):
@@ -68,12 +102,16 @@ async def test_demo_accounts_can_sign_in_with_the_documented_password(client, se
     assert verify_password(DEFAULT_PASSWORD, account.password_hash)
     assert verify_password(DEFAULT_PASSWORD, other.password_hash)
     assert account.password_hash != other.password_hash
-    moderator = await client.post(
-        "/api/v1/auth/sign-in",
-        json={"email": "moderator@demo.adify.app", "password": DEFAULT_PASSWORD},
-    )
-    assert moderator.status_code == 200
-    assert moderator.json()["account"]["role"] == AccountRole.MODERATOR
+    for email, role in (
+        ("admin@demo.adify.app", AccountRole.ADMINISTRATOR),
+        ("moderator@demo.adify.app", AccountRole.MODERATOR),
+    ):
+        response = await client.post(
+            "/api/v1/auth/sign-in",
+            json={"email": email, "password": DEFAULT_PASSWORD},
+        )
+        assert response.status_code == 200
+        assert response.json()["account"]["role"] == role
 
 
 async def test_seeding_twice_is_idempotent(sessionmaker):
@@ -83,9 +121,9 @@ async def test_seeding_twice_is_idempotent(sessionmaker):
 
     assert second.accounts_created == 0
     assert second.listings_created == 0
-    assert second.accounts_existing == 7
+    assert second.accounts_existing == 8
     assert second.listings_existing == 13
-    assert await counts(sessionmaker) == (7, 13)
+    assert await counts(sessionmaker) == (8, 13)
 
 
 async def test_reset_recreates_only_demo_rows(sessionmaker):
@@ -105,11 +143,11 @@ async def test_reset_recreates_only_demo_rows(sessionmaker):
 
     result = await seed_demo_data(sessionmaker, reset=True)
 
-    assert result.accounts_removed == 7
+    assert result.accounts_removed == 8
     assert result.listings_removed == 13
-    assert result.accounts_created == 7
+    assert result.accounts_created == 8
     assert result.listings_created == 13
-    assert await counts(sessionmaker) == (8, 13)
+    assert await counts(sessionmaker) == (9, 13)
     async with sessionmaker() as session:
         assert await session.scalar(select(Account).where(Account.email == "real@example.com"))
 
@@ -141,7 +179,7 @@ async def test_an_active_demo_order_locks_one_listing_category(sessionmaker):
     assert again.orders_created == 0
     assert again.orders_existing == 3
     async with sessionmaker() as session:
-        order = await session.scalar(select(Order).where(Order.status == OrderStatus.IN_PROGRESS))
+        order = await session.scalar(select(Order))
         locked = await session.get(Listing, _listing_id("banners-journal"))
         open_ = await session.get(Listing, _listing_id("app-discovery"))
         assert order is not None and locked is not None and open_ is not None

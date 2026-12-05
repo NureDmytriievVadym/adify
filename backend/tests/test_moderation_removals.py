@@ -8,9 +8,9 @@ from test_orders import OFFER, order_body, sign_up
 from test_start_work import create_order
 
 from adify_api.accounts.models import Account, AccountRole
+from adify_api.audit.models import AuditEntry
 from adify_api.chats.messages import ChatMessage
 from adify_api.listings.models import Listing
-from adify_api.moderation.audit import ModerationAction
 from adify_api.moderation.models import ModerationReport
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.reviews.models import ParticipantReview
@@ -110,12 +110,15 @@ async def test_listing_removal_hides_content_but_preserves_orders_chats_reports_
         retained = await session.get(Listing, listing_id)
         assert retained.description == OFFER["description"]
         assert retained.deleted_at == retained.moderated_at
-        [action] = (await session.scalars(select(ModerationAction))).all()
-        assert (action.actor_id, action.action, action.target_type, action.target_id) == (
+        [entry] = (
+            await session.scalars(
+                select(AuditEntry).where(AuditEntry.action == "moderation.listing_removed")
+            )
+        ).all()
+        assert (entry.actor_id, entry.target_type, entry.target_id) == (
             moderator_id,
-            "remove_listing",
             "listing",
-            listing_id,
+            str(listing_id),
         )
 
 
@@ -131,8 +134,10 @@ async def test_listing_without_orders_is_retained_on_moderator_removal(
     async with sessionmaker() as session:
         retained = await session.get(Listing, listing_id)
         assert retained.deleted_at is not None
-        action = await session.scalar(select(ModerationAction))
-        assert action.actor_id == moderator_id
+        entry = await session.scalar(
+            select(AuditEntry).where(AuditEntry.action == "moderation.listing_removed")
+        )
+        assert entry.actor_id == moderator_id
 
 
 async def test_single_and_bulk_review_removals_preserve_published_content_and_uniqueness(
@@ -193,15 +198,17 @@ async def test_single_and_bulk_review_removals_preserve_published_content_and_un
         reviews = (await session.scalars(select(ParticipantReview))).all()
         assert sorted(review.rating for review in reviews) == [1, 3, 5]
         assert all(review.deleted_at and review.text == "Published review" for review in reviews)
-        actions = (await session.scalars(select(ModerationAction))).all()
-        assert {str(action.target_id): action.actor_id for action in actions} == {
+        entries = (
+            await session.scalars(
+                select(AuditEntry).where(AuditEntry.action == "moderation.review_removed")
+            )
+        ).all()
+        assert {entry.target_id: entry.actor_id for entry in entries} == {
             removed: first_id,
             other_target: second_id,
             same_target: second_id,
         }
-        assert {(action.action, action.target_type) for action in actions} == {
-            ("remove_review", "review")
-        }
+        assert {entry.target_type for entry in entries} == {"review"}
 
 
 async def submit_report(client, headers, target_type, target_id, reason="spam"):

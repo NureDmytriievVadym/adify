@@ -3,7 +3,18 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import (
+    JSON,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from adify_api.accounts.models import Account, _enum
@@ -74,8 +85,13 @@ class Order(Base):
     )
     details: Mapped[str] = mapped_column(Text, default="")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # FR-113: the platform commission when the order was created; later setting changes never
+    # change it. Orders from before the setting existed have the then-fixed 10%.
+    commission_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("10.00"))
     deadline: Mapped[date | None] = mapped_column(Date)
     requirements: Mapped[dict] = mapped_column(JSON)
+    # FR-126: where the ad should lead, set by the customer; the tracking link is derived.
+    destination_url: Mapped[str | None] = mapped_column(String(2048))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # FR-038: when Mono confirmed the hold; the 7-day start timeout (ADY-021) counts from it.
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -94,6 +110,10 @@ class Order(Base):
     provider: Mapped[Account] = relationship(foreign_keys=[provider_id], lazy="selectin")
     stages: Mapped[list["OrderStage"]] = relationship(
         lazy="selectin", order_by="OrderStage.position", cascade="all, delete-orphan"
+    )
+    # FR-120: creatives that passed validation, oldest version first.
+    creatives: Mapped[list["OrderCreative"]] = relationship(
+        lazy="selectin", order_by="OrderCreative.version", cascade="all, delete-orphan"
     )
     evidence: Mapped[list["OrderEvidence"]] = relationship(
         lazy="selectin",
@@ -159,6 +179,30 @@ class OrderEvidenceFile(Base):
     checksum: Mapped[str] = mapped_column(String(64))
     # NFR-SEC-004: set after the malware scan; a rejected file never reaches this table.
     scan_result: Mapped[str] = mapped_column(String(20), default="clean")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OrderCreative(Base):
+    """FR-120, FR-121 (ADY-055): a creative that passed validation, with its report; the
+    bytes of a file live in the shared storage under ``id``."""
+
+    __tablename__ = "order_creatives"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str | None] = mapped_column(Text)
+    filename: Mapped[str | None] = mapped_column(String(255))
+    content_type: Mapped[str | None] = mapped_column(String(100))
+    size: Mapped[int | None] = mapped_column(Integer)
+    checksum: Mapped[str] = mapped_column(String(64))
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    duration_seconds: Mapped[float | None] = mapped_column(Float)
+    # FR-123: every check with its actual and allowed value.
+    report: Mapped[list[dict]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

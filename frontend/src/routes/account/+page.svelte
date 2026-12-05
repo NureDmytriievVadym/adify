@@ -68,6 +68,16 @@
           >
           <a class="button button-outline register-submit" href="/listings/mine">My listings</a>
         {/if}
+        {#if session.account.role === 'administrator'}
+          <a class="button button-dark register-submit" href="/admin/staff"
+            >Staff accounts <Icon name="arrow" /></a
+          >
+          <a class="button button-outline register-submit" href="/staff">Staff panel</a>
+        {:else if session.account.role === 'moderator'}
+          <a class="button button-dark register-submit" href="/staff"
+            >Moderation panel <Icon name="arrow" /></a
+          >
+        {/if}
         <button class="button button-outline register-submit" type="button" onclick={leave}
           >Sign out</button
         >

@@ -1,75 +1,84 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from adify_api.accounts.models import Account
+from adify_api.audit import service as audit
 from adify_api.listings.models import Listing
-from adify_api.moderation.audit import ModerationAction
 from adify_api.moderation.models import ModerationReport, ReportTarget
 from adify_api.reviews.models import ParticipantReview
 
+LISTING_REMOVED = "moderation.listing_removed"
+REVIEW_REMOVED = "moderation.review_removed"
 
-async def remove_listing(session: AsyncSession, actor_id: uuid.UUID, listing_id: uuid.UUID) -> bool:
-    now = datetime.now(UTC)
-    removed_id = await session.scalar(
-        update(Listing)
-        .where(Listing.id == listing_id, Listing.deleted_at.is_(None))
-        .values(deleted_at=now, moderated_at=now)
-        .returning(Listing.id)
+
+async def remove_listing(session: AsyncSession, actor: Account, listing_id: uuid.UUID) -> bool:
+    """FR-070: hide a listing and keep the removal in the audit log.
+
+    The listing row is retained so its orders, chats, and reports still resolve; only the
+    audit entry records who removed it and when.
+    """
+    listing = await session.scalar(
+        select(Listing).where(Listing.id == listing_id).with_for_update()
     )
-    if removed_id is None:
-        return await session.scalar(select(Listing.id).where(Listing.id == listing_id)) is not None
+    if listing is None:
+        return False
+    if listing.deleted_at is not None:
+        return True
 
-    session.add(
-        ModerationAction(
-            actor_id=actor_id,
-            action="remove_listing",
-            target_type=ReportTarget.LISTING,
-            target_id=listing_id,
-            created_at=now,
-        )
+    now = datetime.now(UTC)
+    listing.deleted_at = now
+    listing.moderated_at = now
+    audit.record(
+        session,
+        actor,
+        LISTING_REMOVED,
+        ReportTarget.LISTING,
+        str(listing.id),
+        {"old": "active", "new": "removed", "title": listing.title},
+        at=now,
     )
     await session.commit()
     return True
 
 
 async def remove_reviews(
-    session: AsyncSession, actor_id: uuid.UUID, review_ids: list[uuid.UUID]
+    session: AsyncSession, actor: Account, review_ids: list[uuid.UUID]
 ) -> list[uuid.UUID]:
+    """FR-070: hide reviews and keep one audit entry per removed review."""
     # Lock matching rows in a stable order for overlapping bulk removals.
-    active_ids = list(
+    reviews = list(
         await session.scalars(
-            select(ParticipantReview.id)
+            select(ParticipantReview)
             .where(ParticipantReview.id.in_(review_ids), ParticipantReview.deleted_at.is_(None))
             .order_by(ParticipantReview.id)
             .with_for_update()
         )
     )
-    if not active_ids:
+    if not reviews:
         return []
 
     now = datetime.now(UTC)
-    removed_ids = list(
-        await session.scalars(
-            update(ParticipantReview)
-            .where(ParticipantReview.id.in_(active_ids), ParticipantReview.deleted_at.is_(None))
-            .values(deleted_at=now)
-            .returning(ParticipantReview.id)
+    for review in reviews:
+        review.deleted_at = now
+        audit.record(
+            session,
+            actor,
+            REVIEW_REMOVED,
+            ReportTarget.REVIEW,
+            str(review.id),
+            {
+                "old": "published",
+                "new": "removed",
+                "rating": review.rating,
+                "order_id": str(review.order_id),
+            },
+            at=now,
         )
-    )
-    session.add_all(
-        ModerationAction(
-            actor_id=actor_id,
-            action="remove_review",
-            target_type=ReportTarget.REVIEW,
-            target_id=review_id,
-            created_at=now,
-        )
-        for review_id in removed_ids
-    )
     await session.commit()
-    return removed_ids
+    return [review.id for review in reviews]
 
 
 async def listing_reports(

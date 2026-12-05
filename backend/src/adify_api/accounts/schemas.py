@@ -19,6 +19,17 @@ UKRAINIAN_PHONE = re.compile(r"\+380\d{9}")
 PHONE_SEPARATORS = re.compile(r"[\s()-]")
 
 
+def normalize_phone(value: str) -> str:
+    """One canonical +380XXXXXXXXX, or the validation error every form uses."""
+    phone = PHONE_SEPARATORS.sub("", value)
+    if not UKRAINIAN_PHONE.fullmatch(phone):
+        raise PydanticCustomError(
+            "phone_not_ukrainian",
+            "Enter a Ukrainian phone number in the format +380XXXXXXXXX.",
+        )
+    return phone
+
+
 def _password_policy(value: str) -> str:
     if (
         len(value) < 8
@@ -58,13 +69,7 @@ class RegistrationRequest(BaseModel):
     @field_validator("phone")
     @classmethod
     def ukrainian_phone(cls, value: str) -> str:
-        phone = PHONE_SEPARATORS.sub("", value)
-        if not UKRAINIAN_PHONE.fullmatch(phone):
-            raise PydanticCustomError(
-                "phone_not_ukrainian",
-                "Enter a Ukrainian phone number in the format +380XXXXXXXXX.",
-            )
-        return phone
+        return normalize_phone(value)
 
     @field_validator("role", mode="before")
     @classmethod

@@ -1,5 +1,6 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import { session } from '#lib/accounts/session.svelte.ts';
+import type { PlacementPreset } from '#lib/catalog/categories.svelte.ts';
 import type { ListingType, Spec } from '#lib/listings/api.ts';
 
 export type OrderStatus =
@@ -44,11 +45,46 @@ export interface Evidence {
   created_at: string;
 }
 
+// FR-123: one line of a validation report.
+export interface CreativeCheck {
+  name: string;
+  label: string;
+  passed: boolean;
+  actual: string;
+  allowed: string;
+}
+
+export interface Creative {
+  id: string;
+  version: number;
+  text: string | null;
+  filename: string | null;
+  content_type: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  report: CreativeCheck[];
+  url: string | null;
+  created_at: string;
+}
+
+export interface CreativeUpload {
+  // The creative was stored only if every check passed.
+  accepted: boolean;
+  report: CreativeCheck[];
+  order: Order;
+}
+
 export interface Order {
   id: string;
   status: OrderStatus;
   details: string;
   price_uah: string;
+  // FR-113: the commission fixed when the order was created, and what it means in UAH.
+  commission_percent: string;
+  platform_fee_uah: string;
+  provider_payout_uah: string;
   deadline: string | null;
   stages: Stage[];
   evidence: Evidence[];
@@ -58,8 +94,17 @@ export interface Order {
     has_requirements: boolean;
     specs: Spec[];
     requires_creatives: boolean;
+    preset?: PlacementPreset | null;
   };
+  // FR-120: creatives that passed validation, and whether the viewer may add more.
+  creatives: Creative[];
+  creative_upload_allowed: boolean;
   listing: { id: string; title: string; type: ListingType };
+  // FR-126: the customer's https link and the UTM tracking link the API builds from it.
+  destination_url: string | null;
+  tracking_url: string | null;
+  // Only the customer can change it, and not while the order is disputed or has ended.
+  destination_editable: boolean;
   chat_id: string | null;
   is_listing_owner: boolean;
   customer: Party;
@@ -133,12 +178,13 @@ export const formatDay = (day: string) =>
 async function request<T>(
   path: string,
   body?: object | FormData,
+  method = body ? 'POST' : 'GET',
   fetchRequest: typeof fetch = fetch,
 ): Promise<OrderResult<T>> {
   const isForm = body instanceof FormData;
   try {
     const response = await fetchRequest(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: {
         Authorization: `Bearer ${session.accessToken}`,
         ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
@@ -157,15 +203,15 @@ async function request<T>(
 }
 
 export const fetchChatOrders = (chatId: string, fetchRequest: typeof fetch = fetch) =>
-  request<Order[]>(`/chats/${chatId}/orders`, undefined, fetchRequest);
+  request<Order[]>(`/chats/${chatId}/orders`, undefined, 'GET', fetchRequest);
 export const fetchOrder = (id: string, fetchRequest: typeof fetch = fetch) =>
-  request<Order>(`/orders/${id}`, undefined, fetchRequest);
+  request<Order>(`/orders/${id}`, undefined, 'GET', fetchRequest);
 
 // FR-038: the API answers with Mono's payment page; an open invoice is reused.
 export const startPayment = (orderId: string) => request<Payment>(`/orders/${orderId}/payment`, {});
 // Reading the payment also syncs it from Mono, so it works where webhooks cannot arrive.
 export const fetchPayment = (orderId: string, fetchRequest: typeof fetch = fetch) =>
-  request<Payment>(`/orders/${orderId}/payment`, undefined, fetchRequest);
+  request<Payment>(`/orders/${orderId}/payment`, undefined, 'GET', fetchRequest);
 // FR-039: the provider starts a paid order; Mono charges the held funds.
 export const startWork = (orderId: string) => request<Order>(`/orders/${orderId}/start`, {});
 // FR-046, FR-047: before work starts the customer cancels or the provider rejects; Mono
@@ -182,6 +228,32 @@ export const answerChangeRequest = (orderId: string, requestId: string, agree: b
   request<Order>(
     `/orders/${orderId}/change-requests/${requestId}/${agree ? 'agree' : 'decline'}`,
     {},
+  );
+
+// FR-126: only https links of up to 2,048 characters; an empty value removes the link.
+export const MAX_DESTINATION_LENGTH = 2048;
+
+export function validateDestination(value: string): string | null {
+  const link = value.trim();
+  if (!link) return null;
+  if (link.length > MAX_DESTINATION_LENGTH) return 'The link can be at most 2,048 characters long.';
+  if (!/^https:\/\//i.test(link)) return 'Enter a link that starts with https://.';
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return 'Enter a valid link, for example https://example.com/page.';
+  }
+  if (/\s/.test(link) || !url.hostname || url.username || url.password)
+    return 'Enter a valid link, for example https://example.com/page.';
+  return null;
+}
+
+export const setDestinationLink = (orderId: string, link: string) =>
+  request<Order>(
+    `/orders/${orderId}/destination-link`,
+    { destination_url: link.trim() || null },
+    'PUT',
   );
 
 // FR-037: either participant can add stages and mark them complete while work is active.
@@ -203,13 +275,24 @@ export function addEvidence(orderId: string, note: string, files: File[]) {
   return request<Order>(`/orders/${orderId}/evidence`, form);
 }
 
-/** Evidence files require the bearer token, so a plain anchor cannot open them. */
-export async function downloadEvidenceFile(file: EvidenceFile): Promise<OrderResult<null>> {
+// FR-120, FR-121: a file, a text, or both; the answer is the validation report.
+export function uploadCreative(orderId: string, file: File | null, text: string) {
+  const form = new FormData();
+  if (file) form.set('file', file);
+  if (text.trim()) form.set('text', text.trim());
+  return request<CreativeUpload>(`/orders/${orderId}/creatives`, form);
+}
+
+/** Order files require the bearer token, so a plain anchor cannot open them. */
+export async function downloadOrderFile(file: {
+  url: string;
+  filename: string;
+}): Promise<OrderResult<null>> {
   try {
     const response = await fetch(`${PUBLIC_API_BASE_URL}${file.url}`, {
       headers: { Authorization: `Bearer ${session.accessToken}` },
     });
-    if (!response.ok) return { ok: false, message: 'The evidence file could not be downloaded.' };
+    if (!response.ok) return { ok: false, message: 'The file could not be downloaded.' };
     const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement('a');
     anchor.href = url;

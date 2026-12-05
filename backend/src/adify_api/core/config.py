@@ -16,15 +16,16 @@ class Settings(BaseSettings):
     refresh_token_days: int = 30
     refresh_cookie_secure: bool = False
     # Local disk for listing attachments; a deployment should mount durable storage here.
+    # Their count and size limits are platform settings (FR-113, adify_api.platform_settings).
     storage_dir: str = "storage"
-    max_attachment_bytes: int = 10 * 1024 * 1024
-    max_attachments: int = 5
     # The create form and demo data start with this many days; the owner chooses the
     # actual FR-021 expiry date.
     listing_lifetime_days: int = 30
     # FR-041: evidence limits are TBD in the SRS; these are the interim rules.
     max_evidence_files: int = 5
     max_evidence_bytes: int = 10 * 1024 * 1024
+    # FR-121: the largest creative where the order's placement preset sets no file size.
+    max_creative_bytes: int = 50 * 1024 * 1024
     # FR-041, NFR-SEC-004: ClamAV INSTREAM scanner. An empty host uses the built-in
     # EICAR signature check; a configured but unreachable scanner rejects the upload.
     clamav_host: str = ""
@@ -54,9 +55,8 @@ class Settings(BaseSettings):
     # Public base URL of this API that Mono can reach for webhooks. Left empty locally,
     # where the order page syncs the invoice status from Mono instead.
     api_public_url: str = ""
-    # FR-132: a paid order the provider has not started is canceled after this many days.
-    # Mono cancels an unfinalized hold after 9 days, so the platform must act first.
-    paid_order_start_timeout_days: int = 7
+    # Order timeouts and the commission are platform settings an administrator changes
+    # without a deployment (FR-113, adify_api.platform_settings).
 
 
 @lru_cache
