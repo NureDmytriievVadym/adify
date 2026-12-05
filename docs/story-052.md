@@ -83,7 +83,8 @@ acting administrator, account, and old and new state:
 
 `GET /api/v1/admin/staff/history` returns the latest entries to administrators only, and
 `/admin/staff` shows them under **Staff change history**. The general moderator-action log
-and its administrator-only page remain ADY-039.
+and its administrator-only page are described in
+[story #39](story-039.md).
 
 ## API
 
@@ -143,7 +144,7 @@ Android code: staff functions are not part of the Android application.
   `deactivated_at` distinguishes them. If a future story needs a distinct status, that is a
   schema change.
 - Only staff-account actions are shown on this page. The full moderator/administrator audit
-  log is ADY-039.
+  log is on `/admin/audit` ([story #39](story-039.md)).
 
 ## Automated acceptance
 
