@@ -10,6 +10,7 @@
   import { unreadChats } from '#lib/chats/unread.svelte.ts';
   import UnreadBadge from '#lib/chats/UnreadBadge.svelte';
   import { canModerate } from '#lib/moderation/api.ts';
+  import NotificationsLink from '#lib/notifications/NotificationsLink.svelte';
 
   let open = $state(false);
   const moderating = $derived(canModerate(session.account?.role));
@@ -101,6 +102,7 @@
               Chats
               <UnreadBadge count={unreadCount} />
             </a>
+            {#key session.account.id}<NotificationsLink />{/key}
             <a class="sign-in-link" href="/listings/mine">My listings</a>
             <a class="sign-in-link" href="/listings/new">New listing</a>
             <a class="sign-in-link" href={profileHref(session.account)}>Rating</a>

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { invalidate } from '$app/navigation';
-  import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import {
     changeReportStatus,
     reportsDependency,
@@ -11,15 +10,21 @@
   let { report }: { report: ReportEntry } = $props();
   const id = $props.id();
   let dialog = $state<HTMLDialogElement>();
-  let reason = $state('');
+  let decision = $state<'resolved' | 'dismissed'>('resolved');
+  let details = $state('');
   let error = $state<string | null>(null);
-  let dismissalError = $state<string | null>(null);
+  let dialogError = $state<string | null>(null);
   let pending = $state(false);
-  let confirmation = $state<Confirmation | null>(null);
+  const action = $derived(decision === 'resolved' ? 'Resolve report' : 'Dismiss report');
+  const detailLabel = $derived(decision === 'resolved' ? 'Resolution details' : 'Dismissal reason');
+  const text = $derived(details.trim());
+  const maxLength = 2000;
+  const tooLong = $derived(Array.from(text).length > maxLength);
 
-  function open() {
-    reason = '';
-    dismissalError = null;
+  function open(status: typeof decision) {
+    decision = status;
+    details = '';
+    dialogError = null;
     error = null;
     dialog?.showModal();
   }
@@ -28,12 +33,12 @@
     if (pending) return;
     pending = true;
     error = null;
-    dismissalError = null;
+    dialogError = null;
     try {
       const result = await changeReportStatus(report.id, transition);
-      if (transition.status === 'dismissed') {
+      if (transition.status !== 'in_review') {
         if (result.ok) dialog?.close();
-        else dismissalError = result.message;
+        else dialogError = result.message;
       } else if (!result.ok) {
         error = result.message;
       }
@@ -45,8 +50,12 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    const text = reason.trim();
-    if (text) void change({ status: 'dismissed', reason: text });
+    if (!text || tooLong || report.status !== 'in_review') return;
+    void change(
+      decision === 'resolved'
+        ? { status: decision, resolution_details: text }
+        : { status: decision, reason: text },
+    );
   }
 </script>
 
@@ -64,26 +73,19 @@
         class="button button-small button-dark"
         type="button"
         disabled={pending}
-        onclick={() =>
-          (confirmation = {
-            title: 'Resolve report?',
-            message: 'This will close the report as resolved.',
-            confirmLabel: 'Resolve report',
-            run: () => change({ status: 'resolved' }),
-          })}>Resolve report</button
+        onclick={() => open('resolved')}>Resolve report</button
+      >
+      <button
+        class="button button-small button-outline"
+        type="button"
+        disabled={pending}
+        onclick={() => open('dismissed')}>Dismiss report</button
       >
     {/if}
-    <button
-      class="button button-small button-outline"
-      type="button"
-      disabled={pending}
-      onclick={open}>Dismiss report</button
-    >
   </div>
 {/if}
 {#if error}<p class="field-error" role="alert">{error}</p>{/if}
 
-<ConfirmDialog {confirmation} onclose={() => (confirmation = null)} />
 <dialog
   class="confirm-dialog"
   aria-labelledby={`${id}-title`}
@@ -92,22 +94,29 @@
     if (pending) event.preventDefault();
   }}
 >
-  <h2 id={`${id}-title`}>Dismiss report?</h2>
-  <form class="dismissal-form" onsubmit={submit}>
+  <h2 id={`${id}-title`}>{action}?</h2>
+  <form class="decision-form" onsubmit={submit}>
     <div class="form-field">
-      <label for={`${id}-reason`}>Dismissal reason</label>
+      <label for={`${id}-details`}>{detailLabel}</label>
       <textarea
-        id={`${id}-reason`}
+        id={`${id}-details`}
         rows="4"
-        maxlength="2000"
+        maxlength={decision === 'dismissed' ? maxLength : undefined}
         required
         disabled={pending}
-        bind:value={reason}></textarea>
+        aria-invalid={tooLong}
+        aria-describedby={tooLong ? `${id}-length-error` : undefined}
+        bind:value={details}></textarea>
+      {#if tooLong}
+        <p id={`${id}-length-error`} class="field-error" role="alert">
+          Enter no more than {maxLength} characters.
+        </p>
+      {/if}
     </div>
-    {#if dismissalError}<p class="field-error" role="alert">{dismissalError}</p>{/if}
+    {#if dialogError}<p class="field-error" role="alert">{dialogError}</p>{/if}
     <div class="order-form-actions">
-      <button class="button button-dark" type="submit" disabled={pending || !reason.trim()}
-        >{pending ? 'Dismissing…' : 'Dismiss report'}</button
+      <button class="button button-dark" type="submit" disabled={pending || !text || tooLong}
+        >{pending ? 'Saving…' : action}</button
       >
       <button
         class="button button-outline"
@@ -120,12 +129,12 @@
 </dialog>
 
 <style>
-  .dismissal-form {
+  .decision-form {
     display: grid;
     gap: 14px;
   }
 
-  .dismissal-form .field-error {
+  .decision-form .field-error {
     margin: 0;
   }
 

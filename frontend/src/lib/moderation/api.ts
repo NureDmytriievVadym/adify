@@ -22,7 +22,9 @@ export interface ReportPerson {
 export const reportStatuses = ['open', 'in_review', 'resolved', 'dismissed'] as const;
 export type ReportStatus = (typeof reportStatuses)[number];
 export type ReportTransition =
-  { status: 'in_review' | 'resolved' } | { status: 'dismissed'; reason: string };
+  | { status: 'in_review' }
+  | { status: 'resolved'; resolution_details: string }
+  | { status: 'dismissed'; reason: string };
 
 export interface ReportEntry {
   id: string;
@@ -41,6 +43,7 @@ export interface ReportEntry {
   review_rating: number | null;
   target_removed: boolean;
   dismissal_reason: string | null;
+  resolution_details: string | null;
 }
 
 interface ReportPage {
