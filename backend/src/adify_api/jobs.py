@@ -25,6 +25,7 @@ from adify_api.listings.expiry import (
     expire_inactive_listings,
     notify_inactive_owners,
 )
+from adify_api.moderation.report_notifications import retry_pending_emails
 from adify_api.orders.workflow import cancel_unstarted_orders
 from adify_api.payments.mono import get_mono
 
@@ -37,6 +38,7 @@ class JobResult:
     listings_expired_by_date: int = 0
     listings_expired_by_inactivity: int = 0
     notices_sent: int = 0
+    report_emails_sent: int = 0
 
 
 async def run(now: datetime | None = None, job: str = "all") -> JobResult:
@@ -81,12 +83,17 @@ async def run(now: datetime | None = None, job: str = "all") -> JobResult:
         result.listings_expired_by_inactivity = len(inactive)
         result.notices_sent = notices
 
+    if job in ("all", "report-notifications"):
+        async with get_sessionmaker()() as session:
+            result.report_emails_sent = await retry_pending_emails(session)
+
     print(
         "Jobs: "
         f"{result.orders_canceled} order(s) canceled, "
         f"{result.listings_expired_by_date} listing(s) expired by date, "
         f"{result.listings_expired_by_inactivity} by inactivity, "
-        f"{result.notices_sent} expiry notice(s) sent."
+        f"{result.notices_sent} expiry notice(s) sent, "
+        f"{result.report_emails_sent} report email(s) sent."
     )
     return result
 
@@ -108,11 +115,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--job",
-        choices=("all", "orders", "listings", "date", "inactivity"),
+        choices=("all", "orders", "listings", "date", "inactivity", "report-notifications"),
         default="all",
         help=(
             "all (default), order timeouts, both listing rules, owner-selected dates "
-            "only, or inactivity plus notices only"
+            "only, inactivity plus notices only, or retry pending report notification emails"
         ),
     )
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")

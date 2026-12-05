@@ -47,6 +47,7 @@ const listingReport: ReportEntry = {
   review_profile_id: null,
   target_removed: false,
   dismissal_reason: null,
+  resolution_details: null,
 };
 const messageReport: ReportEntry = {
   ...listingReport,
@@ -74,6 +75,10 @@ async function mockModeration(
       ...report,
       status: transition?.status ?? report.status,
       dismissal_reason: transition?.status === 'dismissed' ? transition.reason : null,
+      resolution_details:
+        transition?.status === 'resolved'
+          ? transition.resolution_details
+          : report.resolution_details,
       target_removed: removed,
     };
   }
@@ -178,11 +183,10 @@ async function mockModeration(
       if (changing && request.method() === 'PATCH') {
         const transition = request.postDataJSON() as ReportTransition;
         transitions.set(changing.id, transition);
-        calls.push(
-          transition.status === 'dismissed'
-            ? [transition.status, changing.id, transition.reason]
-            : [transition.status, changing.id],
-        );
+        const call = [transition.status, changing.id];
+        if (transition.status === 'dismissed') call.push(transition.reason);
+        if (transition.status === 'resolved') call.push(transition.resolution_details);
+        calls.push(call);
         return route.fulfill({ status: 204, headers });
       }
       const report = reports.find((item) => path === `/moderation/reports/${item.id}`);
@@ -216,6 +220,12 @@ test('a dismissal requires a reason and keeps the reported item available', asyn
   await page.goto('/reports/report-id');
   const dismiss = page.getByRole('button', { name: 'Dismiss report' });
   const dialog = page.getByRole('dialog', { name: 'Dismiss report?' });
+  await expect(dismiss).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Resolve report' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove listing' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'View listing' })).toBeVisible();
+  await page.getByRole('button', { name: 'Start review' }).click();
+  await expect(page.getByRole('button', { name: 'Remove listing' })).toBeEnabled();
   await dismiss.click();
   const confirm = dialog.getByRole('button', { name: 'Dismiss report' });
   const field = dialog.getByRole('textbox', { name: 'Dismissal reason' });
@@ -223,7 +233,7 @@ test('a dismissal requires a reason and keeps the reported item available', asyn
   await field.fill('  ');
   await expect(confirm).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  expect(calls).toEqual([]);
+  expect(calls).toEqual([['in_review', listingReport.id]]);
 
   await dismiss.click();
   const reason = 'The report does not show a violation.';
@@ -238,7 +248,10 @@ test('a dismissal requires a reason and keeps the reported item available', asyn
   await page.getByRole('link', { name: 'Back to reports' }).click();
   await page.getByRole('combobox', { name: 'Status' }).selectOption('dismissed');
   await expect(page.getByRole('cell', { name: 'Dismissed' })).toBeVisible();
-  expect(calls).toEqual([['dismissed', listingReport.id, reason]]);
+  expect(calls).toEqual([
+    ['in_review', listingReport.id],
+    ['dismissed', listingReport.id, reason],
+  ]);
 });
 
 test('a moderator can view reports and must confirm a listing removal', async ({ page }) => {
@@ -377,13 +390,33 @@ test('moderator sign-in opens a filterable queue and removal keeps related repor
   await expect(page.getByText('Removed', { exact: true }).first()).toBeVisible();
   await expect(remove).toBeDisabled();
   await expect(page.getByRole('link', { name: 'View listing' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Resolve report' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Resolve report' }).click();
+  const resolve = violation.getByRole('button', { name: 'Resolve report' });
+  const resolution = page.getByRole('dialog', { name: 'Resolve report?' });
+  const confirm = resolution.getByRole('button', { name: 'Resolve report' });
+  const details = resolution.getByRole('textbox', { name: 'Resolution details' });
+  await resolve.click();
+  await expect(confirm).toBeDisabled();
+  await details.fill('   ');
+  await expect(confirm).toBeDisabled();
+  await details.fill('x'.repeat(2001));
+  await expect(resolution.getByRole('alert')).toHaveText('Enter no more than 2000 characters.');
+  await expect(confirm).toBeDisabled();
+  await details.fill('x'.repeat(2000));
+  await expect(confirm).toBeEnabled();
+  await resolution.getByRole('button', { name: 'Cancel' }).click();
+  await expect(violation.getByText('In review')).toBeVisible();
+  await resolve.click();
+  const result = 'The listing was removed for violating the rules.';
+  await details.fill(`  ${result}  `);
+  await confirm.click();
   await expect(violation.getByText('Resolved')).toBeVisible();
+  await expect(violation.getByRole('heading', { name: 'Resolution details' })).toBeVisible();
+  await expect(violation.getByText(result, { exact: true })).toBeVisible();
+  await expect(resolve).toHaveCount(0);
   expect(calls).toEqual([
     ['in_review', listingReport.id],
     [listingId],
-    ['resolved', listingReport.id],
+    ['resolved', listingReport.id, result],
   ]);
 
   await page.getByRole('link', { name: 'Back to reports' }).click();

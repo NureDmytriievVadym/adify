@@ -98,6 +98,7 @@ def _entry(row) -> ReportEntry:
         review_rating=rating,
         target_removed=gone,
         dismissal_reason=report.dismissal_reason,
+        resolution_details=report.resolution_details,
     )
 
 

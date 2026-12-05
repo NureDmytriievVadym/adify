@@ -65,6 +65,10 @@
           <h3>Dismissal reason</h3>
           <p class="report-text">{report.dismissal_reason}</p>
         {/if}
+        {#if report.status === 'resolved' && report.resolution_details}
+          <h3>Resolution details</h3>
+          <p class="report-text">{report.resolution_details}</p>
+        {/if}
         {#key report.id}<ReportActions {report} />{/key}
       </section>
 

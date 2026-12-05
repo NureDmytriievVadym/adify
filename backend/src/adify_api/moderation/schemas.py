@@ -63,28 +63,32 @@ class ReportEntry(ReportResponse):
     review_rating: int | None
     target_removed: bool
     dismissal_reason: str | None
+    resolution_details: str | None
+
+
+DecisionText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000, pattern=r"^[^\x00]*$"),
+]
 
 
 class ReportStatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal[ReportStatus.IN_REVIEW, ReportStatus.RESOLVED, ReportStatus.DISMISSED]
-    reason: (
-        Annotated[
-            str,
-            StringConstraints(
-                strip_whitespace=True, min_length=1, max_length=2000, pattern=r"^[^\x00]*$"
-            ),
-        ]
-        | None
-    ) = None
+    reason: DecisionText | None = None
+    resolution_details: DecisionText | None = None
 
     @model_validator(mode="after")
-    def validate_reason(self) -> Self:
+    def validate_decision_text(self) -> Self:
         if self.status == ReportStatus.DISMISSED and self.reason is None:
             raise ValueError("A dismissal reason is required.")
         if self.status != ReportStatus.DISMISSED and self.reason is not None:
             raise ValueError("A reason can only be provided when dismissing a report.")
+        if self.status == ReportStatus.RESOLVED and self.resolution_details is None:
+            raise ValueError("Resolution details are required.")
+        if self.status != ReportStatus.RESOLVED and self.resolution_details is not None:
+            raise ValueError("Resolution details can only be provided when resolving a report.")
         return self
 
 
