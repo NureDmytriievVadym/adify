@@ -21,6 +21,7 @@
     { href: '/admin/settings', label: 'Platform settings' },
     { href: '/admin/categories', label: 'Categories' },
     { href: '/admin/validation', label: 'Validation rules' },
+    { href: '/admin/chargebacks', label: 'Chargebacks' },
   ];
 </script>
 

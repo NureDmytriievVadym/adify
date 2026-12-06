@@ -273,6 +273,8 @@ class OrderResponse(BaseModel):
     completed_at: datetime | None
     # FR-094: the payout of a done order, for its provider; the customer never sees it.
     payout: PayoutResponse | None
+    # FR-099 (ADY-033): a monobank chargeback is open; the funds are frozen, the payout blocked.
+    funds_frozen: bool
     change_requests: list[ChangeRequestResponse]
     # FR-041: evidence from both participants, oldest first.
     evidence: list[EvidenceResponse]
@@ -359,6 +361,7 @@ class OrderResponse(BaseModel):
                 if order.payout and viewer.id == order.provider_id
                 else None
             ),
+            funds_frozen=order.funds_frozen,
             change_requests=[
                 ChangeRequestResponse.model_validate(r) for r in order.change_requests
             ],

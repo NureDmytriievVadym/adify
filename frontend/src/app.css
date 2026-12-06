@@ -6281,6 +6281,33 @@ body {
   line-height: 1.55;
 }
 
+/* ADY-033: chargebacks (/admin/chargebacks) */
+.chargeback-list {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 900px;
+}
+.chargeback-wide {
+  grid-column: 1 / -1;
+}
+.chargeback-wide dd {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.chargeback-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+}
+.chargeback-form .form-field {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.chargeback-audit h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
 @media (max-width: 760px) {
   .staff-create-fields,
   .staff-list,
