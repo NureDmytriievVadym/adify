@@ -13,5 +13,5 @@ def platform_fee(order: Order) -> Decimal:
 
 
 def provider_payout(order: Order) -> Decimal:
-    """The order price less the platform fee; the payout itself is ADY-028."""
+    """The order price less the platform fee; ``payouts.service`` pays it out (ADY-028)."""
     return order.price - platform_fee(order)

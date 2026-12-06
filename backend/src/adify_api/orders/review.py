@@ -15,6 +15,7 @@ from adify_api.accounts.models import Account
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import ChangeRequest, ChangeRequestStatus, Order, OrderStatus
 from adify_api.orders.state_machine import OrderAction, check_transition
+from adify_api.payouts.service import schedule_payout
 
 
 def pending_change_request(order: Order) -> ChangeRequest | None:
@@ -48,6 +49,8 @@ async def accept_work(session: AsyncSession, order: Order, account: Account) -> 
         pending.answered_at = now
     order.status = target
     order.completed_at = now
+    # FR-057 (ADY-028): the provider's payout is due once the work is accepted.
+    schedule_payout(order, now)
     await session.commit()
     return order
 

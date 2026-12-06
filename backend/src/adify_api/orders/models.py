@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from adify_api.accounts.models import Account, _enum
 from adify_api.core.db import Base
 from adify_api.listings.models import Listing
+from adify_api.payouts.models import Payout
 
 
 class OrderStatus(StrEnum):
@@ -145,6 +146,8 @@ class Order(Base):
         order_by="ChangeRequest.created_at",
         cascade="all, delete-orphan",
     )
+    # FR-057: created when the order is done (ADY-028).
+    payout: Mapped[Payout | None] = relationship(lazy="selectin", cascade="all, delete-orphan")
 
 
 class OrderStage(Base):

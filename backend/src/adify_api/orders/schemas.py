@@ -21,6 +21,8 @@ from adify_api.orders.creatives import can_upload_creative, work_start_blocker
 from adify_api.orders.fees import platform_fee, provider_payout
 from adify_api.orders.models import ChangeRequestStatus, Order, OrderStatus, PaymentContext
 from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
+from adify_api.payouts.iban import mask_iban
+from adify_api.payouts.models import Payout, PayoutStatus
 from adify_api.platform_settings.service import PlatformSettings
 
 Details = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -45,6 +47,30 @@ class ChangeRequestResponse(BaseModel):
     status: ChangeRequestStatus
     created_at: datetime
     answered_at: datetime | None
+
+
+class PayoutResponse(BaseModel):
+    """FR-094: the provider's payout for a done order, shown to the provider only."""
+
+    status: PayoutStatus
+    amount_uah: Decimal
+    platform_fee_uah: Decimal
+    commission_percent: Decimal
+    iban: str | None
+    scheduled_for: date | None
+    created_at: datetime
+
+    @classmethod
+    def from_payout(cls, payout: Payout) -> "PayoutResponse":
+        return cls(
+            status=payout.status,
+            amount_uah=payout.amount,
+            platform_fee_uah=payout.platform_fee,
+            commission_percent=payout.commission_percent,
+            iban=mask_iban(payout.iban) if payout.iban else None,
+            scheduled_for=payout.scheduled_for,
+            created_at=payout.created_at,
+        )
 
 
 class DestinationLinkUpdate(BaseModel):
@@ -245,6 +271,8 @@ class OrderResponse(BaseModel):
     # FR-040–FR-044: the latest submission, acceptance, and every change request, oldest first.
     review_started_at: datetime | None
     completed_at: datetime | None
+    # FR-094: the payout of a done order, for its provider; the customer never sees it.
+    payout: PayoutResponse | None
     change_requests: list[ChangeRequestResponse]
     # FR-041: evidence from both participants, oldest first.
     evidence: list[EvidenceResponse]
@@ -326,6 +354,11 @@ class OrderResponse(BaseModel):
             cancel_reason=order.cancel_reason,
             review_started_at=order.review_started_at,
             completed_at=order.completed_at,
+            payout=(
+                PayoutResponse.from_payout(order.payout)
+                if order.payout and viewer.id == order.provider_id
+                else None
+            ),
             change_requests=[
                 ChangeRequestResponse.model_validate(r) for r in order.change_requests
             ],

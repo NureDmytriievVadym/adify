@@ -15,6 +15,8 @@ export interface Account {
   role: AccountRole | StaffRole;
   email_verified: boolean;
   phone_verified: boolean;
+  // FR-093: a provider's payout IBAN, only ever sent to the account itself.
+  payout_iban?: string | null;
 }
 
 export type RegistrationResult =

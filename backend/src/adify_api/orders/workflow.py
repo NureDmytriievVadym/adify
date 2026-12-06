@@ -25,6 +25,7 @@ from adify_api.orders.models import (
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
 from adify_api.payments.mono import MonoClient, MonoError
+from adify_api.payouts.service import schedule_payout
 from adify_api.platform_settings.service import current_settings
 
 logger = logging.getLogger(__name__)
@@ -288,6 +289,8 @@ async def complete_reviewed_orders(
             continue
         order.status = target
         order.completed_at = now
+        # FR-057 (ADY-028): work accepted by the review window is paid out like accepted work.
+        schedule_payout(order, now)
         # A pending change request is moot once the review window accepted the work.
         for request in order.change_requests:
             if request.status == ChangeRequestStatus.PENDING:

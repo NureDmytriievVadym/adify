@@ -121,7 +121,21 @@ export interface Order {
   // FR-040–FR-044: the latest submission, acceptance, and change requests, oldest first.
   review_started_at: string | null;
   completed_at: string | null;
+  // FR-094: the payout of a done order, sent to its provider only.
+  payout: Payout | null;
   change_requests: ChangeRequest[];
+}
+
+// FR-057, FR-094 (ADY-028): the price less the platform fee, due 1–2 business days after done.
+export interface Payout {
+  status: 'awaiting_iban' | 'scheduled';
+  amount_uah: string;
+  platform_fee_uah: string;
+  commission_percent: string;
+  // Masked: the first four and the last four characters.
+  iban: string | null;
+  scheduled_for: string | null;
+  created_at: string;
 }
 
 export interface ChangeRequest {

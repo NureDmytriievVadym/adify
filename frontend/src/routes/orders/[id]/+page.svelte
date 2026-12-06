@@ -5,6 +5,7 @@
   import OrderCreatives from '#lib/components/OrderCreatives.svelte';
   import OrderDestination from '#lib/components/OrderDestination.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
+  import OrderPayout from '#lib/components/OrderPayout.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
   import OrderStages from '#lib/components/OrderStages.svelte';
@@ -242,6 +243,8 @@
         {/if}
         <OrderReview {order} onchange={(next) => (result = { ok: true, value: next })} />
       {/if}
+
+      {#if order.payout}<OrderPayout payout={order.payout} />{/if}
 
       <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
 
