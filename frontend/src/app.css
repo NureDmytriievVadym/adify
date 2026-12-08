@@ -6100,6 +6100,26 @@ body {
 .creative-outcome {
   margin-top: 16px;
 }
+/* ADY-064: replacing a creative after work started, with the provider's agreement */
+.creative-replaced {
+  background: var(--surface);
+}
+.creative-replaced .creative-file,
+.creative-replaced .evidence-note {
+  color: var(--muted);
+}
+.creative-replaced-note {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.replacement-pending {
+  margin-top: 12px;
+  border-left: 3px solid var(--accent);
+}
+.replacement-history {
+  margin-top: 12px;
+}
 
 /* ==========================================================================
    ADY-052: staff accounts (/admin/staff) and the web-only staff panel (/staff)
