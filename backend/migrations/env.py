@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 import adify_api.accounts.models  # noqa: F401
 import adify_api.auth.models  # noqa: F401
+import adify_api.chats.messages  # noqa: F401
 import adify_api.chats.models  # noqa: F401
 import adify_api.listings.models  # noqa: F401
+import adify_api.moderation.models  # noqa: F401
 import adify_api.orders.models  # noqa: F401
 import adify_api.payments.models  # noqa: F401
 import adify_api.reviews.models  # noqa: F401

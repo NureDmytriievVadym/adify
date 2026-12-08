@@ -137,6 +137,11 @@ async function mockApi(page: Page, options: MockOptions = {}) {
 
 const editPage = `/listings/${LISTING_ID}/edit`;
 
+test.beforeEach(async ({ page }) => {
+  // Keep the active listing fixture within its validity period.
+  await page.clock.setFixedTime(new Date('2026-11-15T12:00:00Z'));
+});
+
 test('the owner edits the title and price and sees them on the listing page', async ({ page }) => {
   const api = await mockApi(page);
   await page.goto(editPage);
@@ -243,6 +248,7 @@ test('the owner finds the edit action on the listing and in my listings', async 
 
   await expect(page.getByRole('link', { name: 'Edit listing' })).toHaveAttribute('href', editPage);
   await expect(page.getByRole('link', { name: 'Reveal phone number' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Report listing' })).toHaveCount(0);
 
   await page.goto('/listings/mine');
   await expect(
@@ -254,6 +260,7 @@ test('other users cannot edit the listing', async ({ page }) => {
   await mockApi(page, { owner: false });
   await page.goto(`/listings/${LISTING_ID}`);
   await expect(page.getByRole('link', { name: 'Edit listing' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Report listing' })).toBeVisible();
 
   await page.goto(editPage);
   await expect(page.getByRole('heading', { name: 'This is not your listing' })).toBeVisible();

@@ -1,7 +1,7 @@
 import uuid
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from adify_api.accounts.models import Account, AccountRole
@@ -9,6 +9,7 @@ from adify_api.chats.models import Chat
 from adify_api.core.security import verify_password
 from adify_api.listings.models import Listing, ListingStatus
 from adify_api.listings.service import locked_fields
+from adify_api.moderation.models import ModerationReport, ReportReason, ReportTarget
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.reviews.models import ParticipantReview
 from adify_api.seed import (
@@ -150,15 +151,14 @@ async def test_reset_removes_demo_reviews_and_orders_before_their_listings(sessi
     await seed_demo_data(sessionmaker)
 
     async with sessionmaker() as session:
-        await session.execute(
-            text(
-                "CREATE TABLE moderation_reports ("
-                "id INTEGER PRIMARY KEY, author_id CHAR(32) NOT NULL REFERENCES accounts(id))"
+        session.add(
+            ModerationReport(
+                author_id=_account_id("olena"),
+                target_type=ReportTarget.ACCOUNT,
+                target_id=_account_id("digital-daily"),
+                reason=ReportReason.FRAUD,
+                description="Demo report",
             )
-        )
-        await session.execute(
-            text("INSERT INTO moderation_reports (author_id) VALUES (:author_id)"),
-            {"author_id": _account_id("olena").hex},
         )
         await session.commit()
 
@@ -169,7 +169,7 @@ async def test_reset_removes_demo_reviews_and_orders_before_their_listings(sessi
         assert await session.scalar(select(func.count()).select_from(Chat)) == 0
         assert await session.scalar(select(func.count()).select_from(Order)) == 0
         assert await session.scalar(select(func.count()).select_from(ParticipantReview)) == 0
-        assert await session.scalar(text("SELECT count(*) FROM moderation_reports")) == 0
+        assert await session.scalar(select(func.count()).select_from(ModerationReport)) == 0
 
 
 async def test_participant_review_scenarios_are_ready_and_idempotent(sessionmaker):
