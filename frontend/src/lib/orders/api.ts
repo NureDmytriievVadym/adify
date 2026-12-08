@@ -116,7 +116,9 @@ export interface Order {
   // FR-124: why Start work is unavailable, such as "No validated creative".
   work_start_blocker: string | null;
   canceled_at: string | null;
-  cancel_reason: 'start_timeout' | 'customer_canceled' | 'provider_rejected' | null;
+  // ADY-056: no_validated_creative is a start timeout while a required creative was missing.
+  cancel_reason:
+    'start_timeout' | 'no_validated_creative' | 'customer_canceled' | 'provider_rejected' | null;
   // FR-040–FR-044: the latest submission, acceptance, and change requests, oldest first.
   review_started_at: string | null;
   completed_at: string | null;
