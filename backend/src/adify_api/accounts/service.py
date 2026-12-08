@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account, AccountBan, AccountRole
+from adify_api.accounts.profile_slugs import next_profile_slug
 from adify_api.accounts.schemas import FieldError, RegistrationRequest
 from adify_api.core.security import hash_password
 
@@ -68,13 +69,18 @@ async def register_account(session: AsyncSession, data: RegistrationRequest) -> 
         password_hash=hash_password(data.password),
         role=AccountRole(data.role),
     )
-    session.add(account)
-    try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        raise RegistrationError(
-            "taken", await taken_contacts(session, data.email, data.phone)
-        ) from None
-    await session.refresh(account)
-    return account
+    while True:
+        slug = await next_profile_slug(session, data.display_name)
+        account.public_slug = slug
+        session.add(account)
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            if errors := await taken_contacts(session, data.email, data.phone):
+                raise RegistrationError("taken", errors) from None
+            if not await session.scalar(select(Account.id).where(Account.public_slug == slug)):
+                raise
+        else:
+            await session.refresh(account)
+            return account

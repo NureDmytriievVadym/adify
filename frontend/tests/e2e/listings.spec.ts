@@ -360,6 +360,30 @@ test('an unknown listing shows a clear message', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Listing not found.');
 });
 
+test('keeps the marketplace visible until the listing is ready', async ({ page }) => {
+  await mockApi(page, null);
+  const listingEndpoint = `**/api/v1/listings/${LISTING_ID}`;
+  const { promise: responseReady, resolve: allowResponse } = Promise.withResolvers<void>();
+  await page.route(listingEndpoint, async (route) => {
+    await responseReady;
+    await route.fallback();
+  });
+  await page.goto('/listings');
+
+  const card = page.getByRole('link', { name: 'A provider offering' });
+  const request = page.waitForRequest(listingEndpoint);
+  await card.click();
+  try {
+    await request;
+    await expect(page).toHaveURL('/listings');
+    await expect(card).toBeVisible();
+  } finally {
+    allowResponse();
+  }
+
+  await expect(page.getByRole('heading', { name: 'Your brand on a design journal' })).toBeVisible();
+});
+
 test('the listing form has no accessibility violations', async ({ page }) => {
   await mockApi(page, 'provider');
   await page.goto('/listings/new');
@@ -408,7 +432,7 @@ test('filters by price and delivery time through the sidebar', async ({ page }) 
 
 test('validates an inverted price range before applying', async ({ page }) => {
   await mockApi(page, null);
-  await page.goto('/listings');
+  await page.goto('/listings', { waitUntil: 'networkidle' });
 
   await page.getByLabel('From', { exact: true }).fill('5000');
   await page.getByLabel('To', { exact: true }).fill('1000');
@@ -422,7 +446,7 @@ test('validates an inverted price range before applying', async ({ page }) => {
 
 test('filters by target audience including traits', async ({ page }) => {
   await mockApi(page, null);
-  await page.goto('/listings');
+  await page.goto('/listings', { waitUntil: 'networkidle' });
 
   await page.getByLabel('Age from').fill('20');
   await page.getByLabel('Age to').fill('30');
@@ -442,7 +466,7 @@ test('filters by target audience including traits', async ({ page }) => {
 
 test('applies a sort order and survives a reload', async ({ page }) => {
   await mockApi(page, null);
-  await page.goto('/listings');
+  await page.goto('/listings', { waitUntil: 'networkidle' });
 
   await page.getByLabel('Sort').selectOption('price_desc');
   await expect(page).toHaveURL(/sort=price_desc/);
@@ -488,11 +512,44 @@ test('the filter sidebar is collapsible on mobile and has no accessibility viola
 
 test('my listings shows what the signed-in user published', async ({ page }) => {
   await mockApi(page, 'customer');
+  const refreshRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/auth/refresh')) refreshRequests.push(request.url());
+  });
   await page.goto('/listings/mine');
 
   await expect(page.getByRole('link', { name: 'My own request', exact: true })).toBeVisible();
+  expect(refreshRequests).toHaveLength(1);
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
   expect(results.violations).toEqual([]);
+});
+
+test('keeps the current page visible until my listings are ready', async ({ page }) => {
+  await mockApi(page, 'customer');
+  const isMine = (url: URL) => url.pathname === '/api/v1/listings/mine';
+  const { promise: responseReady, resolve: allowResponse } = Promise.withResolvers<void>();
+  await page.route(isMine, async (route) => {
+    if (route.request().method() === 'GET') await responseReady;
+    await route.fallback();
+  });
+  await page.goto('/listings');
+
+  const request = page.waitForRequest(
+    (request) => request.method() === 'GET' && isMine(new URL(request.url())),
+  );
+  const menu = page.getByRole('navigation', { name: 'Main navigation' });
+  await menu.getByRole('link', { name: 'My listings', exact: true }).click();
+  try {
+    const outgoing = await request;
+    expect(await outgoing.headerValue('authorization')).toBe('Bearer token');
+    await expect(page).toHaveURL('/listings');
+    await expect(page.getByRole('link', { name: 'A provider offering' })).toBeVisible();
+  } finally {
+    allowResponse();
+  }
+
+  await expect(page).toHaveURL('/listings/mine');
+  await expect(page.getByRole('link', { name: 'My own request', exact: true })).toBeVisible();
 });
 
 test('guests are asked to sign in to see their listings', async ({ page }) => {
@@ -572,7 +629,7 @@ test('clicking anywhere on a card, the bottom arrow too, opens the listing', asy
   await page.goto('/');
 
   const card = page.locator('.listing-card', { hasText: 'A provider offering' });
-  await expect(card.getByRole('link')).toHaveCount(1);
+  await expect(card.getByRole('link', { name: 'A provider offering', exact: true })).toHaveCount(1);
   await card.locator('.card-arrow').scrollIntoViewIfNeeded();
   const arrow = await card.locator('.card-arrow').boundingBox();
   await page.mouse.click(arrow!.x + arrow!.width / 2, arrow!.y + arrow!.height / 2);

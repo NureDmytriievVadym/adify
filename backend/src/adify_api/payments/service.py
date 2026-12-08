@@ -8,8 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.core.config import get_settings
+from adify_api.core.public_ids import compact_uuid
 from adify_api.notifications import events
-from adify_api.orders.models import Order, OrderStatus
+from adify_api.orders.errors import OrderError
+from adify_api.orders.models import Order, OrderStatus, PaymentContext
+from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
 from adify_api.payments.mono import MonoClient, MonoError
 from adify_api.platform_settings.service import current_settings
@@ -61,8 +64,24 @@ async def start_payment(
         raise PaymentError(
             503, "payments_unavailable", "Payments are not available right now. Try again later."
         )
+    # FR-045: an additional payment is only the accepted difference, never the full price.
+    amount = (
+        order.additional_amount_due
+        if order.payment_context == PaymentContext.ADDITIONAL
+        else order.price
+    )
+    if amount is None or amount <= 0:
+        raise PaymentError(
+            409,
+            "additional_amount_missing",
+            "The amount of the additional payment is not recorded on this order.",
+        )
+    try:
+        check_transition(order, OrderAction.PAY)
+    except OrderError as error:
+        raise PaymentError(error.status_code, error.type, error.msg) from None
     current = await latest_payment(session, order.id)
-    if current and current.status in OPEN_PAYMENT_STATUSES and current.amount == order.price:
+    if current and current.status in OPEN_PAYMENT_STATUSES and current.amount == amount:
         return current
 
     settings = get_settings()
@@ -73,10 +92,10 @@ async def start_payment(
     )
     try:
         invoice = await mono.create_hold_invoice(
-            amount=order.price,
+            amount=amount,
             reference=str(order.id),
             destination=f"Adify order: {order.listing.title}"[:280],
-            redirect_url=f"{settings.web_base_url}/orders/{order.id}?payment=return",
+            redirect_url=f"{settings.web_base_url}/orders/{compact_uuid(order.id)}?payment=return",
             webhook_url=webhook_url,
         )
     except MonoError as error:
@@ -88,7 +107,7 @@ async def start_payment(
         order_id=order.id,
         invoice_id=invoice["invoiceId"],
         page_url=invoice["pageUrl"],
-        amount=order.price,
+        amount=amount,
         status=PaymentStatus.CREATED,
         created_at=datetime.now(UTC),
     )
@@ -125,9 +144,19 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
     if status == PaymentStatus.HOLD:
         order = await session.get(Order, payment.order_id)
         if order is not None and order.status == OrderStatus.AWAITING_PAYMENT:
-            order.status = OrderStatus.PAID
-            order.paid_at = datetime.now(UTC)
-            paid = order
+            # FR-038, FR-045: the initial hold moves the order to paid; an additional
+            # payment returns it to the state recorded when the increase was accepted.
+            target = check_transition(order, OrderAction.PAY)
+            additional = order.payment_context == PaymentContext.ADDITIONAL
+            order.status = target
+            if order.paid_at is None:
+                order.paid_at = datetime.now(UTC)
+            if additional:
+                order.payment_context = PaymentContext.INITIAL
+                order.payment_return_status = None
+                order.additional_amount_due = None
+            else:
+                paid = order
     await session.commit()
     if paid is not None:
         timeout = (await current_settings(session)).paid_order_start_timeout_days

@@ -7,8 +7,9 @@ Run inside the backend container while the development stack is up:
 
 Re-running is safe: accounts are matched by email and listings by a deterministic
 UUID, so existing demo rows are left untouched. ``--reset`` removes only rows this
-script created (accounts with ``@demo.adify.app`` emails, their listings and orders, and
-the audit entries of the demo administrator).
+script created (accounts with ``@demo.adify.app`` emails, their listings and orders,
+their participant reviews and moderation reports, and the audit entries of the demo
+administrator).
 
 The administrator account opens the platform settings at /admin/settings (FR-113), the ad
 categories and placement presets at /admin/categories (FR-114, FR-115), the prohibited
@@ -16,9 +17,8 @@ words and characters at /admin/validation (FR-121, FR-122), and staff accounts a
 /admin/staff (ADY-052). The demo administrator is a local shortcut; a real deployment
 creates its first administrator with `python -m adify_api.bootstrap_admin`.
 
-The active order on Digital Daily's banner offering demonstrates FR-017: its owner can
-edit every detail except the category. Digital Daily's newsletter offering was paused
-and then expired, so it demonstrates that an expired listing cannot be resumed (FR-019).
+Includes a chat with an in-progress order (FR-017) and two completed review orders
+(ADY-034), one with a published review.
 """
 
 from __future__ import annotations
@@ -31,10 +31,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Uuid, column, delete, inspect, or_, select, table
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from adify_api.accounts.models import Account, AccountBan, AccountRole
+from adify_api.accounts.profile_slugs import next_profile_slug
 from adify_api.audit.models import AuditEntry
 from adify_api.auth.models import RefreshToken
 from adify_api.categories.defaults import DefaultCategory, default_category
@@ -43,6 +44,7 @@ from adify_api.categories.service import preset_copy
 from adify_api.chats.models import Chat
 from adify_api.core.config import get_settings
 from adify_api.core.db import get_sessionmaker
+from adify_api.core.public_ids import compact_uuid
 from adify_api.core.security import hash_password
 from adify_api.listings.expiry import expiry_date, expiry_moment
 from adify_api.listings.models import Listing, ListingAttachment, ListingType
@@ -50,6 +52,7 @@ from adify_api.notifications.models import Notification
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.orders.service import requirements_snapshot
 from adify_api.platform_settings.service import current_settings
+from adify_api.reviews.models import ParticipantReview
 from adify_api.verification.models import VerificationCode
 
 DEFAULT_PASSWORD = "AdifyDemo123"
@@ -368,6 +371,29 @@ ORDERS: tuple[DemoOrder, ...] = (
         "digital-daily",
         OrderStatus.IN_PROGRESS,
     ),
+    DemoOrder(
+        "review-demo",
+        "banners-journal",
+        "olena",
+        "digital-daily",
+        OrderStatus.DONE,
+    ),
+    # Preserve the deterministic order ID from earlier demo data.
+    DemoOrder(
+        "review-report-demo",
+        "banners-journal",
+        "olena",
+        "digital-daily",
+        OrderStatus.DONE,
+    ),
+)
+
+ORDER_DETAILS = {
+    "review-demo": "Review practice order — leave a review as Customer or Provider (ADY-034).",
+    "review-report-demo": "Completed demo order with a published review (ADY-034).",
+}
+LEGACY_REVIEW_ORDER_DETAILS = (
+    "Moderation practice order — includes a published review to report or remove (ADY-035/037)."
 )
 
 
@@ -417,6 +443,33 @@ async def reset_demo_data(
                 )
             )
         )
+        await session.execute(
+            delete(ParticipantReview).where(
+                or_(
+                    ParticipantReview.order_id.in_(order_ids),
+                    ParticipantReview.author_id.in_(account_ids),
+                    ParticipantReview.target_id.in_(account_ids),
+                )
+            )
+        )
+        table_names = await session.run_sync(
+            lambda sync_session: inspect(sync_session.connection()).get_table_names()
+        )
+        if "moderation_reports" in table_names:
+            report_columns = await session.run_sync(
+                lambda sync_session: {
+                    column["name"]
+                    for column in inspect(sync_session.connection()).get_columns(
+                        "moderation_reports"
+                    )
+                }
+            )
+            if "author_id" not in report_columns:
+                raise SeedError(
+                    "Cannot reset demo accounts: moderation_reports has no author_id column."
+                )
+            reports = table("moderation_reports", column("author_id", Uuid()))
+            await session.execute(delete(reports).where(reports.c.author_id.in_(account_ids)))
         if order_ids:
             await session.execute(delete(Order).where(Order.id.in_(order_ids)))
         if listing_ids:
@@ -475,6 +528,7 @@ async def seed_demo_data(
                 account = Account(
                     id=_account_id(spec.key),
                     display_name=spec.display_name,
+                    public_slug=await next_profile_slug(session, spec.display_name),
                     email=spec.email,
                     phone=spec.phone,
                     password_hash=hash_password(password),
@@ -525,25 +579,82 @@ async def seed_demo_data(
         commission = (await current_settings(session)).commission_percent
         for spec in ORDERS:
             order_id = _order_id(spec.key)
-            if await session.get(Order, order_id) is not None:
+            existing = await session.get(Order, order_id)
+            if existing:
+                if (
+                    spec.key == "review-report-demo"
+                    and existing.details == LEGACY_REVIEW_ORDER_DETAILS
+                ):
+                    existing.details = ORDER_DETAILS[spec.key]
                 result.orders_existing += 1
-                continue
+                if existing.chat_id is not None:
+                    continue
+
             listing = await session.get(Listing, _listing_id(spec.listing))
+            customer_id = accounts[spec.customer].id
+            provider_id = accounts[spec.provider].id
+            if existing and (existing.listing_id, existing.customer_id, existing.provider_id) != (
+                listing.id,
+                customer_id,
+                provider_id,
+            ):
+                raise SeedError(f"Demo order {order_id} has different participants or listing.")
+
+            chat = await session.scalar(
+                select(Chat).where(
+                    Chat.listing_id == listing.id,
+                    Chat.customer_id == customer_id,
+                    Chat.provider_id == provider_id,
+                )
+            )
+            if chat is None:
+                chat = Chat(
+                    id=uuid.uuid5(
+                        DEMO_NAMESPACE, f"chat:{spec.listing}:{spec.customer}:{spec.provider}"
+                    ),
+                    listing_id=listing.id,
+                    customer_id=customer_id,
+                    provider_id=provider_id,
+                )
+                session.add(chat)
+                await session.flush()
+
+            if existing:
+                existing.chat_id = chat.id
+                continue
+
+            created_at = now - timedelta(days=1) if spec.status == OrderStatus.DONE else now
             session.add(
                 Order(
                     id=order_id,
                     listing_id=listing.id,
+                    chat_id=chat.id,
                     owner_id=listing.owner_id,
-                    customer_id=accounts[spec.customer].id,
-                    provider_id=accounts[spec.provider].id,
+                    customer_id=customer_id,
+                    provider_id=provider_id,
                     status=spec.status,
-                    details=f"Demo order for “{listing.title}”.",
+                    details=ORDER_DETAILS.get(spec.key, f"Demo order for “{listing.title}”."),
                     price=listing.price,
                     commission_percent=commission,
                     requirements=requirements_snapshot(listing),
+                    created_at=created_at,
+                    completed_at=now if spec.status == OrderStatus.DONE else None,
                 )
             )
             result.orders_created += 1
+        await session.flush()
+        review_id = uuid.uuid5(DEMO_NAMESPACE, "review:report-review")
+        if await session.get(ParticipantReview, review_id) is None:
+            session.add(
+                ParticipantReview(
+                    id=review_id,
+                    order_id=_order_id("review-report-demo"),
+                    author_id=accounts["olena"].id,
+                    target_id=accounts["digital-daily"].id,
+                    rating=4,
+                    text="Great collaboration on the banner placement.",
+                )
+            )
         await session.commit()
 
     return result
@@ -580,6 +691,14 @@ def _print_summary(result: SeedResult, password: str) -> None:
     for account in result.accounts:
         print(f"{account.role.value:<13} {account.email:<40} {account.display_name}")
     print("\nSign in at http://localhost:5173/sign-in")
+    print("\nParticipant review shortcuts:")
+    print(
+        "  Review order (customer and provider may each review): "
+        f"/orders/{compact_uuid(_order_id('review-demo'))}"
+    )
+    print(
+        f"  Order with a published review: /orders/{compact_uuid(_order_id('review-report-demo'))}"
+    )
 
 
 async def _run(args: argparse.Namespace) -> None:
