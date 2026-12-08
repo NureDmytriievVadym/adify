@@ -1,7 +1,7 @@
 """Add stable public profile addresses.
 
-Revision ID: 0018
-Revises: 0017
+Revision ID: 0024
+Revises: 0023
 """
 
 from collections.abc import Sequence
@@ -11,8 +11,8 @@ from alembic import op
 
 from adify_api.accounts.profile_slugs import available_slug, profile_slug_base
 
-revision: str = "0018"
-down_revision: str | Sequence[str] | None = "0017"
+revision: str = "0024"
+down_revision: str | Sequence[str] | None = "0023"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

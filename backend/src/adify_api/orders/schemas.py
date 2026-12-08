@@ -14,11 +14,26 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from adify_api.accounts.models import Account
-from adify_api.core.config import get_settings
-from adify_api.listings.models import ListingCategory, ListingType
+from adify_api.categories.presets import PlacementPreset
+from adify_api.listings.models import ListingType
 from adify_api.listings.schemas import Amount, OwnerResponse, Spec
-from adify_api.orders.creatives import work_start_blocker
-from adify_api.orders.models import ChangeRequestStatus, Order, OrderStatus
+from adify_api.orders.creatives import (
+    can_request_replacement,
+    can_upload_creative,
+    replacement_blocker,
+    replacements_by_creative,
+    work_start_blocker,
+)
+from adify_api.orders.fees import platform_fee, provider_payout
+from adify_api.orders.models import (
+    ChangeRequestStatus,
+    CreativeContent,
+    Order,
+    OrderStatus,
+    ReplacementStatus,
+)
+from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
+from adify_api.platform_settings.service import PlatformSettings
 
 Details = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 ChangeMessage = Annotated[
@@ -42,6 +57,20 @@ class ChangeRequestResponse(BaseModel):
     status: ChangeRequestStatus
     created_at: datetime
     answered_at: datetime | None
+
+
+class DestinationLinkUpdate(BaseModel):
+    """FR-126: the customer's destination link; ``null`` or an empty string removes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    destination_url: str | None
+
+    @field_validator("destination_url")
+    @classmethod
+    def https_link(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        return check_destination_url(value) if value else None
 
 
 StageTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -89,12 +118,17 @@ class OrderCreate(BaseModel):
 
 
 class RequirementsSnapshot(BaseModel):
-    """FR-118: copied at creation; ``has_requirements`` is false for an ad request without any."""
+    """FR-118: copied at creation; ``has_requirements`` is false for an ad request without any
+    specification lines."""
 
     listing_type: ListingType
-    category: ListingCategory
+    # The category slug when the order was created.
+    category: str
     has_requirements: bool
     specs: list[Spec]
+    # FR-115: the listing's placement preset when the order was created; older orders and
+    # categories without limits have none.
+    preset: PlacementPreset | None = None
     # FR-124: set by creative validation (ADY-055); older snapshots never ask for creatives.
     requires_creatives: bool = False
 
@@ -104,11 +138,71 @@ def _utc(moment: datetime | None) -> datetime | None:
     return moment.replace(tzinfo=UTC) if moment and moment.tzinfo is None else moment
 
 
-def start_deadline(order: Order) -> datetime | None:
-    """FR-132: when a paid order is canceled unless the provider starts work."""
+def start_deadline(order: Order, timeout_days: int) -> datetime | None:
+    """FR-132: when a paid order is canceled unless the provider starts work.
+
+    The timeout is the current administrator setting (FR-113), as the order job uses it.
+    """
     if order.status != OrderStatus.PAID or order.paid_at is None:
         return None
-    return _utc(order.paid_at) + timedelta(days=get_settings().paid_order_start_timeout_days)
+    return _utc(order.paid_at) + timedelta(days=timeout_days)
+
+
+class CheckResponse(BaseModel):
+    """FR-123: one line of a validation report."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    label: str
+    passed: bool
+    actual: str
+    allowed: str
+
+
+class CreativeResponse(BaseModel):
+    id: uuid.UUID
+    version: int
+    text: str | None
+    filename: str | None
+    content_type: str | None
+    size: int | None
+    width: int | None
+    height: int | None
+    duration_seconds: float | None
+    report: list[CheckResponse]
+    url: str | None
+    created_at: datetime
+    # ADY-064: set once a replacement both participants agreed on superseded this version.
+    replaced_at: datetime | None = None
+    replaced_by_version: int | None = None
+
+
+class CreativeReplacementResponse(BaseModel):
+    """ADY-064: a request to replace ``creative_id`` with the proposed creative. The
+    customer agreed by requesting it; ``agreed_at`` is when the provider agreed too."""
+
+    id: uuid.UUID
+    creative_id: uuid.UUID
+    creative_version: int
+    reason: str | None
+    text: str | None
+    filename: str | None
+    content_type: str | None
+    size: int | None
+    width: int | None
+    height: int | None
+    duration_seconds: float | None
+    report: list[CheckResponse]
+    url: str | None
+    status: ReplacementStatus
+    requested_by: OwnerResponse
+    requested_at: datetime
+    answered_by: OwnerResponse | None
+    answered_at: datetime | None
+    agreed_at: datetime | None
+    # The version created from the proposal when it took effect.
+    new_version: int | None
 
 
 class StageResponse(BaseModel):
@@ -149,9 +243,26 @@ class OrderResponse(BaseModel):
     status: OrderStatus
     details: str
     price_uah: Decimal
+    # FR-113: the commission fixed when the order was created, and what it means in UAH.
+    commission_percent: Decimal
+    platform_fee_uah: Decimal
+    provider_payout_uah: Decimal
     deadline: date | None
     stages: list[StageResponse]
     requirements: RequirementsSnapshot
+    # FR-126: the customer's link and the UTM-tagged tracking link built from it. Whether the
+    # viewer may change it depends on their role and the order's state.
+    destination_url: str | None
+    tracking_url: str | None
+    destination_editable: bool
+    # FR-120: creatives that passed validation, and whether the viewer may add more.
+    creatives: list[CreativeResponse]
+    creative_upload_allowed: bool
+    # ADY-064: replacement requests, oldest first; whether the viewer may request one now,
+    # and why nobody can (a dispute).
+    creative_replacements: list[CreativeReplacementResponse]
+    creative_replacement_allowed: bool
+    creative_replacement_blocker: str | None
     listing: OrderListing
     chat_id: uuid.UUID | None
     is_listing_owner: bool
@@ -174,7 +285,9 @@ class OrderResponse(BaseModel):
     evidence: list[EvidenceResponse]
 
     @classmethod
-    def for_viewer(cls, order: Order, viewer: Account) -> "OrderResponse":
+    def for_viewer(
+        cls, order: Order, viewer: Account, settings: PlatformSettings
+    ) -> "OrderResponse":
         def public(account: Account) -> OwnerResponse:
             return OwnerResponse(
                 id=account.id,
@@ -183,11 +296,39 @@ class OrderResponse(BaseModel):
                 role=account.role,
             )
 
+        versions = {c.id: c.version for c in order.creatives}
+        superseded = replacements_by_creative(order)
+
+        def replaced(creative_id: uuid.UUID) -> dict:
+            replacement = superseded.get(creative_id)
+            if replacement is None:
+                return {"replaced_at": None, "replaced_by_version": None}
+            return {
+                "replaced_at": replacement.agreed_at,
+                "replaced_by_version": versions.get(replacement.new_creative_id),
+            }
+
+        def content(item: CreativeContent, url: str) -> dict:
+            return {
+                "text": item.text,
+                "filename": item.filename,
+                "content_type": item.content_type,
+                "size": item.size,
+                "width": item.width,
+                "height": item.height,
+                "duration_seconds": item.duration_seconds,
+                "report": item.report,
+                "url": url if item.filename else None,
+            }
+
         return cls(
             id=order.id,
             status=order.status,
             details=order.details,
             price_uah=order.price,
+            commission_percent=order.commission_percent,
+            platform_fee_uah=platform_fee(order),
+            provider_payout_uah=provider_payout(order),
             deadline=order.deadline,
             stages=[
                 StageResponse(
@@ -200,6 +341,43 @@ class OrderResponse(BaseModel):
                 for s in order.stages
             ],
             requirements=RequirementsSnapshot.model_validate(order.requirements),
+            destination_url=order.destination_url,
+            tracking_url=(
+                tracking_url(order.destination_url, order.requirements["category"], order.id)
+                if order.destination_url
+                else None
+            ),
+            destination_editable=can_edit_destination(order, viewer.id),
+            creatives=[
+                CreativeResponse(
+                    id=c.id,
+                    version=c.version,
+                    created_at=c.created_at,
+                    **replaced(c.id),
+                    **content(c, f"/api/v1/orders/{order.id}/creatives/{c.id}/file"),
+                )
+                for c in order.creatives
+            ],
+            creative_upload_allowed=can_upload_creative(order, viewer.id),
+            creative_replacements=[
+                CreativeReplacementResponse(
+                    id=r.id,
+                    creative_id=r.creative_id,
+                    creative_version=versions[r.creative_id],
+                    reason=r.reason,
+                    status=r.status,
+                    requested_by=public(r.requested_by),
+                    requested_at=r.requested_at,
+                    answered_by=public(r.answered_by) if r.answered_by else None,
+                    answered_at=r.answered_at,
+                    agreed_at=r.agreed_at,
+                    new_version=versions.get(r.new_creative_id) if r.new_creative_id else None,
+                    **content(r, f"/api/v1/orders/{order.id}/creative-replacements/{r.id}/file"),
+                )
+                for r in order.creative_replacements
+            ],
+            creative_replacement_allowed=can_request_replacement(order, viewer.id),
+            creative_replacement_blocker=replacement_blocker(order),
             listing=OrderListing(
                 id=order.listing.id, title=order.listing.title, type=order.listing.type
             ),
@@ -209,7 +387,7 @@ class OrderResponse(BaseModel):
             provider=public(order.provider),
             created_at=order.created_at,
             paid_at=order.paid_at,
-            start_deadline=start_deadline(order),
+            start_deadline=start_deadline(order, settings.paid_order_start_timeout_days),
             work_started_at=order.work_started_at,
             work_start_blocker=(
                 work_start_blocker(order) if order.status == OrderStatus.PAID else None
@@ -242,3 +420,11 @@ class OrderResponse(BaseModel):
                 for e in order.evidence
             ],
         )
+
+
+class CreativeUploadResponse(BaseModel):
+    """The report of one upload; the creative was stored only if ``accepted``."""
+
+    accepted: bool
+    report: list[CheckResponse]
+    order: OrderResponse

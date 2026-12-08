@@ -6,14 +6,14 @@ from sqlalchemy import String, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
+from adify_api.categories import service as categories
+from adify_api.categories.models import AdCategory
 from adify_api.core import storage
-from adify_api.core.config import get_settings
 from adify_api.listings.expiry import expiry_date as selected_expiry_date
 from adify_api.listings.expiry import expiry_moment
 from adify_api.listings.models import (
     Listing,
     ListingAttachment,
-    ListingCategory,
     ListingStatus,
     ListingType,
 )
@@ -25,6 +25,9 @@ from adify_api.listings.schemas import (
     RequestCreate,
 )
 from adify_api.orders.models import ACTIVE_ORDER_STATUSES, Order
+from adify_api.platform_settings.service import current_settings
+from adify_api.validation_rules import service as validation_rules
+from adify_api.validation_rules.checker import Loc, Problem, check_fields
 
 LIKE_ESCAPE = "\\"
 
@@ -37,12 +40,65 @@ def _like_pattern(text: str) -> str:
 
 
 class ListingError(Exception):
-    def __init__(self, status_code: int, type_: str, msg: str, field: str | None = None) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        type_: str,
+        msg: str,
+        field: str | None = None,
+        problems: list[Problem] | None = None,
+    ) -> None:
         super().__init__(type_)
         self.status_code = status_code
         self.type = type_
         self.msg = msg
         self.field = field
+        # Every rule the submission broke, each with its own ``loc`` (FR-114, FR-121, FR-122).
+        self.problems = problems or []
+
+    @classmethod
+    def invalid(cls, problems: list[Problem]) -> "ListingError":
+        first = problems[0]
+        return cls(422, first.type, first.msg, str(first.loc[0]), problems)
+
+
+def _texts(data: RequestCreate | OfferCreate | ListingUpdate) -> list[tuple[Loc, str | None]]:
+    """The listing text a submission sets, with where it is in the body (FR-121, FR-122).
+
+    Fields left out of an update are ``None`` and skipped, so only what is saved is checked.
+    """
+    texts: list[tuple[Loc, str | None]] = [
+        (("title",), data.title),
+        (("description",), data.description),
+    ]
+    for index, spec in enumerate(data.specs or []):
+        texts += [(("specs", index, "label"), spec.label), (("specs", index, "value"), spec.value)]
+    if audience := data.audience:
+        texts += [
+            (("audience", "country"), audience.country),
+            (("audience", "socioeconomic"), audience.socioeconomic),
+        ]
+        texts += [(("audience", "traits", i), trait) for i, trait in enumerate(audience.traits)]
+    return texts
+
+
+async def _rule_problems(
+    session: AsyncSession, data: RequestCreate | OfferCreate | ListingUpdate
+) -> list[Problem]:
+    texts = [(loc, text) for loc, text in _texts(data) if text]
+    if not texts:
+        return []
+    return check_fields(texts, await validation_rules.load_rules(session))
+
+
+async def _category_problems(
+    session: AsyncSession, slug: str
+) -> tuple[AdCategory | None, list[Problem]]:
+    """FR-114: the active category a listing is published in or moved to, or why not."""
+    try:
+        return await categories.offered_category(session, slug), []
+    except categories.CategoryError as error:
+        return None, [Problem(error.type, error.msg, slug, ("category",))]
 
 
 async def create_request(session: AsyncSession, owner: Account, data: RequestCreate) -> Listing:
@@ -66,15 +122,21 @@ async def _create(session, owner, type_, data, price, delivery_days) -> Listing:
             "Choose an expiry date that has not passed.",
             "expiry_date",
         )
+    category, problems = await _category_problems(session, data.category)
+    problems += await _rule_problems(session, data)
+    if problems or category is None:
+        raise ListingError.invalid(problems)
     listing = Listing(
         owner_id=owner.id,
         type=type_,
-        category=data.category,
+        category=category.slug,
         title=data.title,
         description=data.description,
         price=price,
         delivery_days=delivery_days,
         specs=[spec.model_dump() for spec in data.specs],
+        # FR-115: the preset in effect now; later preset changes do not reach this listing.
+        preset=categories.preset_copy(category),
         expires_at=expiry,
     )
     _set_audience(listing, data.audience)
@@ -131,6 +193,8 @@ async def update_listing(session: AsyncSession, listing: Listing, data: ListingU
         raise ListingError(
             422, "delivery_required", "An ad offering needs a delivery time.", "delivery_days"
         )
+    new_category = None
+    problems: list[Problem] = []
     if "category" in sent and data.category != listing.category:
         if await has_active_order(session, listing.id):
             raise ListingError(
@@ -139,7 +203,16 @@ async def update_listing(session: AsyncSession, listing: Listing, data: ListingU
                 "The category cannot be changed while this listing has an active order.",
                 "category",
             )
-        listing.category = data.category
+        # FR-114: a listing may keep an inactive category, but not move into one.
+        new_category, problems = await _category_problems(session, data.category)
+    # FR-121, FR-122: what is saved now meets the current lists.
+    problems += await _rule_problems(session, data)
+    if problems:
+        raise ListingError.invalid(problems)
+    if new_category is not None:
+        listing.category = new_category.slug
+        # FR-115: a listing moved to another category takes that category's current preset.
+        listing.preset = categories.preset_copy(new_category)
     if "expiry_date" in sent and data.expiry_date != selected_expiry_date(listing.expires_at):
         # FR-021: the owner chooses when the listing ends, but FR-019 forbids reviving
         # an expired listing; changing its date would do exactly that.
@@ -181,7 +254,7 @@ async def list_listings(
     session: AsyncSession,
     *,
     type_: ListingType | None = None,
-    category: ListingCategory | None = None,
+    category: str | None = None,
     owner_id: uuid.UUID | None = None,
     open_only: bool = False,
     search: str | None = None,
@@ -199,12 +272,12 @@ async def list_listings(
 ) -> tuple[list[Listing], int]:
     """Search and filter public listings (FR-016, FR-084–FR-086).
 
-    ``search`` matches title, description, or category. ``owner_id`` narrows the
-    list to one account's own listings. ``open_only`` keeps only active listings: the
-    public marketplace hides paused and expired ones (FR-018, FR-019). Soft-deleted
-    listings are left out everywhere, the owner's own list included (FR-020). Audience ranges
-    overlap rather than require exact equality: asking for ages 18–24 includes a listing
-    targeting 18–34.
+    ``search`` matches title, description, or the category's name or slug. ``owner_id``
+    narrows the list to one account's own listings. ``open_only`` keeps only active
+    listings: the public marketplace hides paused and expired ones (FR-018, FR-019).
+    Soft-deleted listings are left out everywhere, the owner's own list included (FR-020).
+    Audience ranges overlap rather than require exact equality: asking for ages 18–24
+    includes a listing targeting 18–34.
     """
     filters = [Listing.deleted_at.is_(None)]
     if type_ is not None:
@@ -219,11 +292,18 @@ async def list_listings(
         filters.append(Listing.expires_at > datetime.now(UTC))
     if search and (term := search.strip()):
         pattern = _like_pattern(term)
+        # FR-114: a renamed category is found by its current name as well as its slug.
+        matching_categories = select(AdCategory.slug).where(
+            or_(
+                AdCategory.name.ilike(pattern, escape=LIKE_ESCAPE),
+                AdCategory.slug.ilike(pattern, escape=LIKE_ESCAPE),
+            )
+        )
         filters.append(
             or_(
                 Listing.title.ilike(pattern, escape=LIKE_ESCAPE),
                 Listing.description.ilike(pattern, escape=LIKE_ESCAPE),
-                cast(Listing.category, String).ilike(pattern, escape=LIKE_ESCAPE),
+                Listing.category.in_(matching_categories),
             )
         )
     if price_min is not None:
@@ -370,7 +450,6 @@ async def add_attachment(
     session: AsyncSession, listing: Listing, filename: str, data: bytes
 ) -> ListingAttachment:
     ensure_not_deleted(listing)
-    settings = get_settings()
     if not data:
         raise ListingError(422, "attachment_empty", "The file is empty.")
     content_type = storage.sniff_content_type(data)
@@ -380,11 +459,13 @@ async def add_attachment(
             "attachment_type_not_allowed",
             "Attach a JPG, PNG, GIF, WebP, MP4, or PDF file.",
         )
-    if len(listing.attachments) >= settings.max_attachments:
+    # FR-113: the administrator's limit in effect now.
+    limit = (await current_settings(session)).max_listing_attachments
+    if len(listing.attachments) >= limit:
         raise ListingError(
             409,
             "too_many_attachments",
-            f"A listing can have at most {settings.max_attachments} attachments.",
+            f"A listing can have at most {limit} attachments.",
         )
     attachment = ListingAttachment(
         id=uuid.uuid4(),

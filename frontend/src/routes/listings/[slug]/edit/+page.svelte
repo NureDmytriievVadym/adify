@@ -7,7 +7,11 @@
   import { session } from '#lib/accounts/session.svelte.ts';
   import { isVerified } from '#lib/accounts/verification.ts';
   import {
-    MAX_ATTACHMENTS,
+    attachmentLimits,
+    loadAttachmentLimits,
+    megabytes,
+  } from '#lib/platform/limits.svelte.ts';
+  import {
     deleteAttachment,
     fetchOwnListing,
     formatSize,
@@ -48,6 +52,10 @@
   let failures = $state<string[] | null>(null);
   let form = $state<HTMLFormElement>();
 
+  $effect(() => {
+    loadAttachmentLimits();
+  });
+
   // A derived only changes when the id does, so a token refresh does not reload the form.
   const accountId = $derived(session.account?.id);
 
@@ -79,8 +87,8 @@
   const kept = $derived(listing?.attachments.filter((item) => !removed.includes(item.id)) ?? []);
 
   function attachmentError() {
-    if (kept.length + files.length > MAX_ATTACHMENTS)
-      return `A listing can have at most ${MAX_ATTACHMENTS} attachments. Remove a file first.`;
+    if (kept.length + files.length > attachmentLimits.maxFiles)
+      return `A listing can have at most ${attachmentLimits.maxFiles} attachments. Remove a file first.`;
     return validateFiles(files) ?? '';
   }
 
@@ -261,7 +269,8 @@
             .join(' ')}
         />
         <p class="field-hint" id="attachments-hint">
-          Up to {MAX_ATTACHMENTS} files in total, 10 MB each: JPG, PNG, GIF, WebP, MP4, or PDF.
+          Up to {attachmentLimits.maxFiles} files in total, {megabytes(attachmentLimits.maxBytes)} each:
+          JPG, PNG, GIF, WebP, MP4, or PDF.
         </p>
         {#if files.length}
           <ul class="file-list">

@@ -3,7 +3,18 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import (
+    JSON,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from adify_api.accounts.models import Account, _enum
@@ -28,6 +39,9 @@ class CancelReason(StrEnum):
     """Why an order ended before work started (FR-046, FR-047, FR-132)."""
 
     START_TIMEOUT = "start_timeout"
+    # ADY-056: the start timeout passed while the order still had no validated creative, so
+    # the provider could not start (FR-124); the customer did not supply one in time.
+    NO_VALIDATED_CREATIVE = "no_validated_creative"
     # ADY-025: the customer canceled; the order is canceled.
     CUSTOMER_CANCELED = "customer_canceled"
     # ADY-026: the provider rejected; the order is rejected.
@@ -39,6 +53,18 @@ class ChangeRequestStatus(StrEnum):
 
     PENDING = "pending"
     AGREED = "agreed"
+    DECLINED = "declined"
+    # The customer accepted the work before the provider answered.
+    WITHDRAWN = "withdrawn"
+
+
+class ReplacementStatus(StrEnum):
+    """ADY-064 (FR-044): the customer's request to replace a creative after work started."""
+
+    PENDING = "pending"
+    # Both participants agreed; the proposed creative took effect as a new version.
+    AGREED = "agreed"
+    # The provider declined; the previous creative stays in effect.
     DECLINED = "declined"
     # The customer accepted the work before the provider answered.
     WITHDRAWN = "withdrawn"
@@ -74,8 +100,13 @@ class Order(Base):
     )
     details: Mapped[str] = mapped_column(Text, default="")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # FR-113: the platform commission when the order was created; later setting changes never
+    # change it. Orders from before the setting existed have the then-fixed 10%.
+    commission_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("10.00"))
     deadline: Mapped[date | None] = mapped_column(Date)
     requirements: Mapped[dict] = mapped_column(JSON)
+    # FR-126: where the ad should lead, set by the customer; the tracking link is derived.
+    destination_url: Mapped[str | None] = mapped_column(String(2048))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # FR-038: when Mono confirmed the hold; the 7-day start timeout (ADY-021) counts from it.
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -95,6 +126,10 @@ class Order(Base):
     stages: Mapped[list["OrderStage"]] = relationship(
         lazy="selectin", order_by="OrderStage.position", cascade="all, delete-orphan"
     )
+    # FR-120: creatives that passed validation, oldest version first.
+    creatives: Mapped[list["OrderCreative"]] = relationship(
+        lazy="selectin", order_by="OrderCreative.version", cascade="all, delete-orphan"
+    )
     evidence: Mapped[list["OrderEvidence"]] = relationship(
         lazy="selectin",
         order_by="OrderEvidence.created_at",
@@ -103,6 +138,12 @@ class Order(Base):
     change_requests: Mapped[list["ChangeRequest"]] = relationship(
         lazy="selectin",
         order_by="ChangeRequest.created_at",
+        cascade="all, delete-orphan",
+    )
+    # ADY-064: requests to replace a creative after work started, oldest first.
+    creative_replacements: Mapped[list["CreativeReplacement"]] = relationship(
+        lazy="selectin",
+        order_by="CreativeReplacement.requested_at",
         cascade="all, delete-orphan",
     )
 
@@ -160,6 +201,83 @@ class OrderEvidenceFile(Base):
     # NFR-SEC-004: set after the malware scan; a rejected file never reaches this table.
     scan_result: Mapped[str] = mapped_column(String(20), default="clean")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CreativeContent:
+    """A creative's text and file metadata and its validation report (FR-121, FR-123); the
+    bytes of a file live in the shared storage under the row's ``id``."""
+
+    text: Mapped[str | None] = mapped_column(Text)
+    filename: Mapped[str | None] = mapped_column(String(255))
+    content_type: Mapped[str | None] = mapped_column(String(100))
+    size: Mapped[int | None] = mapped_column(Integer)
+    checksum: Mapped[str] = mapped_column(String(64))
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    duration_seconds: Mapped[float | None] = mapped_column(Float)
+    # FR-123: every check with its actual and allowed value.
+    report: Mapped[list[dict]] = mapped_column(JSON)
+
+
+class OrderCreative(CreativeContent, Base):
+    """FR-120, FR-121 (ADY-055): a creative that passed validation, with its report.
+
+    A creative stays in effect until a replacement both participants agreed on supersedes
+    it (ADY-064); the superseded version is kept as history.
+    """
+
+    __tablename__ = "order_creatives"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CreativeReplacement(CreativeContent, Base):
+    """ADY-064 (FR-044, FR-120, FR-121): the customer proposes a new creative for one in
+    effect after work started; it takes effect only when the provider agrees.
+
+    The proposal passed validation against the order's snapshot before it was stored. The
+    customer's request is their agreement; ``agreed_at`` is when the provider agreed too.
+    """
+
+    __tablename__ = "order_creative_replacements"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    # The creative the customer wants to replace.
+    creative_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("order_creatives.id", ondelete="CASCADE"), index=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[ReplacementStatus] = mapped_column(
+        _enum(ReplacementStatus, "creative_replacement_status"),
+        default=ReplacementStatus.PENDING,
+    )
+    requested_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    answered_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When both participants had agreed, so the replacement took effect.
+    agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The version created from the proposal on agreement.
+    new_creative_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("order_creatives.id", ondelete="SET NULL")
+    )
+
+    requested_by: Mapped[Account] = relationship(foreign_keys=[requested_by_id], lazy="selectin")
+    # Lets the unit of work insert the new version before it points at it.
+    new_creative: Mapped[OrderCreative | None] = relationship(foreign_keys=[new_creative_id])
+    answered_by: Mapped[Account | None] = relationship(
+        foreign_keys=[answered_by_id], lazy="selectin"
+    )
 
 
 class ChangeRequest(Base):

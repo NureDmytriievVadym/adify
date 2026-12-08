@@ -3,7 +3,7 @@
   import { formatSize } from '#lib/listings/api.ts';
   import {
     addEvidence,
-    downloadEvidenceFile,
+    downloadOrderFile,
     formatMoment,
     type EvidenceFile,
     type Order,
@@ -62,7 +62,7 @@
   }
 
   async function download(file: EvidenceFile) {
-    const result = await downloadEvidenceFile(file);
+    const result = await downloadOrderFile(file);
     if (!result.ok) message = result.message;
   }
 </script>

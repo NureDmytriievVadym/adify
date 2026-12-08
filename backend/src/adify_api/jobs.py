@@ -25,6 +25,7 @@ from adify_api.listings.expiry import (
     expire_inactive_listings,
     notify_inactive_owners,
 )
+from adify_api.orders.models import CancelReason
 from adify_api.orders.workflow import cancel_unstarted_orders
 from adify_api.payments.mono import get_mono
 
@@ -53,7 +54,12 @@ async def run(now: datetime | None = None, job: str = "all") -> JobResult:
         async with get_sessionmaker()() as session:
             canceled = await cancel_unstarted_orders(session, mono, moment)
         for order in canceled:
-            print(f"Canceled order {order.id}: work did not start in time; the hold was released.")
+            why = (
+                "no validated creative was attached in time"
+                if order.cancel_reason == CancelReason.NO_VALIDATED_CREATIVE
+                else "work did not start in time"
+            )
+            print(f"Canceled order {order.id}: {why}; the hold was released.")
         result.orders_canceled = len(canceled)
 
     if job in ("all", "listings", "date", "inactivity"):

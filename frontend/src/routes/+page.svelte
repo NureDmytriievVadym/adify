@@ -2,8 +2,11 @@
   import Icon from '#lib/components/Icon.svelte';
   import ListingArtwork from '#lib/components/ListingArtwork.svelte';
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
-  import { categories } from '#lib/listings/catalog.ts';
+  import { offeredCategories } from '#lib/catalog/categories.svelte.ts';
   import { fetchListings, type ListResult } from '#lib/listings/api.ts';
+
+  // FR-114: the categories new listings can use, with their current names.
+  const categories = $derived(offeredCategories());
 
   let latest: ListResult | null = $state(null);
 

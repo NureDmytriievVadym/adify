@@ -3,6 +3,8 @@
   import { profileHref } from '#lib/accounts/public.ts';
   import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import OrderCreatives from '#lib/components/OrderCreatives.svelte';
+  import OrderDestination from '#lib/components/OrderDestination.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
@@ -200,11 +202,25 @@
                   {/snippet}
                 </OrderEnd>
               {:else}
-                <p class="field-hint">
-                  Waiting for the provider to start work{order.start_deadline
-                    ? ` by ${formatMoment(order.start_deadline)}`
-                    : ''}. If they do not, the order is canceled and Mono releases the held funds.
-                </p>
+                {#if order.work_start_blocker && order.customer.id === session.account?.id}
+                  <p class="form-alert" id="start-blocker" role="status">
+                    {order.work_start_blocker}. The provider can start work only after you attach a
+                    creative that passes validation.
+                    <a href="#creatives">Attach a creative</a>
+                  </p>
+                  {#if order.start_deadline}
+                    <p class="field-hint">
+                      Attach it before {formatMoment(order.start_deadline)}. Otherwise the order is
+                      canceled and Mono releases the held funds.
+                    </p>
+                  {/if}
+                {:else}
+                  <p class="field-hint">
+                    Waiting for the provider to start work{order.start_deadline
+                      ? ` by ${formatMoment(order.start_deadline)}`
+                      : ''}. If they do not, the order is canceled and Mono releases the held funds.
+                  </p>
+                {/if}
                 <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
               {/if}
             </section>
@@ -226,6 +242,14 @@
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
             </section>
           {/if}
+
+          <section class="order-panel" aria-label="Creatives">
+            <OrderCreatives {order} onchange={(next) => (result = { ok: true, value: next })} />
+          </section>
+
+          <section class="order-panel" aria-label="Destination link">
+            <OrderDestination {order} onchange={(next) => (result = { ok: true, value: next })} />
+          </section>
 
           <section class="order-panel" aria-label="Evidence">
             <OrderEvidence {order} onchange={(next) => (result = { ok: true, value: next })} />
@@ -268,6 +292,20 @@
                   >{partyNote(order, order.provider.id)}
                 </dd>
               </div>
+              {#if order.commission_percent}
+                <div>
+                  <dt>Platform fee</dt>
+                  <dd>
+                    {Number(order.commission_percent)}% · {formatUah(
+                      Number(order.platform_fee_uah),
+                    )}{order.status === 'done' ? ' withheld' : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Provider receives</dt>
+                  <dd>{formatUah(Number(order.provider_payout_uah))}</dd>
+                </div>
+              {/if}
             </dl>
             {#if order.status === 'paid'}
               <p class="field-hint" role="status">

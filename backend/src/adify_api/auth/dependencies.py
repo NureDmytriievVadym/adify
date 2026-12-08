@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from adify_api.accounts.models import Account
+from adify_api.accounts.models import Account, AccountRole
 from adify_api.auth.service import AuthError, ensure_active
 from adify_api.core.db import get_session
 from adify_api.core.security import decode_access_token
@@ -68,3 +68,13 @@ def get_verified_account(account: CurrentAccount) -> Account:
 
 
 VerifiedAccount = Annotated[Account, Depends(get_verified_account)]
+
+
+def get_administrator(account: CurrentAccount) -> Account:
+    """FR-113: platform settings are for administrators only; moderators are refused too."""
+    if account.role != AccountRole.ADMINISTRATOR:
+        raise auth_error(403, "administrator_required", "Only administrators can do this.")
+    return account
+
+
+AdministratorAccount = Annotated[Account, Depends(get_administrator)]
