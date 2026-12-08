@@ -31,7 +31,7 @@ const notifications = [
     body: 'Because the account had not been used for three months, these listings have expired and are no longer shown in the marketplace:\n- Banner slot\n- Newsletter\nPublish a new listing when you are ready to advertise again.',
     link: '/listings/mine',
     created_at: '2026-12-01T08:00:00Z',
-    email_status: 'sent',
+    email_status: 'given_up',
   },
 ];
 
@@ -94,6 +94,7 @@ test('notifications are listed newest first with their email outcome', async ({ 
   );
   await expect(items.nth(1).getByRole('link', { name: 'Open' })).toHaveCount(0);
   await expect(items.nth(2)).toContainText('- Banner slot');
+  await expect(items.nth(2)).toContainText('Email could not be delivered');
 
   const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
   expect(audit.violations).toEqual([]);
