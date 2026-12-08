@@ -100,6 +100,12 @@
               >{link.label}</a
             >
           {/each}
+          <a
+            class="sign-in-link"
+            href="/notifications"
+            aria-current={page.url.pathname.startsWith('/notifications') ? 'page' : undefined}
+            >Notifications</a
+          >
           <a class="button button-dark button-small" href="/account"
             >My account <Icon name="arrow" size={16} /></a
           >
@@ -126,6 +132,12 @@
             <a class="sign-in-link" href="/listings/new">New listing</a>
             <a class="sign-in-link" href={profileHref(session.account)}>Rating</a>
           {/if}
+          <a
+            class="sign-in-link"
+            href="/notifications"
+            aria-current={page.url.pathname.startsWith('/notifications') ? 'page' : undefined}
+            >Notifications</a
+          >
           <a class="button button-dark button-small" href="/account"
             >My account <Icon name="arrow" size={16} /></a
           >

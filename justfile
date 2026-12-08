@@ -54,6 +54,11 @@ bootstrap-admin *args:
 order-timeouts *args:
     docker compose exec -T backend python -m adify_api.jobs --job orders {{args}}
 
+# ADY-066: send failed notification emails again once their retry time has come
+# (after 5, 15, 60, and 240 minutes, then give up). A deployment runs it every few minutes.
+notification-emails *args:
+    docker compose exec -T backend python -m adify_api.jobs --job notifications {{args}}
+
 # All scheduled jobs; extra args go to the CLI. Use `--job unpaid`, `--job review`, or
 # `--job start` for one order timeout, and `--job date`, `--job inactivity`, or
 # `--job listings` for the listing rules (FR-021–FR-023).

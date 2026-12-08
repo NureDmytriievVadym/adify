@@ -13,6 +13,7 @@ import adify_api.chats.messages  # noqa: F401
 import adify_api.chats.models  # noqa: F401
 import adify_api.listings.models  # noqa: F401
 import adify_api.moderation.models  # noqa: F401
+import adify_api.notifications.models  # noqa: F401
 import adify_api.orders.dispute_models  # noqa: F401
 import adify_api.orders.models  # noqa: F401
 import adify_api.payments.models  # noqa: F401
