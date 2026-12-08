@@ -111,24 +111,10 @@ async def reopen_stage(
     return order
 
 
-async def add_evidence(
-    session: AsyncSession,
-    order: Order,
-    account: Account,
-    note: str | None,
-    files: list[tuple[str, bytes]],
-) -> Order:
-    """FR-041: text, files, or both; each file is scanned before anything is stored."""
-    _participant(order, account)
-    await _lock_workable(session, order)
+async def prepare_evidence_files(files: list[tuple[str, bytes]]) -> list[OrderEvidenceFile]:
+    """FR-041: check the limits and scan every file; nothing is stored here. Shared with the
+    files of a dispute (ADY-030)."""
     settings = get_settings()
-    clean_note = (note or "").strip() or None
-    if clean_note and len(clean_note) > NOTE_LIMIT:
-        raise OrderError(
-            422, "evidence_note_too_long", f"Keep the evidence note within {NOTE_LIMIT} characters."
-        )
-    if not clean_note and not files:
-        raise OrderError(422, "evidence_empty", "Add a note or at least one file.")
     if len(files) > settings.max_evidence_files:
         raise OrderError(
             422,
@@ -174,6 +160,27 @@ async def add_evidence(
                 scan_result="clean",
             )
         )
+    return prepared
+
+
+async def add_evidence(
+    session: AsyncSession,
+    order: Order,
+    account: Account,
+    note: str | None,
+    files: list[tuple[str, bytes]],
+) -> Order:
+    """FR-041: text, files, or both; each file is scanned before anything is stored."""
+    _participant(order, account)
+    await _lock_workable(session, order)
+    clean_note = (note or "").strip() or None
+    if clean_note and len(clean_note) > NOTE_LIMIT:
+        raise OrderError(
+            422, "evidence_note_too_long", f"Keep the evidence note within {NOTE_LIMIT} characters."
+        )
+    if not clean_note and not files:
+        raise OrderError(422, "evidence_empty", "Add a note or at least one file.")
+    prepared = await prepare_evidence_files(files)
 
     evidence = OrderEvidence(
         order_id=order.id,
