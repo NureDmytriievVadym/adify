@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 from decimal import Decimal
+from uuid import UUID
 
 import httpx
 import pytest
@@ -138,7 +139,8 @@ async def test_customer_starts_a_hold_payment(client: AsyncClient, mono, custome
     [sent] = mono.invoices
     assert sent["amount"] == Decimal("3000.00")
     assert sent["reference"] == order
-    assert sent["redirect_url"] == f"http://localhost:5173/orders/{order}?payment=return"
+    short_id = base64.urlsafe_b64encode(UUID(order).bytes).decode("ascii").rstrip("=")
+    assert sent["redirect_url"] == f"http://localhost:5173/orders/{short_id}?payment=return"
     # Locally no public API URL is set, so Mono is not asked to call a webhook.
     assert sent["webhook_url"] is None
 

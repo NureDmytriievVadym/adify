@@ -122,7 +122,17 @@ test('the customer cancels an order awaiting payment', async ({ page }) => {
   await mockApi(page, 'customer', 'awaiting_payment');
   await page.goto(`/orders/${ORDER_ID}`);
 
-  await page.getByRole('button', { name: 'Cancel order' }).click();
+  const payment = page.getByRole('region', { name: 'Payment' });
+  const pay = payment.getByRole('button', { name: 'Pay 3,000 UAH' });
+  const cancel = payment.getByRole('button', { name: 'Cancel order' });
+  await expect(cancel).toBeVisible();
+  const payBox = (await pay.boundingBox())!;
+  const cancelBox = (await cancel.boundingBox())!;
+  expect(cancelBox.x).toBeGreaterThan(payBox.x + payBox.width);
+  expect(cancelBox.y).toBe(payBox.y);
+  await expect(page.getByRole('heading', { name: 'Cancel the order' })).toHaveCount(0);
+
+  await cancel.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('nothing will be charged');
   await dialog.getByRole('button', { name: 'Cancel order' }).click();
@@ -136,7 +146,17 @@ test('the provider rejects a paid order and the funds are released', async ({ pa
   await page.goto(`/orders/${ORDER_ID}`);
 
   await expect(page.getByRole('button', { name: 'Cancel order' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Reject order' }).click();
+  const work = page.getByRole('region', { name: 'Start work' });
+  const start = work.getByRole('button', { name: 'Start work', exact: true });
+  const reject = work.getByRole('button', { name: 'Reject order' });
+  await expect(reject).toBeVisible();
+  const startBox = (await start.boundingBox())!;
+  const rejectBox = (await reject.boundingBox())!;
+  expect(rejectBox.x).toBeGreaterThan(startBox.x + startBox.width);
+  expect(rejectBox.y).toBe(startBox.y);
+  await expect(page.getByRole('heading', { name: 'Reject the order' })).toHaveCount(0);
+
+  await reject.click();
   const dialog = page.getByRole('dialog', { name: 'Reject this order?' });
   await expect(dialog).toContainText('release the held 3,000 UAH back to the customer');
   await dialog.getByRole('button', { name: 'Reject order' }).click();

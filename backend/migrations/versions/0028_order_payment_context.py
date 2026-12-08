@@ -1,7 +1,7 @@
 """order payment context for additional payments
 
-Revision ID: 0022
-Revises: 0021
+Revision ID: 0028
+Revises: 0027
 Create Date: 2026-12-04 16:00:00.000000
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0022"
-down_revision: str | Sequence[str] | None = "0021"
+revision: str = "0028"
+down_revision: str | Sequence[str] | None = "0027"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

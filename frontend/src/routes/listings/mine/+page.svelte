@@ -3,20 +3,17 @@
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
   import { page } from '$app/state';
   import { session } from '#lib/accounts/session.svelte.ts';
-  import { fetchListings, type ListResult } from '#lib/listings/api.ts';
+  import type { PageProps } from './$types';
 
-  let result: ListResult | null = $state(null);
+  let { data }: PageProps = $props();
 
-  $effect(() => {
-    if (!session.account) return;
-    result = null;
-    fetchListings({ mine: true }).then((next) => (result = next));
-  });
+  const result = $derived(data.accountId === session.account?.id ? data.result : null);
+  const loading = $derived(!session.restored || (!!session.account && !result));
 </script>
 
 <svelte:head><title>My listings — Adify</title></svelte:head>
 
-<div class="container page-content">
+<div class="container page-content" class:listings-loading={loading}>
   <div class="page-intro">
     <span class="eyebrow">YOUR LISTINGS</span>
     <h1>My <span>listings.</span></h1>
@@ -50,3 +47,9 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .listings-loading {
+    min-height: 100vh;
+  }
+</style>

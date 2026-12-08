@@ -1,13 +1,16 @@
 """FR-120, FR-121, FR-123 (ADY-055): the customer uploads a creative and gets a report.
 
 Only a creative that passes every check is stored; a rejected upload changes nothing.
-Replacing creatives after work has started needs both parties' agreement and is a separate
-story (ADY-064).
+Replacing creatives after work has started needs both parties' agreement
+(ADY-064, ``creative_replacement``), which validates its proposals the same way.
 """
 
 import hashlib
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +42,92 @@ def size_limit(order: Order) -> int:
     return get_settings().max_creative_bytes
 
 
+@dataclass
+class Candidate:
+    """An upload before its checks: the cleaned file name, the bytes, and the text."""
+
+    filename: str | None
+    data: bytes | None
+    text: str
+
+
+def candidate(file: tuple[str, bytes] | None, text: str | None) -> Candidate:
+    """Refuses uploads with nothing usable in them before any check runs."""
+    text = (text or "").strip()
+    if len(text) > TEXT_INPUT_LIMIT:
+        raise OrderError(
+            422, "creative_text_too_long", f"Keep the text within {TEXT_INPUT_LIMIT:,} characters."
+        )
+    if file is None and not text:
+        raise OrderError(422, "creative_empty", "Add a file, a text, or both.")
+    filename, data = (storage.clean_filename(file[0]), file[1]) if file else (None, None)
+    if data is not None and not data:
+        raise OrderError(422, "creative_file_empty", "The file is empty.")
+    return Candidate(filename, data, text)
+
+
+async def inspect(session: AsyncSession, order: Order, upload: Candidate) -> Inspection:
+    """FR-121: the malware scan and every check against the order's requirements snapshot."""
+    if upload.data is not None:
+        try:
+            signature = await malware.scan(upload.data)
+        except malware.ScanError:
+            raise OrderError(
+                503,
+                "malware_scan_unavailable",
+                "The malware scanner is unavailable. Try the upload again later.",
+            ) from None
+        if signature:
+            return Inspection([Check("malware", "Malware scan", False, signature, "clean")])
+
+    inspection = creative_checks.inspect(
+        data=upload.data,
+        filename=upload.filename,
+        text=upload.text,
+        category=order.requirements["category"],
+        preset=order_preset(order),
+        size_limit=size_limit(order),
+        rules=await load_rules(session),
+    )
+    if upload.data is not None:
+        scan = Check("malware", "Malware scan", True, "clean", "clean")
+        inspection.checks.insert(0, scan)
+    return inspection
+
+
+def content(upload: Candidate, inspection: Inspection) -> dict[str, Any]:
+    """The stored fields of a creative that passed (``CreativeContent``)."""
+    data = upload.data
+    return {
+        "text": upload.text or None,
+        "filename": upload.filename,
+        "content_type": inspection.content_type,
+        "size": len(data) if data is not None else None,
+        "checksum": hashlib.sha256(data if data is not None else upload.text.encode()).hexdigest(),
+        "width": inspection.width,
+        "height": inspection.height,
+        "duration_seconds": inspection.duration_seconds,
+        "report": [vars(check) for check in inspection.checks],
+    }
+
+
+async def store(
+    session: AsyncSession, row_id: uuid.UUID, data: bytes | None, add: Callable[[], None]
+) -> None:
+    """Saves the bytes under ``row_id``, then commits the row ``add()`` attached; a failed
+    commit removes the bytes again."""
+    if data is not None:
+        await storage.save(row_id, data)
+    try:
+        add()
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        if data is not None:
+            await storage.remove(row_id)
+        raise
+
+
 async def upload_creative(
     session: AsyncSession,
     order: Order,
@@ -61,41 +150,8 @@ async def upload_creative(
         raise OrderError(
             409, "too_many_creatives", f"An order can have at most {CREATIVE_LIMIT} creatives."
         )
-    text = (text or "").strip()
-    if len(text) > TEXT_INPUT_LIMIT:
-        raise OrderError(
-            422, "creative_text_too_long", f"Keep the text within {TEXT_INPUT_LIMIT:,} characters."
-        )
-    if file is None and not text:
-        raise OrderError(422, "creative_empty", "Add a file, a text, or both.")
-    filename, data = (storage.clean_filename(file[0]), file[1]) if file else (None, None)
-    if data is not None and not data:
-        raise OrderError(422, "creative_file_empty", "The file is empty.")
-
-    if data is not None:
-        try:
-            signature = await malware.scan(data)
-        except malware.ScanError:
-            raise OrderError(
-                503,
-                "malware_scan_unavailable",
-                "The malware scanner is unavailable. Try the upload again later.",
-            ) from None
-        if signature:
-            return Inspection([Check("malware", "Malware scan", False, signature, "clean")])
-
-    inspection = creative_checks.inspect(
-        data=data,
-        filename=filename,
-        text=text,
-        category=order.requirements["category"],
-        preset=order_preset(order),
-        size_limit=size_limit(order),
-        rules=await load_rules(session),
-    )
-    if data is not None:
-        scan = Check("malware", "Malware scan", True, "clean", "clean")
-        inspection.checks.insert(0, scan)
+    upload = candidate(file, text)
+    inspection = await inspect(session, order, upload)
     if not inspection.passed:
         return inspection
 
@@ -103,27 +159,10 @@ async def upload_creative(
         id=uuid.uuid4(),
         order_id=order.id,
         version=len(order.creatives) + 1,
-        text=text or None,
-        filename=filename,
-        content_type=inspection.content_type,
-        size=len(data) if data is not None else None,
-        checksum=hashlib.sha256(data if data is not None else text.encode()).hexdigest(),
-        width=inspection.width,
-        height=inspection.height,
-        duration_seconds=inspection.duration_seconds,
-        report=[vars(check) for check in inspection.checks],
         created_at=datetime.now(UTC),
+        **content(upload, inspection),
     )
-    if data is not None:
-        await storage.save(creative.id, data)
-    try:
-        order.creatives.append(creative)
-        await session.commit()
-    except Exception:
-        await session.rollback()
-        if data is not None:
-            await storage.remove(creative.id)
-        raise
+    await store(session, creative.id, upload.data, lambda: order.creatives.append(creative))
     return inspection
 
 

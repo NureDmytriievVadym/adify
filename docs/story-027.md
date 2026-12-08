@@ -62,11 +62,11 @@ so the same rules apply whether Mono calls the webhook or the page asks for the 
 
 ## Timeouts
 
-| Timeout                                   | Requirement    | Applies to                                                 | Result                                                                              |
-| ----------------------------------------- | -------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Unpaid order, 30 days after creation      | FR-048         | awaiting payment, **initial** context only                 | canceled, `cancel_reason = unpaid_timeout`; open Mono invoices invalidated          |
-| Review, 14 days after submission          | FR-049, FR-050 | in review, no outstanding increase                         | done, `completed_at` set; disputed orders are not in review and never auto-complete |
-| Start work, 7 days after the initial hold | FR-132         | paid, or awaiting an additional payment before work starts | canceled, `cancel_reason = start_timeout`; every hold is released/refunded          |
+| Timeout                                   | Requirement    | Applies to                                                 | Result                                                                                                |
+| ----------------------------------------- | -------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Unpaid order, 30 days after creation      | FR-048         | awaiting payment, **initial** context only                 | canceled, `cancel_reason = unpaid_timeout`; open Mono invoices invalidated                            |
+| Review, 14 days after submission          | FR-049, FR-050 | in review, no outstanding increase                         | done, `completed_at` set; disputed orders are not in review and never auto-complete                   |
+| Start work, 7 days after the initial hold | FR-132         | paid, or awaiting an additional payment before work starts | canceled, `cancel_reason = start_timeout` or `no_validated_creative`; every hold is released/refunded |
 
 The timeout values are the platform settings changed by an administrator (FR-113):
 `unpaid_order_timeout_days`, `review_auto_complete_days`, and
@@ -103,7 +103,7 @@ not-started counts and the auto-completed count.
 
 ## Persistence
 
-Migration `0022` adds to `orders`:
+Migration `0028` adds the following columns to `orders`.
 
 - `payment_context` (`initial` or `additional`, default `initial`);
 - `payment_return_status` (nullable; the state to return to after the difference is paid);
@@ -117,7 +117,8 @@ before this story.
 Order responses now include `payment_context`, `payment_return_status`, and
 `additional_amount_due`. `start_deadline` is also returned while an additional payment is
 due before work starts, because FR-132 still counts from the initial hold. A timeout
-records `cancel_reason = unpaid_timeout` or `start_timeout`.
+records `unpaid_timeout`, `start_timeout`, or `no_validated_creative` as the cancellation
+reason.
 
 The state machine changes the error types of the existing actions only where the rules
 become stricter:

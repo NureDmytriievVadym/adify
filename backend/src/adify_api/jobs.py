@@ -30,6 +30,7 @@ from adify_api.listings.expiry import (
     expire_inactive_listings,
     notify_inactive_owners,
 )
+from adify_api.orders.models import CancelReason
 from adify_api.orders.workflow import (
     cancel_unpaid_orders,
     cancel_unstarted_orders,
@@ -83,7 +84,12 @@ async def run(now: datetime | None = None, job: str = "all") -> JobResult:
         for order in unpaid:
             print(f"Canceled order {order.id}: the initial payment was overdue.")
         for order in unstarted:
-            print(f"Canceled order {order.id}: work did not start in time; funds released.")
+            why = (
+                "no validated creative was attached in time"
+                if order.cancel_reason == CancelReason.NO_VALIDATED_CREATIVE
+                else "work did not start in time"
+            )
+            print(f"Canceled order {order.id}: {why}; funds released.")
         for order in completed:
             print(f"Completed order {order.id}: the review window ended.")
         result.orders_unpaid_canceled = len(unpaid)

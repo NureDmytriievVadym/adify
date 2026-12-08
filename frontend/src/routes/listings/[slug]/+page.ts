@@ -1,11 +1,16 @@
+import { browser } from '$app/env';
 import { error } from '@sveltejs/kit';
 import { demoListings } from '#lib/demo/marketplace.ts';
-import { isListingId } from '#lib/listings/api.ts';
+import { fetchListing, isListingId } from '#lib/listings/api.ts';
 import type { PageLoad } from './$types';
 
-// Example listings are fixtures; real ones (UUIDs) are loaded by the page from the API in the browser.
-export const load: PageLoad = ({ params }) => {
-  const demo = demoListings.find((item) => item.slug === params.slug) ?? null;
-  if (!demo && !isListingId(params.slug)) error(404, 'This listing could not be found.');
-  return { demo, listingId: demo ? null : params.slug };
+export const load: PageLoad = async ({ params, fetch }) => {
+  const { slug } = params;
+  const demo = demoListings.find((item) => item.slug === slug);
+  if (demo) return { demo, listingId: null, listingResult: null };
+  if (!isListingId(slug)) error(404, 'This listing could not be found.');
+
+  // The public API address may only be reachable from the browser.
+  const listingResult = browser ? await fetchListing(slug, fetch) : null;
+  return { demo: null, listingId: slug, listingResult };
 };

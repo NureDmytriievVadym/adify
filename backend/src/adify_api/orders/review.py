@@ -12,8 +12,15 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
+from adify_api.orders.creatives import pending_replacement
 from adify_api.orders.errors import OrderError
-from adify_api.orders.models import ChangeRequest, ChangeRequestStatus, Order, OrderStatus
+from adify_api.orders.models import (
+    ChangeRequest,
+    ChangeRequestStatus,
+    Order,
+    OrderStatus,
+    ReplacementStatus,
+)
 from adify_api.orders.state_machine import OrderAction, check_transition
 
 
@@ -42,14 +49,22 @@ async def submit_for_review(session: AsyncSession, order: Order, account: Accoun
 async def accept_work(session: AsyncSession, order: Order, account: Account) -> Order:
     """FR-043: the customer accepts the submitted work and the order is done."""
     target = await _lock(session, order, OrderAction.ACCEPT_WORK, account)
-    now = datetime.now(UTC)
+    finish_review(order, target, datetime.now(UTC))
+    await session.commit()
+    return order
+
+
+def finish_review(order: Order, target: OrderStatus, now: datetime) -> None:
+    """Record completion and close requests the participants can no longer answer."""
     if pending := pending_change_request(order):
         pending.status = ChangeRequestStatus.WITHDRAWN
         pending.answered_at = now
+    # ADY-064: a done order takes no more replacements; an unanswered one is closed.
+    if replacement := pending_replacement(order):
+        replacement.status = ReplacementStatus.WITHDRAWN
+        replacement.answered_at = now
     order.status = target
     order.completed_at = now
-    await session.commit()
-    return order
 
 
 async def request_changes(

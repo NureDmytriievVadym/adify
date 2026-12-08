@@ -17,9 +17,22 @@ from adify_api.accounts.models import Account
 from adify_api.categories.presets import PlacementPreset
 from adify_api.listings.models import ListingType
 from adify_api.listings.schemas import Amount, OwnerResponse, Spec
-from adify_api.orders.creatives import can_upload_creative, work_start_blocker
+from adify_api.orders.creatives import (
+    can_request_replacement,
+    can_upload_creative,
+    replacement_blocker,
+    replacements_by_creative,
+    work_start_blocker,
+)
 from adify_api.orders.fees import platform_fee, provider_payout
-from adify_api.orders.models import ChangeRequestStatus, Order, OrderStatus, PaymentContext
+from adify_api.orders.models import (
+    ChangeRequestStatus,
+    CreativeContent,
+    Order,
+    OrderStatus,
+    PaymentContext,
+    ReplacementStatus,
+)
 from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
 from adify_api.platform_settings.service import PlatformSettings
 
@@ -168,6 +181,36 @@ class CreativeResponse(BaseModel):
     report: list[CheckResponse]
     url: str | None
     created_at: datetime
+    # ADY-064: set once a replacement both participants agreed on superseded this version.
+    replaced_at: datetime | None = None
+    replaced_by_version: int | None = None
+
+
+class CreativeReplacementResponse(BaseModel):
+    """ADY-064: a request to replace ``creative_id`` with the proposed creative. The
+    customer agreed by requesting it; ``agreed_at`` is when the provider agreed too."""
+
+    id: uuid.UUID
+    creative_id: uuid.UUID
+    creative_version: int
+    reason: str | None
+    text: str | None
+    filename: str | None
+    content_type: str | None
+    size: int | None
+    width: int | None
+    height: int | None
+    duration_seconds: float | None
+    report: list[CheckResponse]
+    url: str | None
+    status: ReplacementStatus
+    requested_by: OwnerResponse
+    requested_at: datetime
+    answered_by: OwnerResponse | None
+    answered_at: datetime | None
+    agreed_at: datetime | None
+    # The version created from the proposal when it took effect.
+    new_version: int | None
 
 
 class StageResponse(BaseModel):
@@ -228,6 +271,11 @@ class OrderResponse(BaseModel):
     # FR-120: creatives that passed validation, and whether the viewer may add more.
     creatives: list[CreativeResponse]
     creative_upload_allowed: bool
+    # ADY-064: replacement requests, oldest first; whether the viewer may request one now,
+    # and why nobody can (a dispute).
+    creative_replacements: list[CreativeReplacementResponse]
+    creative_replacement_allowed: bool
+    creative_replacement_blocker: str | None
     listing: OrderListing
     chat_id: uuid.UUID | None
     is_listing_owner: bool
@@ -255,8 +303,36 @@ class OrderResponse(BaseModel):
     ) -> "OrderResponse":
         def public(account: Account) -> OwnerResponse:
             return OwnerResponse(
-                id=account.id, display_name=account.display_name, role=account.role
+                id=account.id,
+                display_name=account.display_name,
+                public_slug=account.public_slug,
+                role=account.role,
             )
+
+        versions = {c.id: c.version for c in order.creatives}
+        superseded = replacements_by_creative(order)
+
+        def replaced(creative_id: uuid.UUID) -> dict:
+            replacement = superseded.get(creative_id)
+            if replacement is None:
+                return {"replaced_at": None, "replaced_by_version": None}
+            return {
+                "replaced_at": replacement.agreed_at,
+                "replaced_by_version": versions.get(replacement.new_creative_id),
+            }
+
+        def content(item: CreativeContent, url: str) -> dict:
+            return {
+                "text": item.text,
+                "filename": item.filename,
+                "content_type": item.content_type,
+                "size": item.size,
+                "width": item.width,
+                "height": item.height,
+                "duration_seconds": item.duration_seconds,
+                "report": item.report,
+                "url": url if item.filename else None,
+            }
 
         return cls(
             id=order.id,
@@ -292,22 +368,32 @@ class OrderResponse(BaseModel):
                 CreativeResponse(
                     id=c.id,
                     version=c.version,
-                    text=c.text,
-                    filename=c.filename,
-                    content_type=c.content_type,
-                    size=c.size,
-                    width=c.width,
-                    height=c.height,
-                    duration_seconds=c.duration_seconds,
-                    report=c.report,
-                    url=(
-                        f"/api/v1/orders/{order.id}/creatives/{c.id}/file" if c.filename else None
-                    ),
                     created_at=c.created_at,
+                    **replaced(c.id),
+                    **content(c, f"/api/v1/orders/{order.id}/creatives/{c.id}/file"),
                 )
                 for c in order.creatives
             ],
             creative_upload_allowed=can_upload_creative(order, viewer.id),
+            creative_replacements=[
+                CreativeReplacementResponse(
+                    id=r.id,
+                    creative_id=r.creative_id,
+                    creative_version=versions[r.creative_id],
+                    reason=r.reason,
+                    status=r.status,
+                    requested_by=public(r.requested_by),
+                    requested_at=r.requested_at,
+                    answered_by=public(r.answered_by) if r.answered_by else None,
+                    answered_at=r.answered_at,
+                    agreed_at=r.agreed_at,
+                    new_version=versions.get(r.new_creative_id) if r.new_creative_id else None,
+                    **content(r, f"/api/v1/orders/{order.id}/creative-replacements/{r.id}/file"),
+                )
+                for r in order.creative_replacements
+            ],
+            creative_replacement_allowed=can_request_replacement(order, viewer.id),
+            creative_replacement_blocker=replacement_blocker(order),
             listing=OrderListing(
                 id=order.listing.id, title=order.listing.title, type=order.listing.type
             ),

@@ -17,11 +17,11 @@ from adify_api.orders.creatives import work_start_blocker
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import (
     CancelReason,
-    ChangeRequestStatus,
     Order,
     OrderStatus,
     PaymentContext,
 )
+from adify_api.orders.review import finish_review
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
 from adify_api.payments.mono import MonoClient, MonoError
@@ -286,13 +286,7 @@ async def complete_reviewed_orders(
         except OrderError as error:
             logger.info("Skipping automatic completion of order %s: %s", order.id, error.msg)
             continue
-        order.status = target
-        order.completed_at = now
-        # A pending change request is moot once the review window accepted the work.
-        for request in order.change_requests:
-            if request.status == ChangeRequestStatus.PENDING:
-                request.status = ChangeRequestStatus.WITHDRAWN
-                request.answered_at = now
+        finish_review(order, target, now)
         await session.commit()
         logger.info("Completed order %s automatically after the review window", order.id)
         completed.append(order)
@@ -308,6 +302,8 @@ async def cancel_unstarted_orders(
     change or additional payment. The timeout is the administrator's setting in effect at
     this run (FR-113). An order whose hold Mono does not release is left in place, logged,
     and retried on the next run; Mono itself cancels a hold after 9 days.
+
+    If a required creative is missing (FR-124), record ``no_validated_creative``.
     """
     now = now or datetime.now(UTC)
     timeout = (await current_settings(session)).paid_order_start_timeout_days
@@ -328,13 +324,18 @@ async def cancel_unstarted_orders(
     )
     canceled = []
     for order in list(due):
+        reason = (
+            CancelReason.NO_VALIDATED_CREATIVE
+            if work_start_blocker(order)
+            else CancelReason.START_TIMEOUT
+        )
         changed = await _timeout_cancel(
             session,
             order,
             mono,
             now,
             action=OrderAction.START_TIMEOUT,
-            reason=CancelReason.START_TIMEOUT,
+            reason=reason,
         )
         if changed is not None:
             canceled.append(changed)
