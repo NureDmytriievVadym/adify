@@ -22,6 +22,7 @@ from adify_api.listings.expiry import (
     today_in_kyiv,
 )
 from adify_api.listings.models import ExpiryReason, Listing, ListingStatus
+from adify_api.notifications.service import retry_due_emails
 
 pytestmark = pytest.mark.anyio
 
@@ -321,8 +322,10 @@ async def test_a_failed_expiry_notice_is_retried(
     delivered: list[EmailMessage] = []
     monkeypatch.setattr(mail, "_send", delivered.append)
     assert await notify_inactive_owners(sessionmaker()) == 0
+    assert delivered == []
+    # The notifications job (ADY-066) sends the email again; the in-app notice is not repeated.
+    assert await retry_due_emails(sessionmaker(), now + timedelta(minutes=10)) == 1
     assert len(delivered) == 1
-    # The email is sent again; the in-app notice is not repeated.
     retried = (await client.get("/api/v1/notifications", headers=inactive)).json()
     assert [item["email_status"] for item in retried] == ["sent"]
 

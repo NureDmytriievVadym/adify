@@ -22,8 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.listings.models import ExpiryReason, Listing
-from adify_api.notifications.models import NotificationKind
-from adify_api.notifications.service import notify_listings_expired, resend_failed_emails
+from adify_api.notifications.service import notify_listings_expired
 
 logger = logging.getLogger(__name__)
 KYIV = ZoneInfo("Europe/Kyiv")
@@ -144,8 +143,8 @@ def inactivity_notices(listings: list[Listing]) -> list[tuple[Account, list[List
 async def notify_inactive_owners(session: AsyncSession) -> int:
     """FR-023 and COM-003: notify each owner once, in the app and by email.
 
-    The notice is recorded even when its email fails; that email is sent again on the next
-    run, so no owner gets the same notice twice in the app.
+    The notice is recorded even when its email fails; the notifications job sends that
+    email again (ADY-066), so no owner gets the same notice twice in the app.
     """
     listings = list(
         await session.scalars(
@@ -165,5 +164,4 @@ async def notify_inactive_owners(session: AsyncSession) -> int:
         )
         notified += 1
     await session.commit()
-    await resend_failed_emails(session, NotificationKind.LISTINGS_EXPIRED)
     return notified

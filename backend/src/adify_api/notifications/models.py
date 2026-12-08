@@ -20,7 +20,10 @@ class NotificationKind(StrEnum):
 class EmailStatus(StrEnum):
     PENDING = "pending"
     SENT = "sent"
+    # Will be tried again at ``next_email_at``.
     FAILED = "failed"
+    # Every attempt failed; the in-app notification stays.
+    GIVEN_UP = "given_up"
 
 
 class Notification(Base):
@@ -49,4 +52,5 @@ class Notification(Base):
     email_status: Mapped[str] = mapped_column(String(20), default=EmailStatus.PENDING)
     email_attempts: Mapped[int] = mapped_column(Integer, default=0)
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_email_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     email_error: Mapped[str | None] = mapped_column(String(500))

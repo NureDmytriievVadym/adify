@@ -9,7 +9,7 @@ export interface Notification {
   body: string;
   link: string | null;
   created_at: string;
-  email_status: 'pending' | 'sent' | 'failed';
+  email_status: 'pending' | 'sent' | 'failed' | 'given_up';
 }
 
 export type NotificationsResult =

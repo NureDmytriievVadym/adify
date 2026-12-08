@@ -9,7 +9,7 @@ dismissed (FR-102).
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import select
@@ -23,6 +23,15 @@ from adify_api.notifications.models import EmailStatus, Notification, Notificati
 logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 50
+# ADY-066, the interim answer to the COM-003 retry TBD: wait longer after each failure and
+# give up after the fifth attempt.
+RETRY_DELAYS = (
+    timedelta(minutes=5),
+    timedelta(minutes=15),
+    timedelta(hours=1),
+    timedelta(hours=4),
+)
+MAX_EMAIL_ATTEMPTS = len(RETRY_DELAYS) + 1
 
 
 async def notify(
@@ -66,26 +75,45 @@ async def send_notification_email(
             account.email, f"Adify: {notification.title}", _email_text(notification, account)
         )
     except DeliveryError as error:
-        logger.warning("Could not email notification %s: %s", notification.id, error)
-        notification.email_status = EmailStatus.FAILED
+        logger.warning(
+            "Could not email notification %s (attempt %s): %s",
+            notification.id,
+            notification.email_attempts,
+            error,
+        )
         notification.email_error = str(error)[:500]
+        if notification.email_attempts >= MAX_EMAIL_ATTEMPTS:
+            notification.email_status = EmailStatus.GIVEN_UP
+            notification.next_email_at = None
+        else:
+            notification.email_status = EmailStatus.FAILED
+            notification.next_email_at = (
+                datetime.now(UTC) + RETRY_DELAYS[notification.email_attempts - 1]
+            )
         await session.commit()
         return False
     notification.email_status = EmailStatus.SENT
     notification.emailed_at = datetime.now(UTC)
+    notification.next_email_at = None
     notification.email_error = None
     await session.commit()
     return True
 
 
-async def resend_failed_emails(session: AsyncSession, kind: NotificationKind | None = None) -> int:
-    """Try failed notification emails again; returns how many arrived this time."""
-    query = select(Notification).where(Notification.email_status == EmailStatus.FAILED)
-    if kind is not None:
-        query = query.where(Notification.kind == kind)
-    failed = list(await session.scalars(query.order_by(Notification.created_at)))
+async def retry_due_emails(session: AsyncSession, now: datetime | None = None) -> int:
+    """ADY-066: send every failed email whose retry time has come; returns how many arrived."""
+    due = list(
+        await session.scalars(
+            select(Notification)
+            .where(
+                Notification.email_status == EmailStatus.FAILED,
+                Notification.next_email_at <= (now or datetime.now(UTC)),
+            )
+            .order_by(Notification.next_email_at, Notification.id)
+        )
+    )
     sent = 0
-    for notification in failed:
+    for notification in due:
         account = await session.get(Account, notification.account_id)
         if account and await send_notification_email(session, notification, account):
             sent += 1

@@ -24,8 +24,7 @@ inactivity notice is wired in now. Android push is #60. The MVP has no read or u
 3. records the email outcome on the same row: `sent`, or `failed` with the error.
 
 A failed email never undoes the in-app notification. Delivery timing and retry rules are TBD
-in COM-003; for now the inactivity job sends failed inactivity notices again on its next run,
-and ADY-066 adds scheduled retries for every kind.
+in COM-003; [story #66](story-66.md) retries failed emails of every kind on a schedule.
 
 ## Events
 

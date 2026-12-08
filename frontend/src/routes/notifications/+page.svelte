@@ -19,6 +19,7 @@
     sent: 'Also sent by email',
     pending: 'Email on its way',
     failed: 'Email not delivered yet; we will try again',
+    given_up: 'Email could not be delivered',
   };
 </script>
 
