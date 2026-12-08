@@ -1,0 +1,165 @@
+"""COM-003: in-app and email notifications.
+
+``notify`` records the notification first, so the recipient has it in the app even when
+email delivery fails; the email outcome is stored on the same row. Stories that raise
+events call the helpers below: ADY-030 calls ``notify_dispute_opened`` when a dispute is
+opened (FR-089), and ADY-036 calls ``notify_report_outcome`` when a report is resolved or
+dismissed (FR-102).
+"""
+
+import logging
+import uuid
+from datetime import UTC, datetime
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from adify_api.accounts.models import Account
+from adify_api.core.config import get_settings
+from adify_api.core.mail import DeliveryError, send_email
+from adify_api.notifications.models import EmailStatus, Notification, NotificationKind
+
+logger = logging.getLogger(__name__)
+
+PAGE_SIZE = 50
+
+
+async def notify(
+    session: AsyncSession,
+    account: Account,
+    kind: NotificationKind | str,
+    title: str,
+    body: str,
+    link: str | None = None,
+) -> Notification:
+    """Record an in-app notification for ``account`` and email a copy of it."""
+    notification = Notification(
+        account_id=account.id, kind=str(kind), title=title, body=body, link=link
+    )
+    session.add(notification)
+    await session.commit()
+    await send_notification_email(session, notification, account)
+    return notification
+
+
+def _email_text(notification: Notification, account: Account) -> str:
+    link = (
+        f"\n\nOpen it on Adify: {get_settings().web_base_url}{notification.link}"
+        if notification.link
+        else ""
+    )
+    return (
+        f"Hello {account.display_name},\n\n{notification.body}{link}\n\n"
+        "You can see all your notifications on the Notifications page of Adify.\n\n"
+        "The Adify team\n"
+    )
+
+
+async def send_notification_email(
+    session: AsyncSession, notification: Notification, account: Account
+) -> bool:
+    """Email one notification and record the outcome; a failure is logged, never raised."""
+    notification.email_attempts += 1
+    try:
+        await send_email(
+            account.email, f"Adify: {notification.title}", _email_text(notification, account)
+        )
+    except DeliveryError as error:
+        logger.warning("Could not email notification %s: %s", notification.id, error)
+        notification.email_status = EmailStatus.FAILED
+        notification.email_error = str(error)[:500]
+        await session.commit()
+        return False
+    notification.email_status = EmailStatus.SENT
+    notification.emailed_at = datetime.now(UTC)
+    notification.email_error = None
+    await session.commit()
+    return True
+
+
+async def resend_failed_emails(session: AsyncSession, kind: NotificationKind | None = None) -> int:
+    """Try failed notification emails again; returns how many arrived this time."""
+    query = select(Notification).where(Notification.email_status == EmailStatus.FAILED)
+    if kind is not None:
+        query = query.where(Notification.kind == kind)
+    failed = list(await session.scalars(query.order_by(Notification.created_at)))
+    sent = 0
+    for notification in failed:
+        account = await session.get(Account, notification.account_id)
+        if account and await send_notification_email(session, notification, account):
+            sent += 1
+    return sent
+
+
+async def list_notifications(session: AsyncSession, account: Account) -> list[Notification]:
+    return list(
+        await session.scalars(
+            select(Notification)
+            .where(Notification.account_id == account.id)
+            .order_by(Notification.created_at.desc(), Notification.id)
+            .limit(PAGE_SIZE)
+        )
+    )
+
+
+async def notify_listings_expired(
+    session: AsyncSession, account: Account, listings: list[tuple[uuid.UUID, str]]
+) -> Notification:
+    """FR-023: one notice for every listing that expired because the owner was inactive."""
+    lines = "\n".join(f"- {title}" for _, title in listings)
+    single = len(listings) == 1
+    return await notify(
+        session,
+        account,
+        NotificationKind.LISTINGS_EXPIRED,
+        "Your listing has expired" if single else f"{len(listings)} of your listings have expired",
+        "Because the account had not been used for three months, "
+        f"{'this listing has' if single else 'these listings have'} expired and "
+        f"{'is' if single else 'are'} no longer shown in the marketplace:\n{lines}\n"
+        "Publish a new listing when you are ready to advertise again.",
+        f"/listings/{listings[0][0]}" if single else "/listings/mine",
+    )
+
+
+async def notify_dispute_opened(
+    session: AsyncSession,
+    *,
+    order_id: uuid.UUID,
+    order_title: str,
+    opened_by: Account,
+    other: Account,
+) -> Notification:
+    """FR-089: the other participant learns about the dispute in the app and by email."""
+    return await notify(
+        session,
+        other,
+        NotificationKind.DISPUTE_OPENED,
+        "A dispute was opened on your order",
+        f"{opened_by.display_name} opened a dispute on the order “{order_title}”. "
+        "You have 3 business days to add counter-evidence before a moderator decides.",
+        f"/orders/{order_id}",
+    )
+
+
+async def notify_report_outcome(
+    session: AsyncSession,
+    *,
+    reporter: Account,
+    outcome: Literal["resolved", "dismissed"],
+    subject: str,
+) -> Notification:
+    """FR-102: the reporting user hears that their report was resolved or dismissed."""
+    resolved = outcome == "resolved"
+    return await notify(
+        session,
+        reporter,
+        NotificationKind.REPORT_RESOLVED if resolved else NotificationKind.REPORT_DISMISSED,
+        "Your report was resolved" if resolved else "Your report was dismissed",
+        f"Thank you for reporting {subject}. "
+        + (
+            "A moderator reviewed it and took action."
+            if resolved
+            else "A moderator reviewed it and found no violation of the rules."
+        ),
+    )

@@ -21,9 +21,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
-from adify_api.core.config import get_settings
-from adify_api.core.mail import DeliveryError, send_email
 from adify_api.listings.models import ExpiryReason, Listing
+from adify_api.notifications.models import NotificationKind
+from adify_api.notifications.service import notify_listings_expired, resend_failed_emails
 
 logger = logging.getLogger(__name__)
 KYIV = ZoneInfo("Europe/Kyiv")
@@ -141,25 +141,12 @@ def inactivity_notices(listings: list[Listing]) -> list[tuple[Account, list[List
     return [(account, group) for account, group in owners.values()]
 
 
-async def deliver_inactivity_notice(account: Account, listings: list[Listing]) -> None:
-    """FR-023 and COM-003: email the owner once about their inactivity-expired listings."""
-    settings = get_settings()
-    lines = "\n".join(
-        f"- {listing.title} ({settings.web_base_url}/listings/{listing.id})" for listing in listings
-    )
-    await send_email(
-        account.email,
-        "Your Adify listings have expired",
-        f"Hello {account.display_name},\n\n"
-        "Because the account had not been used for three months, these listings "
-        f"have expired and are no longer shown in the marketplace:\n\n{lines}\n\n"
-        "Sign in and publish a new listing when you are ready to advertise again.\n\n"
-        "The Adify team\n",
-    )
-
-
 async def notify_inactive_owners(session: AsyncSession) -> int:
-    """Send FR-023 notices, retrying any that failed on an earlier run."""
+    """FR-023 and COM-003: notify each owner once, in the app and by email.
+
+    The notice is recorded even when its email fails; that email is sent again on the next
+    run, so no owner gets the same notice twice in the app.
+    """
     listings = list(
         await session.scalars(
             select(Listing).where(
@@ -168,16 +155,15 @@ async def notify_inactive_owners(session: AsyncSession) -> int:
             )
         )
     )
-    sent = 0
+    notified = 0
     for account, group in inactivity_notices(listings):
-        try:
-            await deliver_inactivity_notice(account, group)
-        except DeliveryError:
-            logger.exception("Could not email the expiry notice to account %s", account.id)
-            continue
         moment = datetime.now(UTC)
         for listing in group:
             listing.expiry_notified_at = moment
-        sent += 1
+        await notify_listings_expired(
+            session, account, [(listing.id, listing.title) for listing in group]
+        )
+        notified += 1
     await session.commit()
-    return sent
+    await resend_failed_emails(session, NotificationKind.LISTINGS_EXPIRED)
+    return notified

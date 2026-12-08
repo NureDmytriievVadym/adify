@@ -290,10 +290,15 @@ async def test_inactivity_notice_lists_the_expired_listings_once(
     assert len(outbox) == before + 1
     message = outbox[-1]
     assert message["To"] == "inactive@example.com"
+    assert message["Subject"] == "Adify: 2 of your listings have expired"
     body = message.get_content()
     assert first["title"] in body and second["title"] in body
     for listing in (first, second):
         assert (await listing_status(sessionmaker, listing["id"]))[2] is not None
+    in_app = (await client.get("/api/v1/notifications", headers=inactive)).json()
+    assert [item["kind"] for item in in_app] == ["listings_expired"]
+    assert in_app[0]["link"] == "/listings/mine"
+    assert in_app[0]["email_status"] == "sent"
 
 
 async def test_a_failed_expiry_notice_is_retried(
@@ -309,12 +314,17 @@ async def test_a_failed_expiry_notice_is_retried(
         raise OSError("smtp is down")
 
     monkeypatch.setattr(mail, "_send", broken)
-    assert await notify_inactive_owners(sessionmaker()) == 0
+    assert await notify_inactive_owners(sessionmaker()) == 1
+    failed = (await client.get("/api/v1/notifications", headers=inactive)).json()
+    assert [item["email_status"] for item in failed] == ["failed"]
 
     delivered: list[EmailMessage] = []
     monkeypatch.setattr(mail, "_send", delivered.append)
-    assert await notify_inactive_owners(sessionmaker()) == 1
+    assert await notify_inactive_owners(sessionmaker()) == 0
     assert len(delivered) == 1
+    # The email is sent again; the in-app notice is not repeated.
+    retried = (await client.get("/api/v1/notifications", headers=inactive)).json()
+    assert [item["email_status"] for item in retried] == ["sent"]
 
 
 # A successful sign-in, not a token refresh, resets the inactivity clock.
