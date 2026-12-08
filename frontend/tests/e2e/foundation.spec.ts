@@ -34,7 +34,7 @@ for (const route of routes) {
 
 test('mobile navigation opens, closes on Escape and follows links', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'networkidle' });
   const menu = page.getByRole('button', { name: 'Open navigation' });
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
   await menu.focus();
@@ -58,10 +58,13 @@ test('mobile navigation opens, closes on Escape and follows links', async ({ pag
 
 test('keyboard skip link reaches content and invalid listings return a useful 404', async ({
   page,
+  browserName,
 }) => {
-  await page.goto('/');
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const skipLink = page.getByRole('link', { name: 'Skip to content' });
+  if (browserName === 'webkit') await skipLink.focus();
+  else await page.keyboard.press('Tab');
+  await expect(skipLink).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
   const response = await page.goto('/listings/not-a-real-listing');

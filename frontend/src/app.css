@@ -5743,6 +5743,9 @@ body {
   line-height: 1.5;
 }
 
+.page-content.is-loading {
+  min-height: 100vh;
+}
 .destination-form {
   display: grid;
   gap: 16px;

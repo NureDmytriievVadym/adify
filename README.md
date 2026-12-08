@@ -34,6 +34,8 @@ With the development stack running, fill PostgreSQL with seven verified demo acc
 (three customers, three providers, one administrator), thirteen listings covering all
 six categories, and one active order that locks the category of Digital Daily's banner
 offering (FR-017).
+The seed also adds two completed orders for ADY-034, one for practicing review submission
+and one with a published review, plus a private chat with messages.
 Digital Daily's newsletter offering is expired, so it cannot be resumed (FR-019):
 
 ```sh
