@@ -49,9 +49,9 @@
   }
 </script>
 
-{#if editable || order.destination_url}
-  <h2 class="account-title">Destination link</h2>
+<h2 class="account-title">Destination link</h2>
 
+{#if editable || order.destination_url}
   {#if editable}
     <form
       class="destination-form"
@@ -125,4 +125,6 @@
       </div>
     </div>
   {/if}
+{:else}
+  <p class="field-hint">The customer hasn’t added a link for this ad.</p>
 {/if}

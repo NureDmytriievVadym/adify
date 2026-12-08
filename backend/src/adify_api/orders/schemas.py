@@ -30,6 +30,7 @@ from adify_api.orders.models import (
     CreativeContent,
     Order,
     OrderStatus,
+    PaymentContext,
     ReplacementStatus,
 )
 from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
@@ -141,11 +142,18 @@ def _utc(moment: datetime | None) -> datetime | None:
 def start_deadline(order: Order, timeout_days: int) -> datetime | None:
     """FR-132: when a paid order is canceled unless the provider starts work.
 
-    The timeout is the current administrator setting (FR-113), as the order job uses it.
+    The timeout counts from the initial hold and continues while an additional payment is
+    due before work starts; a price change or additional payment never restarts it. The
+    timeout is the current administrator setting (FR-113), as the order job uses it.
     """
-    if order.status != OrderStatus.PAID or order.paid_at is None:
+    if order.paid_at is None:
         return None
-    return _utc(order.paid_at) + timedelta(days=timeout_days)
+    waiting = order.status == OrderStatus.PAID or (
+        order.status == OrderStatus.AWAITING_PAYMENT
+        and order.payment_context == PaymentContext.ADDITIONAL
+        and order.work_started_at is None
+    )
+    return _utc(order.paid_at) + timedelta(days=timeout_days) if waiting else None
 
 
 class CheckResponse(BaseModel):
@@ -243,6 +251,11 @@ class OrderResponse(BaseModel):
     status: OrderStatus
     details: str
     price_uah: Decimal
+    # FR-045: awaiting the initial amount or the accepted difference; the return state is
+    # set only while an additional payment is due.
+    payment_context: PaymentContext
+    payment_return_status: OrderStatus | None
+    additional_amount_due: Decimal | None
     # FR-113: the commission fixed when the order was created, and what it means in UAH.
     commission_percent: Decimal
     platform_fee_uah: Decimal
@@ -326,6 +339,9 @@ class OrderResponse(BaseModel):
             status=order.status,
             details=order.details,
             price_uah=order.price,
+            payment_context=order.payment_context,
+            payment_return_status=order.payment_return_status,
+            additional_amount_due=order.additional_amount_due,
             commission_percent=order.commission_percent,
             platform_fee_uah=platform_fee(order),
             provider_payout_uah=provider_payout(order),

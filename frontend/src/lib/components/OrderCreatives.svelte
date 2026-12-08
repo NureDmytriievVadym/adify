@@ -66,8 +66,9 @@
   }
 </script>
 
+<h2 class="account-title" id="creatives">Creatives</h2>
+
 {#if allowed || required || creatives.length}
-  <h2 class="account-title" id="creatives">Creatives</h2>
   <p class="field-hint">
     {required
       ? 'Work can start only after a creative passes validation.'
@@ -154,4 +155,6 @@
   {/if}
 
   <CreativeReplacements {order} {onchange} />
+{:else}
+  <p class="field-hint">No creative has been uploaded. Creatives are optional for this order.</p>
 {/if}
