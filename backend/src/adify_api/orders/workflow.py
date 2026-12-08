@@ -111,6 +111,10 @@ async def _end_before_work(
     verb: str,
 ) -> Order:
     await session.refresh(order, with_for_update=True)
+    # An order in review, done, disputed, or already ended has nothing left to stop, so only
+    # an order still being worked on points to a dispute.
+    if order.status not in ENDABLE_STATUSES | {OrderStatus.IN_PROGRESS}:
+        raise OrderError(409, "order_not_endable", f"This order can no longer be {verb}.")
     # After Start work the order can never be canceled or rejected, even if a price change
     # (ADY-024) brings it back to awaiting payment; a dispute is the way out then.
     if order.work_started_at is not None:
