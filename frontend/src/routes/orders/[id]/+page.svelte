@@ -5,6 +5,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import OrderCreatives from '#lib/components/OrderCreatives.svelte';
   import OrderDestination from '#lib/components/OrderDestination.svelte';
+  import OrderDispute from '#lib/components/OrderDispute.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
@@ -240,6 +241,12 @@
           {:else if order.status === 'canceled' || order.status === 'rejected'}
             <section class="order-panel" aria-label="Order outcome">
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
+            </section>
+          {/if}
+
+          {#if ['in_progress', 'in_review', 'disputed'].includes(order.status)}
+            <section class="order-panel" aria-label="Dispute">
+              <OrderDispute {order} onchange={(next) => (result = { ok: true, value: next })} />
             </section>
           {/if}
 

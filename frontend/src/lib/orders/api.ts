@@ -215,7 +215,7 @@ export const formatDay = (day: string) =>
     new Date(`${day}T00:00:00`),
   );
 
-async function request<T>(
+export async function request<T>(
   path: string,
   body?: object | FormData,
   method = body ? 'POST' : 'GET',

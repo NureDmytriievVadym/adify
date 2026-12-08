@@ -6,6 +6,7 @@ from adify_api.api.v1.accounts import router as accounts_router
 from adify_api.api.v1.auth import router as auth_router
 from adify_api.api.v1.categories import router as categories_router
 from adify_api.api.v1.chats import router as chats_router
+from adify_api.api.v1.disputes import router as disputes_router
 from adify_api.api.v1.health import router as health_router
 from adify_api.api.v1.listings import router as listings_router
 from adify_api.api.v1.messages import router as messages_router
@@ -29,6 +30,7 @@ router.include_router(chats_router)
 router.include_router(messages_router)
 router.include_router(moderation_router)
 router.include_router(orders_router)
+router.include_router(disputes_router)
 router.include_router(payments_router)
 router.include_router(platform_settings_router)
 router.include_router(categories_router)
