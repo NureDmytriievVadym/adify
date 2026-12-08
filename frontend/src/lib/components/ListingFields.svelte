@@ -1,6 +1,14 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { categories, categoryName } from '#lib/listings/catalog.ts';
+  import {
+    categoryName,
+    findCategory,
+    loadCategories,
+    offeredCategories,
+    presetIsEmpty,
+    presetSummary,
+  } from '#lib/catalog/categories.svelte.ts';
   import {
     MAX_SPECS,
     kyivToday,
@@ -29,6 +37,22 @@
 
   const isRequest = $derived(type === 'request');
 
+  // FR-114: only active categories are offered. A listing that already uses a deactivated
+  // one keeps it, so the edit form offers it too until the listing is saved elsewhere.
+  onMount(() => void loadCategories());
+  let initial = $state('');
+  $effect(() => {
+    if (!initial && input.category) initial = input.category;
+  });
+  const chosen = $derived(findCategory(input.category));
+  const retired = $derived.by(() => {
+    const category = findCategory(initial);
+    return category && !category.active ? category : undefined;
+  });
+  const options = $derived(retired ? [...offeredCategories(), retired] : offeredCategories());
+  // The hint under the select: the retired category's note, or the chosen one's preset.
+  const presetHint = $derived(chosen && chosen.id === retired?.id ? !categoryLocked : !!chosen);
+
   const describedBy = (field: ListingField, ...extra: (string | false)[]) =>
     [...extra, errors[field] && `${field}-error`].filter(Boolean).join(' ') || undefined;
 </script>
@@ -41,11 +65,17 @@
     bind:value={input.category}
     disabled={categoryLocked}
     aria-invalid={errors.category ? 'true' : undefined}
-    aria-describedby={describedBy('category', categoryLocked && 'category-locked')}
+    aria-describedby={describedBy(
+      'category',
+      categoryLocked && 'category-locked',
+      presetHint && 'category-preset',
+    )}
   >
     <option value="">Choose a category</option>
-    {#each categories as category (category.id)}
-      <option value={category.id}>{category.name}</option>
+    {#each options as category (category.id)}
+      <option value={category.id}
+        >{category.active ? category.name : `${category.name} (no longer offered)`}</option
+      >
     {/each}
   </select>
   {#if categoryLocked}
@@ -55,6 +85,22 @@
         >This listing has an active order, so it stays in {categoryName(input.category)}. You can
         still change every other detail.</span
       >
+    </p>
+  {/if}
+  {#if presetHint && chosen?.id === retired?.id}
+    <p class="field-hint" id="category-preset">
+      {chosen?.name} is no longer offered for new listings. This listing keeps it unless you save it in
+      another category.
+    </p>
+  {:else if presetHint && chosen}
+    <!-- FR-115: what a listing published now copies; later preset changes do not reach it. -->
+    <p class="field-hint" id="category-preset">
+      {#if presetIsEmpty(chosen.preset)}
+        {chosen.name} has no placement preset: creatives have no fixed formats or limits.
+      {:else}
+        Current {chosen.name} placement preset: {presetSummary(chosen.preset)}. A listing keeps the
+        preset in effect when it is published or moved to this category.
+      {/if}
     </p>
   {/if}
   {#if errors.category}<p class="field-error" id="category-error">{errors.category}</p>{/if}

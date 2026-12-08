@@ -37,7 +37,7 @@ async def _banned_contacts(session: AsyncSession, email: str, phone: str) -> lis
     return errors
 
 
-async def _taken_contacts(session: AsyncSession, email: str, phone: str) -> list[FieldError]:
+async def taken_contacts(session: AsyncSession, email: str, phone: str) -> list[FieldError]:
     accounts = (
         await session.scalars(
             select(Account).where(or_(Account.email == email, Account.phone == phone))
@@ -59,7 +59,7 @@ async def register_account(session: AsyncSession, data: RegistrationRequest) -> 
     # Bans are checked first: a banned account still owns its contacts and would look "taken".
     if errors := await _banned_contacts(session, data.email, data.phone):
         raise RegistrationError("banned", errors)
-    if errors := await _taken_contacts(session, data.email, data.phone):
+    if errors := await taken_contacts(session, data.email, data.phone):
         raise RegistrationError("taken", errors)
 
     account = Account(
@@ -77,7 +77,7 @@ async def register_account(session: AsyncSession, data: RegistrationRequest) -> 
             await session.commit()
         except IntegrityError:
             await session.rollback()
-            if errors := await _taken_contacts(session, data.email, data.phone):
+            if errors := await taken_contacts(session, data.email, data.phone):
                 raise RegistrationError("taken", errors) from None
             if not await session.scalar(select(Account.id).where(Account.public_slug == slug)):
                 raise

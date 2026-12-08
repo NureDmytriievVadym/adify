@@ -23,11 +23,11 @@ function authorizedFetch(path: string, request: typeof fetch = fetch, options?: 
   });
 }
 
-export async function fetchNotifications(page: number, request: typeof fetch) {
+export async function fetchReportNotifications(page: number, request: typeof fetch) {
   try {
     const offset = (page - 1) * notificationPageSize;
     const response = await authorizedFetch(
-      `?limit=${notificationPageSize + 1}&offset=${offset}`,
+      `/reports?limit=${notificationPageSize + 1}&offset=${offset}`,
       request,
     );
     if (response.ok) {
@@ -66,3 +66,36 @@ export async function markNotificationRead(reportId: string): Promise<boolean> {
     return false;
   }
 }
+
+/** COM-003: an in-app notification and whether its copy by email has arrived. */
+export interface Notification {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  link: string | null;
+  created_at: string;
+  email_status: 'pending' | 'sent' | 'failed' | 'given_up';
+}
+
+export type NotificationsResult =
+  { ok: true; value: Notification[] } | { ok: false; message: string };
+
+export async function fetchNotifications(request: typeof fetch): Promise<NotificationsResult> {
+  try {
+    const response = await authorizedFetch('', request);
+    if (response.ok) return { ok: true, value: (await response.json()) as Notification[] };
+    return { ok: false, message: 'Your notifications could not be loaded. Try again.' };
+  } catch {
+    return { ok: false, message: 'Adify is unreachable. Try again in a moment.' };
+  }
+}
+
+export const formatWhen = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(iso));

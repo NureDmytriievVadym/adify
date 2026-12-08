@@ -7,6 +7,7 @@ from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, Tex
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from adify_api.accounts.models import Account, _enum
+from adify_api.categories.models import AdCategory  # noqa: F401  (the category foreign key)
 from adify_api.core.config import get_settings
 from adify_api.core.db import Base
 
@@ -14,17 +15,6 @@ from adify_api.core.db import Base
 class ListingType(StrEnum):
     REQUEST = "request"
     OFFER = "offer"
-
-
-class ListingCategory(StrEnum):
-    """The six advertising categories of FR-014."""
-
-    WEBSITE_BANNERS = "website-banners"
-    SPONSORED_ARTICLES = "sponsored-articles"
-    SOCIAL_MEDIA_POSTS = "social-media-posts"
-    VIDEO_INTEGRATIONS = "video-integrations"
-    STREAM_ADS = "stream-ads"
-    IN_APP_MOBILE_ADS = "in-app-mobile-ads"
 
 
 class ListingStatus(StrEnum):
@@ -56,12 +46,16 @@ class Listing(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
     type: Mapped[ListingType] = mapped_column(_enum(ListingType, "listing_type"))
-    category: Mapped[ListingCategory] = mapped_column(_enum(ListingCategory, "listing_category"))
+    # FR-014, FR-114: the slug of an administrator-managed category (``ad_categories``).
+    category: Mapped[str] = mapped_column(String(40), ForeignKey("ad_categories.slug"), index=True)
     title: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     delivery_days: Mapped[int | None] = mapped_column(Integer)
     specs: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    # FR-115: the category's placement preset when the listing was published or moved to
+    # its category; later preset changes leave it alone. ``None`` when there are no limits.
+    preset: Mapped[dict | None] = mapped_column(JSON)
     # FR-082: optional target audience. Permitted values are still TBD, so they are free text.
     audience_age_min: Mapped[int | None] = mapped_column(Integer)
     audience_age_max: Mapped[int | None] = mapped_column(Integer)

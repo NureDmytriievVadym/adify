@@ -3,8 +3,13 @@
   import { profileHref } from '#lib/accounts/public.ts';
   import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import OrderCreatives from '#lib/components/OrderCreatives.svelte';
+  import OrderDestination from '#lib/components/OrderDestination.svelte';
+  import OrderDispute from '#lib/components/OrderDispute.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
+  import OrderPriceChange from '#lib/components/OrderPriceChange.svelte';
+  import OrderRefunds from '#lib/components/OrderRefunds.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
   import OrderStages from '#lib/components/OrderStages.svelte';
   import ParticipantReviewForm from '#lib/components/ParticipantReviewForm.svelte';
@@ -134,11 +139,27 @@
           {#if order.status === 'awaiting_payment'}
             <section class="order-panel" aria-label="Payment">
               <h2 class="account-title">Payment</h2>
-              {#if order.customer.id === session.account?.id}
-                <p class="field-hint">
-                  Pay by card in UAH through Mono. The funds are held, not charged, until the
-                  provider starts work.
+              {#if order.payment_context === 'additional' && order.amount_due_uah}
+                <p class="field-hint" id="difference-due">
+                  The agreed price changed to {formatUah(Number(order.price_uah))}. {order.customer
+                    .id === session.account?.id
+                    ? 'Pay'
+                    : 'The customer pays'} only the difference of
+                  <strong>{formatUah(Number(order.amount_due_uah))}</strong>; then the order returns
+                  to “{statusLabel[order.payment_return_status ?? 'paid'].toLowerCase()}”.
+                  {order.work_started_at
+                    ? 'Mono charges it at once, because work has already started.'
+                    : 'Mono holds it with the rest until the provider starts work.'} The order cannot
+                  be completed before it is paid.
                 </p>
+              {/if}
+              {#if order.customer.id === session.account?.id}
+                {#if order.payment_context !== 'additional'}
+                  <p class="field-hint">
+                    Pay by card in UAH through Mono. The funds are held, not charged, until the
+                    provider starts work.
+                  </p>
+                {/if}
                 {#if paymentNote}<p class="form-alert" role="alert">{paymentNote}</p>{/if}
                 {#if paymentError}<p class="form-alert" role="alert">{paymentError}</p>{/if}
                 <OrderEnd
@@ -152,13 +173,19 @@
                       class="button button-dark"
                       disabled={paying || canceling}
                       onclick={() => pay(order)}
-                      >{paying ? 'Opening Mono…' : `Pay ${formatUah(Number(order.price_uah))}`}
+                      >{paying
+                        ? 'Opening Mono…'
+                        : `Pay ${formatUah(Number(order.amount_due_uah ?? order.price_uah))}`}
                       <Icon name="arrow" /></button
                     >
                   {/snippet}
                 </OrderEnd>
               {:else}
-                <p class="field-hint">Waiting for the customer to pay through Mono.</p>
+                <p class="field-hint">
+                  Waiting for the customer to pay {formatUah(
+                    Number(order.amount_due_uah ?? order.price_uah),
+                  )} through Mono.
+                </p>
                 <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
               {/if}
             </section>
@@ -200,11 +227,25 @@
                   {/snippet}
                 </OrderEnd>
               {:else}
-                <p class="field-hint">
-                  Waiting for the provider to start work{order.start_deadline
-                    ? ` by ${formatMoment(order.start_deadline)}`
-                    : ''}. If they do not, the order is canceled and Mono releases the held funds.
-                </p>
+                {#if order.work_start_blocker && order.customer.id === session.account?.id}
+                  <p class="form-alert" id="start-blocker" role="status">
+                    {order.work_start_blocker}. The provider can start work only after you attach a
+                    creative that passes validation.
+                    <a href="#creatives">Attach a creative</a>
+                  </p>
+                  {#if order.start_deadline}
+                    <p class="field-hint">
+                      Attach it before {formatMoment(order.start_deadline)}. Otherwise the order is
+                      canceled and Mono releases the held funds.
+                    </p>
+                  {/if}
+                {:else}
+                  <p class="field-hint">
+                    Waiting for the provider to start work{order.start_deadline
+                      ? ` by ${formatMoment(order.start_deadline)}`
+                      : ''}. If they do not, the order is canceled and Mono releases the held funds.
+                  </p>
+                {/if}
                 <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
               {/if}
             </section>
@@ -226,6 +267,32 @@
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
             </section>
           {/if}
+
+          {#if order.price_changes?.length || !['canceled', 'rejected', 'done'].includes(order.status)}
+            <section class="order-panel" aria-labelledby="price-title">
+              <OrderPriceChange {order} onchange={(next) => (result = { ok: true, value: next })} />
+            </section>
+          {/if}
+
+          {#if order.refunds?.length}
+            <section class="order-panel" aria-label="Refund">
+              <OrderRefunds {order} />
+            </section>
+          {/if}
+
+          {#if ['in_progress', 'in_review', 'disputed'].includes(order.status) || order.dispute_outcome}
+            <section class="order-panel" aria-label="Dispute">
+              <OrderDispute {order} onchange={(next) => (result = { ok: true, value: next })} />
+            </section>
+          {/if}
+
+          <section class="order-panel" aria-label="Creatives">
+            <OrderCreatives {order} onchange={(next) => (result = { ok: true, value: next })} />
+          </section>
+
+          <section class="order-panel" aria-label="Destination link">
+            <OrderDestination {order} onchange={(next) => (result = { ok: true, value: next })} />
+          </section>
 
           <section class="order-panel" aria-label="Evidence">
             <OrderEvidence {order} onchange={(next) => (result = { ok: true, value: next })} />
@@ -268,11 +335,29 @@
                   >{partyNote(order, order.provider.id)}
                 </dd>
               </div>
+              {#if order.commission_percent}
+                <div>
+                  <dt>Platform fee</dt>
+                  <dd>
+                    {Number(order.commission_percent)}% · {formatUah(
+                      Number(order.platform_fee_uah),
+                    )}{order.status === 'done' && !order.dispute_outcome ? ' withheld' : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Provider receives</dt>
+                  <dd>{formatUah(Number(order.provider_payout_uah))}</dd>
+                </div>
+              {/if}
             </dl>
             {#if order.status === 'paid'}
               <p class="field-hint" role="status">
                 Paid{order.paid_at ? ` on ${formatDay(order.paid_at.slice(0, 10))}` : ''}. Mono
                 holds the funds until the provider starts work.
+              </p>
+            {:else if order.dispute_outcome === 'full_refund'}
+              <p class="field-hint">
+                Mono charged the payment; the customer gets it back in full after the dispute.
               </p>
             {:else if order.work_started_at}
               <p class="field-hint">Mono charged the payment.</p>

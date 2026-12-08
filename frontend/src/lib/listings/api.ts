@@ -1,5 +1,6 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import { session } from '#lib/accounts/session.svelte.ts';
+import { attachmentLimits, megabytes } from '#lib/platform/limits.svelte.ts';
 
 export type ListingType = 'request' | 'offer';
 /** FR-018–FR-020: only an active listing appears in the marketplace and takes new orders. */
@@ -91,8 +92,6 @@ export type CreateResult =
 export type SaveResult = CreateResult;
 
 export const MAX_SPECS = 10;
-export const MAX_ATTACHMENTS = 5;
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const ATTACHMENT_EXTENSIONS = /\.(jpe?g|png|gif|webp|mp4|pdf)$/i;
 
 export const isListingId = (value: string) =>
@@ -204,14 +203,15 @@ export function validateListing(
   return errors;
 }
 
+/** FR-113: the limits are platform settings; see loadAttachmentLimits. */
 export function validateFiles(files: File[]): string | undefined {
-  if (files.length > MAX_ATTACHMENTS) return `Attach at most ${MAX_ATTACHMENTS} files.`;
+  const { maxFiles, maxBytes } = attachmentLimits;
+  if (files.length > maxFiles) return `Attach at most ${maxFiles} files.`;
   for (const file of files) {
     if (!ATTACHMENT_EXTENSIONS.test(file.name))
       return `${file.name}: attach a JPG, PNG, GIF, WebP, MP4, or PDF file.`;
     if (file.size === 0) return `${file.name} is empty.`;
-    if (file.size > MAX_ATTACHMENT_BYTES)
-      return `${file.name} is larger than ${formatSize(MAX_ATTACHMENT_BYTES)}.`;
+    if (file.size > maxBytes) return `${file.name} is larger than ${megabytes(maxBytes)}.`;
   }
 }
 
@@ -420,6 +420,8 @@ export interface ListQuery {
   sort?: string;
   limit?: number;
   offset?: number;
+  /** Aborts a request that a newer one replaces; the caller discards its result. */
+  signal?: AbortSignal;
 }
 
 // `mine` lists the signed-in account's own listings; otherwise all public ones.
@@ -448,6 +450,7 @@ export async function fetchListings(
   try {
     const response = await request(`${PUBLIC_API_BASE_URL}/api/v1/${path}?${query}`, {
       headers: options.mine ? authorization() : undefined,
+      signal: options.signal,
     });
     if (response.ok) {
       const body = (await response.json()) as { items: ApiListing[]; total: number };

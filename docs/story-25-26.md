@@ -14,7 +14,7 @@ Primary requirements: FR-046, FR-047, FR-096.
 Until the provider clicks **Start work** (story #21), the customer can **cancel** an order
 and the provider can **reject** it, whether it is awaiting payment or paid. A paid order's
 Mono hold is canceled, so the customer's funds are released in full. After Start work
-neither is possible, also when a price change (ADY-024) later brings the order back to
+neither is possible, also when a price change ([ADY-024](story-24.md)) later brings the order back to
 awaiting payment; a dispute (ADY-030) is the way out then. Showing refund status in detail
 is ADY-029.
 

@@ -3,7 +3,9 @@ import { restoreSession, session } from '#lib/accounts/session.svelte.ts';
 import { fetchListings } from '#lib/listings/api.ts';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch }) => {
+export const load: PageLoad = async ({ fetch, depends }) => {
+  // "Try again" reruns this load after a failed request.
+  depends('app:my-listings');
   if (!browser) return { accountId: null, result: null };
 
   await restoreSession();

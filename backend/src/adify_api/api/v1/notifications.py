@@ -6,15 +6,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from adify_api.auth.dependencies import ParticipantAccount
+from adify_api.accounts.schemas import ErrorResponse
+from adify_api.auth.dependencies import CurrentAccount, ParticipantAccount
 from adify_api.core.db import get_session
 from adify_api.moderation import report_notifications
+from adify_api.notifications import service
+from adify_api.notifications.schemas import NotificationResponse
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
-class NotificationResponse(BaseModel):
+class ReportNotificationResponse(BaseModel):
     report_id: uuid.UUID
     title: str
     message: str
@@ -31,19 +34,34 @@ class UnreadCount(BaseModel):
     count: int
 
 
-@router.get("")
-async def notifications(
+@router.get(
+    "",
+    response_model=list[NotificationResponse],
+    responses={401: {"model": ErrorResponse, "description": "Not signed in"}},
+)
+async def list_notifications(
+    account: CurrentAccount, session: SessionDep
+) -> list[NotificationResponse]:
+    """COM-003: your latest 50 notifications, newest first, each with its email outcome."""
+    return [
+        NotificationResponse.model_validate(item)
+        for item in await service.list_notifications(session, account)
+    ]
+
+
+@router.get("/reports")
+async def list_report_notifications(
     account: ParticipantAccount,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[NotificationResponse]:
+) -> list[ReportNotificationResponse]:
     rows = await report_notifications.list_for_reporter(session, account.id, limit, offset)
     result = []
     for notice, report in rows:
         title, message = report_notifications.notification_text(report)
         result.append(
-            NotificationResponse(
+            ReportNotificationResponse(
                 report_id=notice.report_id,
                 title=title,
                 message=message,

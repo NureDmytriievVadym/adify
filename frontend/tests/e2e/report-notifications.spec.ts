@@ -26,6 +26,19 @@ test('a reporter can read a dismissal reason from Notifications', async ({ page 
     if (path === '/notifications') {
       return json([
         {
+          id: 'general-notice',
+          kind: 'listings_expired',
+          title: 'Your listing has expired',
+          body: 'An inactive listing is no longer in the marketplace.',
+          created_at: '2026-12-03T11:00:00Z',
+          email_status: 'sent',
+          link: '/listings/mine',
+        },
+      ]);
+    }
+    if (path === '/notifications/reports') {
+      return json([
+        {
           report_id: reportId,
           title: 'Your report was dismissed',
           message:
@@ -45,6 +58,7 @@ test('a reporter can read a dismissal reason from Notifications', async ({ page 
   await page.goto('/listings');
   await page.getByRole('link', { name: 'Notifications, 1 unread' }).click();
   await expect(page.getByRole('heading', { name: 'Your report was dismissed' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your listing has expired' })).toBeVisible();
   await expect(page.getByText(/Dismissal reason: No violation found/)).toBeVisible();
   await page.getByRole('button', { name: 'Mark as read' }).click();
   await expect(page.getByRole('link', { name: 'Notifications', exact: true })).toBeVisible();

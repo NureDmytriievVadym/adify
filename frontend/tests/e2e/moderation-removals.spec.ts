@@ -344,7 +344,13 @@ test('moderator sign-in opens a filterable queue and removal keeps related repor
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL('/reports');
   const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(navigation.getByRole('link')).toHaveText(['Marketplace', 'Reports', 'My account']);
+  await expect(navigation.getByRole('link')).toHaveText([
+    'Marketplace',
+    'Reports',
+    'Moderation panel',
+    'Notifications',
+    'My account',
+  ]);
   await expect(page.getByRole('heading', { name: 'Reports (23)' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Next' }).click();

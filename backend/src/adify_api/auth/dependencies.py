@@ -88,3 +88,13 @@ def get_verified_account(account: ParticipantAccount) -> Account:
 
 
 VerifiedAccount = Annotated[Account, Depends(get_verified_account)]
+
+
+def get_administrator(account: CurrentAccount) -> Account:
+    """FR-113: platform settings are for administrators only; moderators are refused too."""
+    if account.role != AccountRole.ADMINISTRATOR:
+        raise auth_error(403, "administrator_required", "Only administrators can do this.")
+    return account
+
+
+AdministratorAccount = Annotated[Account, Depends(get_administrator)]

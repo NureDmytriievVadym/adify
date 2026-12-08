@@ -11,6 +11,7 @@ from adify_api.core import mail
 
 pytestmark = pytest.mark.anyio
 NOTIFICATIONS = "/api/v1/notifications"
+REPORT_NOTIFICATIONS = f"{NOTIFICATIONS}/reports"
 
 
 @pytest.fixture
@@ -58,14 +59,15 @@ async def test_only_the_reporter_receives_both_notifications_on_a_final_decision
     assert (
         await client.patch(status_url, headers=moderator, json={"status": "in_review"})
     ).status_code == 204
-    assert (await client.get(NOTIFICATIONS, headers=reporter)).json() == []
+    assert (await client.get(REPORT_NOTIFICATIONS, headers=reporter)).json() == []
     assert outbox == []
 
     assert (await client.patch(status_url, headers=moderator, json=body)).status_code == 204
     assert (await client.patch(status_url, headers=moderator, json=body)).status_code == 409
-    assert (await client.get(NOTIFICATIONS)).status_code == 401
-    assert (await client.get(NOTIFICATIONS, headers=other)).json() == []
-    [notice] = (await client.get(NOTIFICATIONS, headers=reporter)).json()
+    assert (await client.get(REPORT_NOTIFICATIONS)).status_code == 401
+    assert (await client.get(REPORT_NOTIFICATIONS, headers=other)).json() == []
+    assert (await client.get(NOTIFICATIONS, headers=reporter)).json() == []
+    [notice] = (await client.get(REPORT_NOTIFICATIONS, headers=reporter)).json()
     assert notice["report_id"] == report
     assert notice["title"] == f"Your report was {final_status}"
     assert notice["read_at"] is None
@@ -102,14 +104,14 @@ async def test_smtp_failure_keeps_notification_and_existing_job_can_retry(
         f"/api/v1/moderation/reports/{uuid.uuid4()}/status", headers=moderator, json=body
     )
     assert missing.status_code == 404
-    assert (await client.get(NOTIFICATIONS, headers=reporter)).json() == []
+    assert (await client.get(REPORT_NOTIFICATIONS, headers=reporter)).json() == []
     status_url = f"/api/v1/moderation/reports/{report}/status"
     assert (
         await client.patch(status_url, headers=moderator, json={"status": "in_review"})
     ).status_code == 204
     updated = await client.patch(status_url, headers=moderator, json=body)
     assert updated.status_code == 204
-    assert len((await client.get(NOTIFICATIONS, headers=reporter)).json()) == 1
+    assert len((await client.get(REPORT_NOTIFICATIONS, headers=reporter)).json()) == 1
     assert outbox == []
 
     monkeypatch.setattr(jobs, "get_sessionmaker", lambda: sessionmaker)

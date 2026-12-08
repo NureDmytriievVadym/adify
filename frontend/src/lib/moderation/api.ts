@@ -1,10 +1,10 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
-import type { AccountRole } from '#lib/accounts/registration.ts';
+import type { Account } from '#lib/accounts/registration.ts';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { ChatMessage } from '#lib/chats/messages.ts';
 import type { ReportReason, ReportTarget } from '#lib/reports/api.ts';
 
-export const canModerate = (role: AccountRole | undefined) =>
+export const canModerate = (role: Account['role'] | undefined) =>
   role === 'moderator' || role === 'administrator';
 
 interface ReviewRemovalResult {
@@ -16,7 +16,7 @@ export interface ReportPerson {
   id: string;
   display_name: string;
   public_slug: string | null;
-  role: AccountRole;
+  role: Account['role'];
 }
 
 export const reportStatuses = ['open', 'in_review', 'resolved', 'dismissed'] as const;

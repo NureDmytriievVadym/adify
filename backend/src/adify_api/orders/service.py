@@ -8,26 +8,28 @@ from adify_api.accounts.models import Account
 from adify_api.chats.models import Chat
 from adify_api.listings.models import Listing
 from adify_api.listings.service import ListingError, ensure_accepts_orders
+from adify_api.orders.creatives import snapshot_requires_creatives
+from adify_api.orders.errors import OrderError
 from adify_api.orders.models import Order, OrderStage, OrderStatus
 from adify_api.orders.schemas import OrderCreate
-
-
-class OrderError(Exception):
-    def __init__(self, status_code: int, type_: str, msg: str) -> None:
-        super().__init__(msg)
-        self.status_code = status_code
-        self.type = type_
-        self.msg = msg
+from adify_api.orders.tracking import can_edit_destination
+from adify_api.platform_settings.service import current_settings
 
 
 def requirements_snapshot(listing: Listing) -> dict:
-    """FR-118: a frozen copy of the listing's technical requirements."""
+    """FR-118: a frozen copy of the listing's technical requirements.
+
+    ``preset`` is the listing's copy of its category's placement preset (FR-115), which
+    creative validation (ADY-055) checks uploads against; ``None`` without limits.
+    """
     specs = [{"label": spec["label"], "value": spec["value"]} for spec in listing.specs]
     return {
         "listing_type": listing.type.value,
-        "category": listing.category.value,
+        "category": listing.category,
         "has_requirements": bool(specs),
         "specs": specs,
+        "preset": dict(listing.preset) if listing.preset else None,
+        "requires_creatives": snapshot_requires_creatives(listing.type, listing.category),
     }
 
 
@@ -48,6 +50,7 @@ async def create_order(
         ensure_accepts_orders(listing)
     except ListingError as error:
         raise OrderError(error.status_code, error.type, error.msg) from None
+    settings = await current_settings(session)
     order = Order(
         listing_id=listing.id,
         chat_id=chat.id,
@@ -57,6 +60,8 @@ async def create_order(
         status=OrderStatus.AWAITING_PAYMENT,
         details=data.details,
         price=data.price_uah,
+        # FR-113: the order keeps this commission even if an administrator changes it later.
+        commission_percent=settings.commission_percent,
         deadline=data.deadline,
         requirements=requirements_snapshot(listing),
         created_at=datetime.now(UTC),
@@ -66,6 +71,26 @@ async def create_order(
         ],
     )
     session.add(order)
+    await session.commit()
+    await session.refresh(order)
+    return order
+
+
+async def set_destination_link(
+    session: AsyncSession, order: Order, account: Account, destination_url: str | None
+) -> Order:
+    """FR-126: the customer sets, changes, or removes the order's destination link."""
+    if account.id != order.customer_id:
+        raise OrderError(
+            403, "not_order_customer", "Only the customer can set the destination link."
+        )
+    if not can_edit_destination(order, account.id):
+        raise OrderError(
+            409,
+            "destination_locked",
+            "The destination link cannot be changed while the order is disputed or after it ended.",
+        )
+    order.destination_url = destination_url
     await session.commit()
     await session.refresh(order)
     return order
