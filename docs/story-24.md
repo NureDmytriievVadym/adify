@@ -98,7 +98,7 @@ unanswered proposal is closed when the dispute is resolved.
 
 ## Persistence
 
-Migration `0032` (after ADY-029's `0031`) creates `order_price_changes` (order, old and new
+Migration `0034` (after ADY-029's `0033`) creates `order_price_changes` (order, old and new
 price, status, proposer and time, answering participant and time, amount due, refunded
 amount), adds `charged_amount` to `payments` (what Mono charged; less than the invoice when
 Start work finalized a hold for a lower price; existing charges get `charged_amount =

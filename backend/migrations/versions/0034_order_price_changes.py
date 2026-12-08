@@ -1,10 +1,10 @@
 """order price changes, charged payment amounts, and price-change refunds
 
-Revision ID: 0032
-Revises: 0031
+Revision ID: 0034
+Revises: 0033
 Create Date: 2026-12-08 20:00:00.000000
 
-Builds on ADY-029 (0031): its refunds record the partial refunds of a lower price.
+Builds on ADY-029 (0033): its refunds record the partial refunds of a lower price.
 """
 
 from collections.abc import Sequence
@@ -12,12 +12,12 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0032"
-down_revision: str | Sequence[str] | None = "0031"
+revision: str = "0034"
+down_revision: str | Sequence[str] | None = "0033"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# The refund reasons of 0031 (ADY-029).
+# The refund reasons of 0033 (ADY-029).
 REASONS = ("order_ended", "late_payment", "dispute_refund")
 
 
