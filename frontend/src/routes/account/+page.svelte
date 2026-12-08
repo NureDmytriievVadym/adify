@@ -5,18 +5,25 @@
   import { session, signOut } from '#lib/accounts/session.svelte.ts';
   import VerificationStep from '#lib/components/VerificationStep.svelte';
   import { fetchStatus, type VerificationStatus } from '#lib/accounts/verification.ts';
+  import { fetchMyWarnings, formatMoment, type Warning } from '#lib/sanctions/api.ts';
 
   const status = (verified: boolean) => (verified ? 'Verified' : 'Not verified');
   // The verification email links here with its code so it can be entered with one click.
   const emailCode = $derived(page.url.searchParams.get('email_code') ?? '');
 
   let verification: VerificationStatus | null = $state(null);
+  let warnings: Warning[] = $state([]);
   let statusFor: string | null = null;
   $effect(() => {
     const id = session.account?.id ?? null;
     if (!id || id === statusFor) return;
     statusFor = id;
     fetchStatus().then((result) => (verification = result));
+    // FR-067: warnings from moderators, shown to customers and providers.
+    warnings = [];
+    if (session.account?.role === 'customer' || session.account?.role === 'provider') {
+      fetchMyWarnings().then((result) => (warnings = result.ok ? result.value : []));
+    }
   });
 
   async function leave() {
@@ -39,6 +46,24 @@
   </div>
 
   {#if session.account}
+    {#if warnings.length}
+      <section class="register-card account-warnings" aria-labelledby="warnings-title">
+        <h2 id="warnings-title" class="account-title">
+          {warnings.length === 1 ? 'A warning from moderators' : 'Warnings from moderators'}
+        </h2>
+        <ul>
+          {#each warnings as warning (warning.id)}
+            <li>
+              <p>{warning.reason}</p>
+              <span class="field-hint">{formatMoment(warning.created_at)}</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="field-hint">
+          Breaking the marketplace rules again can lead to a suspension or a permanent ban.
+        </p>
+      </section>
+    {/if}
     <div class="account-columns">
       <section class="register-card" aria-labelledby="profile-title">
         <h2 id="profile-title" class="account-title">Profile</h2>

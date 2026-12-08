@@ -1,3 +1,4 @@
+import { browser } from '$app/env';
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import type { Account } from './registration.ts';
 
@@ -18,6 +19,7 @@ export type SignInResult = { ok: true } | { ok: false; message: string };
 export const session: SessionState = $state({ account: null, accessToken: null, restored: false });
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let restoring: Promise<void> | undefined;
 
 // The refresh token lives in an HttpOnly cookie scoped to /api/v1/auth, so every call sends credentials.
 const auth = (path: string, body?: object) =>
@@ -52,9 +54,18 @@ async function refresh() {
   }
 }
 
-export async function restoreSession() {
-  await refresh();
-  session.restored = true;
+export function restoreSession(): Promise<void> {
+  return (restoring ??= refresh().then(() => {
+    session.restored = true;
+  }));
+}
+
+export async function loadForAccount<T>(load: () => Promise<T>) {
+  if (!browser) return null;
+  await restoreSession();
+  const accountId = session.account?.id;
+  if (!accountId) return null;
+  return { accountId, value: await load() };
 }
 
 export async function signIn(email: string, password: string): Promise<SignInResult> {

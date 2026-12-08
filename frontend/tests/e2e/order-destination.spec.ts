@@ -40,6 +40,8 @@ async function mockApi(page: Page, { viewer, link = null, locked = false, reject
       specs: [],
       requires_creatives: false,
     },
+    creatives: [],
+    creative_upload_allowed: false,
     destination_url: current,
     tracking_url: current ? tracking(current) : null,
     destination_editable: viewer === 'customer' && !locked,
@@ -221,12 +223,18 @@ test('the provider sees both links but cannot change them', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Save link' })).toHaveCount(0);
 });
 
-test('the provider sees no section when the customer added no link', async ({ page }) => {
+test('the provider sees what is missing from the optional order sections', async ({ page }) => {
   await mockApi(page, { viewer: 'provider' });
   await page.goto(`/orders/${ORDER_ID}`);
 
-  await expect(page.getByRole('heading', { name: 'Technical requirements' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Destination link' })).toHaveCount(0);
+  const destination = page.getByRole('region', { name: 'Destination link' });
+  await expect(destination.getByRole('heading', { name: 'Destination link' })).toBeVisible();
+  await expect(destination.getByText('The customer hasn’t added a link')).toBeVisible();
+  await expect(destination.getByRole('textbox')).toHaveCount(0);
+
+  const creatives = page.getByRole('region', { name: 'Creatives' });
+  await expect(creatives.getByRole('heading', { name: 'Creatives' })).toBeVisible();
+  await expect(creatives.getByText('Creatives are optional for this order.')).toBeVisible();
 });
 
 test('a finished order shows the link but locks the form', async ({ page }) => {

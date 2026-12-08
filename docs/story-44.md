@@ -47,7 +47,7 @@ becomes `disputed`; ADY-036 calls `notify_report_outcome` when a report's status
 
 ## Persistence
 
-Migration `0023` creates `notifications` (recipient, kind, title, body, link, created time,
+Migration `0031` creates `notifications` (recipient, kind, title, body, link, created time,
 email status, attempts, sent time, and last error). `kind` is text, so later stories add
 kinds without a migration. `just seed --reset` removes the demo accounts' notifications.
 
