@@ -6301,7 +6301,90 @@ body {
   line-height: 1.55;
 }
 
+/* ADY-038: account actions (/staff/accounts) and warnings on the account page */
+.sanction-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: 20px;
+}
+.sanction-columns > .register-card {
+  max-width: none;
+}
+.sanction-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.sanction-search .form-field {
+  flex: 1 1 200px;
+  margin: 0;
+}
+.sanction-results {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sanction-result {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sanction-result > span:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sanction-result:hover,
+.sanction-result[aria-current='true'] {
+  border-color: var(--ink);
+}
+.sanction-form textarea {
+  width: 100%;
+}
+.sanction-history-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.sanction-reason {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.account-warnings {
+  max-width: none;
+  margin-bottom: 20px;
+  border-left: 3px solid var(--accent);
+}
+.account-warnings ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.account-warnings li p {
+  margin: 0 0 2px;
+  white-space: pre-line;
+}
+
 @media (max-width: 760px) {
+  .sanction-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .staff-create-fields,
   .staff-list,
   .staff-access,
