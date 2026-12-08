@@ -37,7 +37,7 @@ creatives, or the destination link, cancel, or reject.
 
 ## Persistence
 
-Migration `0029` adds `order_disputes` (order, who opened it, explanation, time, and the
+Migration `0030` adds `order_disputes` (order, who opened it, explanation, time, and the
 evidence submission holding the files). Files go through the same scan, limits, storage, and
 download as other evidence, so they also appear in the order's evidence list.
 
