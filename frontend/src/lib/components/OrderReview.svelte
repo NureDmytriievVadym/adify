@@ -182,6 +182,10 @@
   {:else}
     <p class="field-hint">Waiting for the customer to accept the work or ask for changes.</p>
   {/if}
+{:else if order.status === 'done' && order.dispute_outcome === 'full_refund'}
+  <p class="field-hint" role="status">
+    Completed by a moderator's decision on the dispute: the customer gets a full refund.
+  </p>
 {:else if order.status === 'done'}
   <p class="field-hint" role="status">
     Completed{order.completed_at ? ` on ${formatMoment(order.completed_at)}` : ''}: the customer
