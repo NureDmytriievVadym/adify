@@ -4,8 +4,7 @@ Revision ID: 0032
 Revises: 0031
 Create Date: 2026-12-08 20:00:00.000000
 
-ADY-024 is ordered after the disputes migration fix (0030) and ADY-029 (0031); adjust
-``down_revision`` if they merge in a different order.
+Merges after ADY-029 (0031); if it merges first, ``down_revision`` becomes "0030".
 """
 
 from collections.abc import Sequence
