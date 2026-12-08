@@ -34,6 +34,7 @@ from adify_api.orders.models import (
     ReplacementStatus,
 )
 from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
+from adify_api.payments.schemas import RefundResponse
 from adify_api.platform_settings.service import PlatformSettings
 
 Details = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -296,6 +297,10 @@ class OrderResponse(BaseModel):
     change_requests: list[ChangeRequestResponse]
     # FR-041: evidence from both participants, oldest first.
     evidence: list[EvidenceResponse]
+    # FR-054 (ADY-029 implements ``full_refund`` only): a moderator's decision on the dispute.
+    dispute_outcome: str | None
+    # FR-096–FR-098 (ADY-029): money returned to the customer's card, oldest first.
+    refunds: list[RefundResponse]
 
     @classmethod
     def for_viewer(
@@ -435,6 +440,8 @@ class OrderResponse(BaseModel):
                 )
                 for e in order.evidence
             ],
+            dispute_outcome=order.dispute_outcome,
+            refunds=[RefundResponse.for_viewer(r, order, viewer) for r in order.refunds],
         )
 
 

@@ -34,6 +34,7 @@ from adify_api.orders.schemas import (
     StageInput,
 )
 from adify_api.orders.service import OrderError
+from adify_api.payments import service as payments
 from adify_api.payments.mono import MonoClient, get_mono
 from adify_api.platform_settings.service import current_settings
 
@@ -109,13 +110,17 @@ async def my_orders(account: CurrentAccount, session: SessionDep) -> list[OrderR
 
 @router.get("/orders/{order_id}", response_model=OrderResponse, responses=ERRORS)
 async def get_order(
-    order_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+    order_id: uuid.UUID, account: CurrentAccount, session: SessionDep, mono: MonoDep
 ) -> OrderResponse:
-    """One order for its customer and provider only."""
+    """One order for its customer and provider only.
+
+    Pending refunds are refreshed from Mono first (ADY-029).
+    """
     try:
         order = await service.get_order(session, order_id, account)
     except OrderError as error:
         raise http_error(error) from None
+    await payments.sync_refunds(session, order, mono)
     return await _view(session, order, account)
 
 

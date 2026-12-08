@@ -8,6 +8,7 @@
   import OrderDispute from '#lib/components/OrderDispute.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
+  import OrderRefunds from '#lib/components/OrderRefunds.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
   import OrderStages from '#lib/components/OrderStages.svelte';
   import ParticipantReviewForm from '#lib/components/ParticipantReviewForm.svelte';
@@ -244,7 +245,13 @@
             </section>
           {/if}
 
-          {#if ['in_progress', 'in_review', 'disputed'].includes(order.status)}
+          {#if order.refunds?.length}
+            <section class="order-panel" aria-label="Refund">
+              <OrderRefunds {order} />
+            </section>
+          {/if}
+
+          {#if ['in_progress', 'in_review', 'disputed'].includes(order.status) || order.dispute_outcome}
             <section class="order-panel" aria-label="Dispute">
               <OrderDispute {order} onchange={(next) => (result = { ok: true, value: next })} />
             </section>
@@ -305,7 +312,7 @@
                   <dd>
                     {Number(order.commission_percent)}% · {formatUah(
                       Number(order.platform_fee_uah),
-                    )}{order.status === 'done' ? ' withheld' : ''}
+                    )}{order.status === 'done' && !order.dispute_outcome ? ' withheld' : ''}
                   </dd>
                 </div>
                 <div>
@@ -318,6 +325,10 @@
               <p class="field-hint" role="status">
                 Paid{order.paid_at ? ` on ${formatDay(order.paid_at.slice(0, 10))}` : ''}. Mono
                 holds the funds until the provider starts work.
+              </p>
+            {:else if order.dispute_outcome === 'full_refund'}
+              <p class="field-hint">
+                Mono charged the payment; the customer gets it back in full after the dispute.
               </p>
             {:else if order.work_started_at}
               <p class="field-hint">Mono charged the payment.</p>
