@@ -34,13 +34,14 @@ Compose network; the backend applies database migrations on start.
 
 ## Demo data
 
-With the development stack running, fill PostgreSQL with seven verified demo accounts
-(three customers, three providers, one administrator), thirteen listings covering all
+With the development stack running, fill PostgreSQL with eight verified demo accounts
+(three customers, three providers, one moderator, and one administrator), thirteen listings covering all
 six categories, and one active order that locks the category of Digital Daily's banner
 offering (FR-017).
 The seed also adds two completed orders for ADY-034, one for practicing review submission
 and one with a published review, plus a private chat with messages.
-Digital Daily's newsletter offering is expired, so it cannot be resumed (FR-019):
+Digital Daily's newsletter offering is expired (FR-019). To find the three demo orders,
+sign in as Olena Marchenko or Digital Daily and open their chat for the banner offering.
 
 ```sh
 just seed          # safe to re-run; existing demo rows are kept
@@ -58,7 +59,11 @@ http://localhost:5173/sign-in.
 | provider      | `digital.daily@demo.adify.app`      | Digital Daily      |
 | provider      | `sofiia.k@demo.adify.app`           | Sofiia K.          |
 | provider      | `pocket.studio@demo.adify.app`      | Pocket Studio      |
+| moderator     | `moderator@demo.adify.app`          | Demo Moderator     |
 | administrator | `admin@demo.adify.app`              | Adify Admin        |
+
+Sign in as Demo Moderator to remove listings from the listing details page or reviews
+from a public profile's **Rating** tab.
 
 Demo data is development-only. The CLI refuses to run unless
 `ADIFY_ALLOW_SEED=true`; the `just seed` recipe sets it only for the local backend
@@ -77,9 +82,9 @@ ADIFY_BOOTSTRAP_PASSWORD='choose-a-strong-one' just bootstrap-admin \
 ```
 
 The command refuses when an active administrator already exists, so the seeded demo
-database uses its demo administrator instead. Staff sign in on the web only: a moderator
-opens `/staff`, and an administrator also gets the administration pages. See
-[story #52](docs/story-052.md).
+database uses its demo administrator instead. Staff sign in on the web and land on
+**Reports**. Moderators can open the staff panel at `/staff`, and administrators can
+also open the administration pages. See [story #52](docs/story-052.md).
 
 ## Scheduled jobs
 

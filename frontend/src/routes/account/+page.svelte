@@ -5,8 +5,10 @@
   import { session, signOut } from '#lib/accounts/session.svelte.ts';
   import VerificationStep from '#lib/components/VerificationStep.svelte';
   import { fetchStatus, type VerificationStatus } from '#lib/accounts/verification.ts';
+  import { canModerate } from '#lib/moderation/api.ts';
   import { fetchMyWarnings, formatMoment, type Warning } from '#lib/sanctions/api.ts';
 
+  const moderating = $derived(canModerate(session.account?.role));
   const status = (verified: boolean) => (verified ? 'Verified' : 'Not verified');
   // The verification email links here with its code so it can be entered with one click.
   const emailCode = $derived(page.url.searchParams.get('email_code') ?? '');
@@ -89,8 +91,8 @@
               : 'Create an ad offering'}
             <Icon name="arrow" /></a
           >
-        {/if}
-        {#if session.account.role === 'administrator'}
+          <a class="button button-outline register-submit" href="/listings/mine">My listings</a>
+        {:else if session.account.role === 'administrator'}
           <a class="button button-dark register-submit" href="/admin/staff"
             >Staff accounts <Icon name="arrow" /></a
           >
@@ -99,8 +101,6 @@
           <a class="button button-dark register-submit" href="/staff"
             >Moderation panel <Icon name="arrow" /></a
           >
-        {:else}
-          <a class="button button-outline register-submit" href="/listings/mine">My listings</a>
         {/if}
         <button class="button button-outline register-submit" type="button" onclick={leave}
           >Sign out</button
@@ -113,9 +113,11 @@
       >
         <h2 id="verify-title" class="account-title">Verification</h2>
         <p class="field-hint">
-          {session.account.email_verified && session.account.phone_verified
-            ? 'Your email address and phone number are verified. You can reveal phone numbers, start chats, create listings, and place orders.'
-            : 'Verify your email address and phone number to reveal phone numbers, start chats, create listings, and place orders.'}
+          {moderating
+            ? 'Manage the verified contact details for your account.'
+            : session.account.email_verified && session.account.phone_verified
+              ? 'Your email address and phone number are verified. You can reveal phone numbers, start chats, create listings, and place orders.'
+              : 'Verify your email address and phone number to reveal phone numbers, start chats, create listings, and place orders.'}
         </p>
         <VerificationStep
           channel="email"

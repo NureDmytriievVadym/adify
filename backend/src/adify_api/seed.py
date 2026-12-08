@@ -1,4 +1,4 @@
-"""Development-only demo data: seven accounts, thirteen listings, and one active order.
+"""Development-only demo data: eight accounts, thirteen listings, and three orders.
 
 Run inside the backend container while the development stack is up:
 
@@ -149,6 +149,13 @@ ACCOUNTS: tuple[DemoAccount, ...] = (
         f"pocket.studio@{DEMO_DOMAIN}",
         "+380501110103",
         AccountRole.PROVIDER,
+    ),
+    DemoAccount(
+        "moderator",
+        "Demo Moderator",
+        f"moderator@{DEMO_DOMAIN}",
+        "+380501110201",
+        AccountRole.MODERATOR,
     ),
     DemoAccount(
         "admin",

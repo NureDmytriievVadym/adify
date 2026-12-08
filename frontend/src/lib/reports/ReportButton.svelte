@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { session } from '#lib/accounts/session.svelte.ts';
+  import { canModerate } from '#lib/moderation/api.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { tick } from 'svelte';
   import { submitReport, type ReportReason, type ReportTarget } from './api.ts';
@@ -35,7 +36,8 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!reason || !description.trim() || sending || sent) return;
+    if (!reason || !description.trim() || sending || sent || canModerate(session.account?.role))
+      return;
     sending = true;
     error = await submitReport(targetType, targetId, reason, description.trim());
     sent = error === null;
@@ -55,7 +57,7 @@
   {/if}
 {/snippet}
 
-{#if session.account}
+{#if session.account && !canModerate(session.account.role)}
   <button
     class={triggerClass}
     type="button"
@@ -127,7 +129,7 @@
       </form>
     {/if}
   </dialog>
-{:else}
+{:else if !session.account}
   <a class={triggerClass} aria-label={title} title={showFlag ? title : undefined} href={signInHref}>
     {@render triggerContent()}
   </a>

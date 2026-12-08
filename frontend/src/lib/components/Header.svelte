@@ -9,8 +9,10 @@
   import { fetchUnreadCount, messagesReadEvent } from '#lib/chats/messages.ts';
   import { unreadChats } from '#lib/chats/unread.svelte.ts';
   import UnreadBadge from '#lib/chats/UnreadBadge.svelte';
+  import { canModerate } from '#lib/moderation/api.ts';
 
   let open = $state(false);
+  const moderating = $derived(canModerate(session.account?.role));
   const unreadCount = $derived(unreadChats.summary?.count ?? 0);
   afterNavigate(() => {
     open = false;
@@ -18,7 +20,7 @@
 
   $effect(() => {
     unreadChats.summary = null;
-    if (!session.account?.id) return;
+    if (!session.account?.id || moderating) return;
     const controller = new AbortController();
     let pending = false;
     let requestId = 0;
@@ -46,11 +48,15 @@
     };
   });
 
-  const links = [
+  const links = $derived([
     { href: '/listings', label: 'Marketplace' },
-    { href: '/how-it-works', label: 'How it works' },
-    { href: '/orders', label: 'Orders preview' },
-  ];
+    ...(moderating
+      ? [{ href: '/reports', label: 'Reports' }]
+      : [
+          { href: '/how-it-works', label: 'How it works' },
+          { href: '/orders', label: 'Orders preview' },
+        ]),
+  ]);
   // FR-109–FR-112, FR-113, FR-114, FR-121: the staff and administration pages.
   const adminLinks = [
     { href: '/staff', label: 'Staff panel' },
@@ -69,7 +75,7 @@
 
 <header class="site-header">
   <div class="container header-inner">
-    <Brand />
+    <Brand href={moderating ? '/listings' : '/'} />
     <button
       class="menu-toggle"
       type="button"
@@ -91,26 +97,17 @@
         {/each}
       </div>
       <div class="header-actions">
-        {#if session.account?.role === 'administrator'}
-          {#each adminLinks as link (link.href)}
-            <a
-              class="sign-in-link"
-              href={link.href}
-              aria-current={page.url.pathname.startsWith(link.href) ? 'page' : undefined}
-              >{link.label}</a
-            >
-          {/each}
-          <a
-            class="sign-in-link"
-            href="/notifications"
-            aria-current={page.url.pathname.startsWith('/notifications') ? 'page' : undefined}
-            >Notifications</a
-          >
-          <a class="button button-dark button-small" href="/account"
-            >My account <Icon name="arrow" size={16} /></a
-          >
-        {:else if session.account}
-          {#if session.account.role === 'moderator'}
+        {#if session.account}
+          {#if session.account.role === 'administrator'}
+            {#each adminLinks as link (link.href)}
+              <a
+                class="sign-in-link"
+                href={link.href}
+                aria-current={page.url.pathname.startsWith(link.href) ? 'page' : undefined}
+                >{link.label}</a
+              >
+            {/each}
+          {:else if session.account.role === 'moderator'}
             <a
               class="sign-in-link"
               href="/staff"

@@ -40,9 +40,9 @@ async def counts(sessionmaker: async_sessionmaker[AsyncSession]) -> tuple[int, i
 async def test_creates_demo_accounts_and_listings(sessionmaker):
     result = await seed_demo_data(sessionmaker)
 
-    assert result.accounts_created == len(ACCOUNTS) == 7
+    assert result.accounts_created == len(ACCOUNTS) == 8
     assert result.listings_created == len(LISTINGS) == 13
-    assert await counts(sessionmaker) == (7, 13)
+    assert await counts(sessionmaker) == (8, 13)
 
     async with sessionmaker() as session:
         customers = await session.scalars(
@@ -86,7 +86,7 @@ async def test_seeds_an_administrator_for_the_platform_settings(sessionmaker):
     assert admins[0].email_verified and admins[0].phone_verified
 
 
-async def test_demo_accounts_can_sign_in_with_the_documented_password(sessionmaker):
+async def test_demo_accounts_can_sign_in_with_the_documented_password(client, sessionmaker):
     await seed_demo_data(sessionmaker)
 
     async with sessionmaker() as session:
@@ -97,6 +97,12 @@ async def test_demo_accounts_can_sign_in_with_the_documented_password(sessionmak
     assert verify_password(DEFAULT_PASSWORD, account.password_hash)
     assert verify_password(DEFAULT_PASSWORD, other.password_hash)
     assert account.password_hash != other.password_hash
+    moderator = await client.post(
+        "/api/v1/auth/sign-in",
+        json={"email": "moderator@demo.adify.app", "password": DEFAULT_PASSWORD},
+    )
+    assert moderator.status_code == 200
+    assert moderator.json()["account"]["role"] == AccountRole.MODERATOR
 
 
 async def test_seeding_twice_is_idempotent(sessionmaker):
@@ -106,9 +112,9 @@ async def test_seeding_twice_is_idempotent(sessionmaker):
 
     assert second.accounts_created == 0
     assert second.listings_created == 0
-    assert second.accounts_existing == 7
+    assert second.accounts_existing == 8
     assert second.listings_existing == 13
-    assert await counts(sessionmaker) == (7, 13)
+    assert await counts(sessionmaker) == (8, 13)
 
 
 async def test_reset_recreates_only_demo_rows(sessionmaker):
@@ -128,11 +134,11 @@ async def test_reset_recreates_only_demo_rows(sessionmaker):
 
     result = await seed_demo_data(sessionmaker, reset=True)
 
-    assert result.accounts_removed == 7
+    assert result.accounts_removed == 8
     assert result.listings_removed == 13
-    assert result.accounts_created == 7
+    assert result.accounts_created == 8
     assert result.listings_created == 13
-    assert await counts(sessionmaker) == (8, 13)
+    assert await counts(sessionmaker) == (9, 13)
     async with sessionmaker() as session:
         assert await session.scalar(select(Account).where(Account.email == "real@example.com"))
 

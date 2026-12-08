@@ -112,15 +112,18 @@ test('the marketplace alert appears on a failure and goes once a retry succeeds'
 
 test('an older request that fails late does not replace newer results', async ({ page }) => {
   const { promise: release, resolve: releaseFirst } = Promise.withResolvers<void>();
+  const { promise: firstRequest, resolve: markFirstRequest } = Promise.withResolvers<void>();
   let first = true;
   await mockApi(page, async (route, headers) => {
     if (!first) return ok(route, headers);
     first = false;
+    markFirstRequest();
     await release;
     // The page has already aborted this request; answering it may fail, which is expected.
     await unavailable(route, headers).catch(() => undefined);
   });
   await page.goto('/listings');
+  await firstRequest;
   await expect(page.getByText('Loading listings…')).toBeVisible();
 
   await page.getByLabel('Sort').selectOption('price_desc');
