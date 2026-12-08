@@ -19,6 +19,10 @@ just up-detached --wait  # background stack for checks, without live sync
 - Mailpit (verification emails and development SMS): http://localhost:8025
 - Mono mock (order payments without a Mono token): http://localhost:8095
 
+Open the website on `localhost`. The API also accepts `http://127.0.0.1:5173`, so
+public pages load there too, but the sign-in cookie belongs to the `localhost` API
+and does not survive a reload on `127.0.0.1`.
+
 Source is copied into the images, and Compose Watch mirrors edits into the running
 containers. No host directory is bind-mounted, so host and container UIDs do not
 need to match. Changes under `frontend/` and `backend/` reload automatically;
