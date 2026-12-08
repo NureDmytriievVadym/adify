@@ -24,15 +24,17 @@ from adify_api.orders.creatives import (
     replacements_by_creative,
     work_start_blocker,
 )
-from adify_api.orders.fees import platform_fee, provider_payout
+from adify_api.orders.fees import fee_on, platform_fee, provider_payout
 from adify_api.orders.models import (
     ChangeRequestStatus,
     CreativeContent,
     Order,
     OrderStatus,
     PaymentContext,
+    PriceChangeStatus,
     ReplacementStatus,
 )
+from adify_api.orders.state_machine import PRICE_CHANGEABLE
 from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
 from adify_api.platform_settings.service import PlatformSettings
 
@@ -58,6 +60,33 @@ class ChangeRequestResponse(BaseModel):
     status: ChangeRequestStatus
     created_at: datetime
     answered_at: datetime | None
+
+
+class PriceChangeCreate(BaseModel):
+    """FR-045 (ADY-024): the new agreed price one participant proposes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    price_uah: Amount
+
+
+class PriceChangeResponse(BaseModel):
+    """ADY-024: a proposal and its answer. An accepted one is a line of the price history:
+    the old and new price, who proposed and who accepted it, and when."""
+
+    id: uuid.UUID
+    old_price_uah: Decimal
+    new_price_uah: Decimal
+    status: PriceChangeStatus
+    proposed_by: OwnerResponse
+    proposed_at: datetime
+    answered_by: OwnerResponse | None
+    answered_at: datetime | None
+    # What the provider would receive at the new price, with the order's commission.
+    provider_payout_uah: Decimal
+    # Set on acceptance: the difference the customer then had to pay, and what Mono refunded.
+    amount_due_uah: Decimal | None
+    refunded_uah: Decimal | None
 
 
 class DestinationLinkUpdate(BaseModel):
@@ -154,6 +183,24 @@ def start_deadline(order: Order, timeout_days: int) -> datetime | None:
         and order.work_started_at is None
     )
     return _utc(order.paid_at) + timedelta(days=timeout_days) if waiting else None
+
+
+def amount_due(order: Order) -> Decimal | None:
+    """FR-038, FR-045: what the customer pays now, if anything."""
+    if order.status != OrderStatus.AWAITING_PAYMENT:
+        return None
+    if order.payment_context == PaymentContext.ADDITIONAL:
+        return order.additional_amount_due
+    return order.price
+
+
+def price_change_blocker(order: Order) -> str | None:
+    """ADY-024: why nobody can propose or accept a price change now (FR-045, FR-051)."""
+    if order.status == OrderStatus.DISPUTED:
+        return "The price cannot change while the order is disputed; a moderator decides it."
+    if order.status not in PRICE_CHANGEABLE:
+        return "The price of an order that has ended cannot change."
+    return None
 
 
 class CheckResponse(BaseModel):
@@ -256,6 +303,14 @@ class OrderResponse(BaseModel):
     payment_context: PaymentContext
     payment_return_status: OrderStatus | None
     additional_amount_due: Decimal | None
+    # What the customer pays now: the price before the initial payment, the difference
+    # after an accepted increase, otherwise nothing.
+    amount_due_uah: Decimal | None
+    # ADY-024: price change proposals, oldest first; whether the viewer may propose one now,
+    # and why nobody can (a dispute or an ended order).
+    price_changes: list[PriceChangeResponse]
+    price_change_allowed: bool
+    price_change_blocker: str | None
     # FR-113: the commission fixed when the order was created, and what it means in UAH.
     commission_percent: Decimal
     platform_fee_uah: Decimal
@@ -342,6 +397,26 @@ class OrderResponse(BaseModel):
             payment_context=order.payment_context,
             payment_return_status=order.payment_return_status,
             additional_amount_due=order.additional_amount_due,
+            amount_due_uah=amount_due(order),
+            price_changes=[
+                PriceChangeResponse(
+                    id=c.id,
+                    old_price_uah=c.old_price,
+                    new_price_uah=c.new_price,
+                    status=c.status,
+                    proposed_by=public(c.proposed_by),
+                    proposed_at=c.proposed_at,
+                    answered_by=public(c.answered_by) if c.answered_by else None,
+                    answered_at=c.answered_at,
+                    provider_payout_uah=c.new_price - fee_on(c.new_price, order.commission_percent),
+                    amount_due_uah=c.amount_due,
+                    refunded_uah=c.refunded_amount,
+                )
+                for c in order.price_changes
+            ],
+            price_change_allowed=price_change_blocker(order) is None
+            and not any(c.status == PriceChangeStatus.PENDING for c in order.price_changes),
+            price_change_blocker=price_change_blocker(order),
             commission_percent=order.commission_percent,
             platform_fee_uah=platform_fee(order),
             provider_payout_uah=provider_payout(order),

@@ -141,7 +141,15 @@ def create_app(
         invoice = invoice_for(data.get("invoiceId"))
         if invoice["status"] not in ("hold", "success"):
             raise _error(400, "only a held or paid invoice can be canceled")
-        await change(invoice, "reversed", finalAmount=0)
+        # A charge can be refunded in part; a hold is always released in full.
+        charged = invoice.get("finalAmount", invoice["amount"])
+        amount = data.get("amount", charged)
+        if not isinstance(amount, int) or not 0 < amount <= charged:
+            raise _error(400, "invalid amount")
+        if invoice["status"] == "success" and amount < charged:
+            await change(invoice, "success", finalAmount=charged - amount)
+        else:
+            await change(invoice, "reversed", finalAmount=0)
         return {"status": "success", "createdDate": _now(), "modifiedDate": invoice["modifiedDate"]}
 
     @app.post("/api/merchant/invoice/remove")

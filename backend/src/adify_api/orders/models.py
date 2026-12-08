@@ -79,6 +79,18 @@ class ReplacementStatus(StrEnum):
     WITHDRAWN = "withdrawn"
 
 
+class PriceChangeStatus(StrEnum):
+    """FR-045 (ADY-024): one participant proposes a new price; the other accepts or declines."""
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    # The proposer took it back before an answer.
+    WITHDRAWN = "withdrawn"
+    # The order ended (done, canceled, or rejected) before anyone answered.
+    CLOSED = "closed"
+
+
 # FR-017: an order is active in any state other than canceled, rejected, or done.
 ACTIVE_ORDER_STATUSES = frozenset(OrderStatus) - {
     OrderStatus.DONE,
@@ -158,6 +170,12 @@ class Order(Base):
     change_requests: Mapped[list["ChangeRequest"]] = relationship(
         lazy="selectin",
         order_by="ChangeRequest.created_at",
+        cascade="all, delete-orphan",
+    )
+    # ADY-024: price change proposals and their answers, oldest first.
+    price_changes: Mapped[list["PriceChange"]] = relationship(
+        lazy="selectin",
+        order_by="PriceChange.proposed_at",
         cascade="all, delete-orphan",
     )
     # ADY-064: requests to replace a creative after work started, oldest first.
@@ -317,3 +335,40 @@ class ChangeRequest(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PriceChange(Base):
+    """FR-045 (ADY-024): a proposal to change the agreed price and its answer.
+
+    Either participant proposes; only the other one accepts or declines it, and one proposal
+    waits for an answer at a time. An accepted row is the price history: the old and new
+    price, who proposed and who accepted, when, and what it meant for the money. A refund is
+    what Mono returned after work started; the amount due is the difference the customer had
+    to pay after the change.
+    """
+
+    __tablename__ = "order_price_changes"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    old_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    new_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    status: Mapped[PriceChangeStatus] = mapped_column(
+        _enum(PriceChangeStatus, "price_change_status"), default=PriceChangeStatus.PENDING
+    )
+    proposed_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    proposed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    answered_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set on acceptance: the difference the customer then had to pay, and what Mono refunded.
+    amount_due: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    refunded_amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+
+    proposed_by: Mapped[Account] = relationship(foreign_keys=[proposed_by_id], lazy="selectin")
+    answered_by: Mapped[Account | None] = relationship(
+        foreign_keys=[answered_by_id], lazy="selectin"
+    )

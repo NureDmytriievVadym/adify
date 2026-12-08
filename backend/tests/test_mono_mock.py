@@ -138,3 +138,36 @@ async def test_a_removed_invoice_can_no_longer_be_paid(client, browser, webhooks
     assert [w.headers["X-Sign"] != "" for w in webhooks] == [True]
     with pytest.raises(MonoError):
         await client.remove_invoice(invoice_id)
+
+
+async def test_a_partial_finalize_and_a_partial_refund(client, browser):
+    """ADY-024: a lower price finalizes a hold for less and refunds part of a charge."""
+    invoice_id = await hold_invoice(client)
+    await browser.post(f"/pay/{invoice_id}", content="action=pay&card=4242424242424242")
+
+    await client.finalize_hold(invoice_id, Decimal("1200.00"))
+    refunded = await client.cancel_invoice(invoice_id, Decimal("200.00"))
+
+    assert refunded["status"] == "success"
+    status = await client.invoice_status(invoice_id)
+    assert [status["status"], status["finalAmount"]] == ["success", 100000]
+    with pytest.raises(MonoError):
+        await client.cancel_invoice(invoice_id, Decimal("1000.01"))
+    await client.cancel_invoice(invoice_id, Decimal("1000.00"))
+    assert (await client.invoice_status(invoice_id))["status"] == "reversed"
+
+
+async def test_a_debit_invoice_is_charged_at_once(client, browser):
+    """ADY-024: the difference after work started is a debit, not a hold."""
+    created = await client.create_hold_invoice(
+        amount=Decimal("500.00"),
+        reference="order-1",
+        destination="Adify order: banner",
+        redirect_url=REDIRECT,
+        webhook_url=WEBHOOK,
+        debit=True,
+    )
+
+    await browser.post(f"/pay/{created['invoiceId']}", content="action=pay&card=4242424242424242")
+
+    assert (await client.invoice_status(created["invoiceId"]))["status"] == "success"

@@ -14,6 +14,7 @@ from adify_api.api.v1.moderation import router as moderation_router
 from adify_api.api.v1.orders import router as orders_router
 from adify_api.api.v1.payments import router as payments_router
 from adify_api.api.v1.platform_settings import router as platform_settings_router
+from adify_api.api.v1.price_changes import router as price_changes_router
 from adify_api.api.v1.reviews import router as reviews_router
 from adify_api.api.v1.sanctions import router as sanctions_router
 from adify_api.api.v1.staff import router as staff_router
@@ -31,6 +32,7 @@ router.include_router(messages_router)
 router.include_router(moderation_router)
 router.include_router(orders_router)
 router.include_router(disputes_router)
+router.include_router(price_changes_router)
 router.include_router(payments_router)
 router.include_router(platform_settings_router)
 router.include_router(categories_router)

@@ -29,6 +29,8 @@ class FakeMono:
         self.statuses: dict[str, dict] = {}
         self.finalized: list[tuple[str, Decimal]] = []
         self.canceled: list[str] = []
+        # ADY-024: partial refunds of a charge after a lower price.
+        self.refunds: list[tuple[str, Decimal]] = []
         self.removed: list[str] = []
         self.down = False
 
@@ -45,10 +47,13 @@ class FakeMono:
         self.finalized.append((invoice_id, amount))
         return {"status": "success"}
 
-    async def cancel_invoice(self, invoice_id: str) -> dict:
+    async def cancel_invoice(self, invoice_id: str, amount: Decimal | None = None) -> dict:
         if self.down:
             raise MonoError("Mono answered 500")
-        self.canceled.append(invoice_id)
+        if amount is None:
+            self.canceled.append(invoice_id)
+        else:
+            self.refunds.append((invoice_id, amount))
         return {"status": "success"}
 
     async def remove_invoice(self, invoice_id: str) -> dict:
