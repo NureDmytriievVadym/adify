@@ -14,6 +14,7 @@ import adify_api.listings.models  # noqa: F401
 import adify_api.orders.models  # noqa: F401
 import adify_api.payments.models  # noqa: F401
 import adify_api.platform_settings.models  # noqa: F401
+import adify_api.sanctions.models  # noqa: F401
 import adify_api.validation_rules.models  # noqa: F401
 import adify_api.verification.models  # noqa: F401
 from adify_api.core.config import get_settings
