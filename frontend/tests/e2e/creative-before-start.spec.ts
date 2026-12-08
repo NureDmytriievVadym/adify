@@ -200,7 +200,8 @@ test('an order whose requirements ask for no creative starts without one', async
   const { calls } = await mockApi(page, { viewer: 'provider', requiresCreatives: false });
   await page.goto(`/orders/${ORDER_ID}`);
 
-  await expect(page.getByRole('heading', { name: 'Creatives' })).toHaveCount(0);
+  const creatives = page.getByRole('region', { name: 'Creatives' });
+  await expect(creatives.getByText('Creatives are optional for this order.')).toBeVisible();
   await expect(page.getByText(BLOCKER)).toHaveCount(0);
   await page.getByRole('button', { name: 'Start work' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Start work' }).click();

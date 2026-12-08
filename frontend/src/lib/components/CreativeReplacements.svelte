@@ -1,5 +1,6 @@
 <script lang="ts">
   import ConfirmDialog, { type Confirmation } from './ConfirmDialog.svelte';
+  import CreativePreview from './CreativePreview.svelte';
   import CreativeReport from './CreativeReport.svelte';
   import Icon from './Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
@@ -13,6 +14,7 @@
     type CreativeReplacement,
     type Order,
   } from '#lib/orders/api.ts';
+  import { hasPreview } from '#lib/orders/preview.ts';
 
   // ADY-064 (FR-044, FR-120, FR-121): after work starts the customer may propose a new
   // creative for one in effect. It is checked like an upload and replaces nothing until the
@@ -161,6 +163,9 @@
         <span>{formatMoment(pending.requested_at)}</span>
       </div>
       {@render proposal(pending)}
+      {#if !blocker && hasPreview(order, pending)}
+        <CreativePreview {order} item={pending} label="Preview of the proposed creative" />
+      {/if}
       <details>
         <summary>Validation report</summary>
         <CreativeReport checks={pending.report} />

@@ -49,13 +49,18 @@ seed *args:
 bootstrap-admin *args:
     docker compose exec -e ADIFY_BOOTSTRAP_PASSWORD="${ADIFY_BOOTSTRAP_PASSWORD:-}" backend python -m adify_api.bootstrap_admin {{args}}
 
-# FR-132: cancel paid orders not started within the administrator's start timeout
-# (7 days by default, FR-113) and release their Mono holds.
-# A deployment schedules it daily with cron; `--now 2026-12-01` replays a later date.
+# FR-048–FR-050, FR-132: unpaid, review, and start timeouts. A deployment schedules the
+# job daily with cron; `--now 2026-12-04T12:00:00+00:00` replays a later date.
 order-timeouts *args:
     docker compose exec -T backend python -m adify_api.jobs --job orders {{args}}
 
-# All scheduled jobs; extra args go to the CLI. Use `--job date`, `--job inactivity`,
-# or `--job listings` to run only the listing rules (FR-021–FR-023).
+# ADY-066: send failed notification emails again once their retry time has come
+# (after 5, 15, 60, and 240 minutes, then give up). A deployment runs it every few minutes.
+notification-emails *args:
+    docker compose exec -T backend python -m adify_api.jobs --job notifications {{args}}
+
+# All scheduled jobs; extra args go to the CLI. Use `--job unpaid`, `--job review`, or
+# `--job start` for one order timeout, and `--job date`, `--job inactivity`, or
+# `--job listings` for the listing rules (FR-021–FR-023).
 jobs *args:
     docker compose exec -T backend python -m adify_api.jobs {{args}}

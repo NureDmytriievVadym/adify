@@ -1,11 +1,19 @@
 import logging
+import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from adify_api.accounts.schemas import AccountResponse, ErrorResponse, RegistrationRequest
+from adify_api.accounts.models import Account
+from adify_api.accounts.schemas import (
+    AccountResponse,
+    ErrorResponse,
+    PublicAccountResponse,
+    RegistrationRequest,
+)
 from adify_api.accounts.service import RegistrationError, register_account
 from adify_api.auth.dependencies import CurrentAccount
 from adify_api.core.db import get_session
@@ -67,3 +75,33 @@ async def _deliver_welcome_code(account, code: str) -> None:
 async def me(account: CurrentAccount) -> AccountResponse:
     """The signed-in account's own profile (FR-009)."""
     return AccountResponse.model_validate(account)
+
+
+@router.get("/{identifier}/public", response_model=PublicAccountResponse)
+async def public_profile(
+    identifier: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PublicAccountResponse:
+    try:
+        account_id = uuid.UUID(identifier)
+    except ValueError:
+        account = await session.scalar(select(Account).where(Account.public_slug == identifier))
+    else:
+        account = await session.get(Account, account_id)
+    if account is None or account.role.value not in {"customer", "provider"}:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=[
+                {
+                    "loc": ["path", "identifier"],
+                    "msg": "Profile not found.",
+                    "type": "not_found",
+                }
+            ],
+        )
+    return PublicAccountResponse(
+        id=account.id,
+        display_name=account.display_name,
+        public_slug=account.public_slug,
+        role=account.role,
+    )

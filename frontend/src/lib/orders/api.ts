@@ -15,6 +15,7 @@ export type OrderStatus =
 
 interface Party {
   id: string;
+  public_slug?: string | null;
   display_name: string;
   role: 'customer' | 'provider';
 }
@@ -151,7 +152,12 @@ export interface Order {
   canceled_at: string | null;
   // ADY-056: no_validated_creative is a start timeout while a required creative was missing.
   cancel_reason:
-    'start_timeout' | 'no_validated_creative' | 'customer_canceled' | 'provider_rejected' | null;
+    | 'start_timeout'
+    | 'unpaid_timeout'
+    | 'no_validated_creative'
+    | 'customer_canceled'
+    | 'provider_rejected'
+    | null;
   // FR-040–FR-044: the latest submission, acceptance, and change requests, oldest first.
   review_started_at: string | null;
   completed_at: string | null;
@@ -209,14 +215,15 @@ export const formatDay = (day: string) =>
     new Date(`${day}T00:00:00`),
   );
 
-async function request<T>(
+export async function request<T>(
   path: string,
   body?: object | FormData,
   method = body ? 'POST' : 'GET',
+  fetchRequest: typeof fetch = fetch,
 ): Promise<OrderResult<T>> {
   const isForm = body instanceof FormData;
   try {
-    const response = await fetch(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
+    const response = await fetchRequest(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${session.accessToken}`,
@@ -235,13 +242,16 @@ async function request<T>(
   }
 }
 
-export const fetchChatOrders = (chatId: string) => request<Order[]>(`/chats/${chatId}/orders`);
-export const fetchOrder = (id: string) => request<Order>(`/orders/${id}`);
+export const fetchChatOrders = (chatId: string, fetchRequest: typeof fetch = fetch) =>
+  request<Order[]>(`/chats/${chatId}/orders`, undefined, undefined, fetchRequest);
+export const fetchOrder = (id: string, fetchRequest: typeof fetch = fetch) =>
+  request<Order>(`/orders/${id}`, undefined, undefined, fetchRequest);
 
 // FR-038: the API answers with Mono's payment page; an open invoice is reused.
 export const startPayment = (orderId: string) => request<Payment>(`/orders/${orderId}/payment`, {});
 // Reading the payment also syncs it from Mono, so it works where webhooks cannot arrive.
-export const fetchPayment = (orderId: string) => request<Payment>(`/orders/${orderId}/payment`);
+export const fetchPayment = (orderId: string, fetchRequest: typeof fetch = fetch) =>
+  request<Payment>(`/orders/${orderId}/payment`, undefined, undefined, fetchRequest);
 // FR-039: the provider starts a paid order; Mono charges the held funds.
 export const startWork = (orderId: string) => request<Order>(`/orders/${orderId}/start`, {});
 // FR-046, FR-047: before work starts the customer cancels or the provider rejects; Mono
