@@ -33,7 +33,7 @@ cron; `--job all` includes it. The inactivity job no longer resends notices itse
 
 ## Persistence
 
-Migration `0024` adds `notifications.next_email_at` (indexed). Emails that had already failed
+Migration `0032` adds `notifications.next_email_at` (indexed). Emails that had already failed
 are due at once after the upgrade.
 
 ## Web
