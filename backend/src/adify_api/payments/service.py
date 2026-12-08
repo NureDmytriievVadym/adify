@@ -13,8 +13,9 @@ from adify_api.notifications import events
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import Order, OrderStatus, PaymentContext
 from adify_api.orders.state_machine import OrderAction, check_transition
-from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
+from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus, RefundStatus
 from adify_api.payments.mono import MonoClient, MonoError
+from adify_api.payments.refunds import apply_refund_updates
 from adify_api.platform_settings.service import current_settings
 
 logger = logging.getLogger(__name__)
@@ -127,14 +128,23 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
     )
     if payment is None:
         return None
+    # ADY-029: the card Mono charged, and the progress of refunds, which only move forward.
+    masked = (data.get("paymentInfo") or {}).get("maskedPan")
+    if isinstance(masked, str) and masked:
+        payment.masked_pan = masked[:32]
+    order = await session.get(Order, payment.order_id)
+    if order is not None:
+        apply_refund_updates(order, payment, data)
     modified = _parse_time(data.get("modifiedDate"))
     applied = _aware(payment.provider_modified_at)
     if applied and modified and modified <= applied:
+        await session.commit()
         return payment
     try:
         status = PaymentStatus(data.get("status"))
     except ValueError:
         logger.warning("Unknown Mono status %r for %s", data.get("status"), payment.invoice_id)
+        await session.commit()
         return payment
 
     payment.status = status
@@ -142,7 +152,6 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
     payment.provider_modified_at = modified
     paid: Order | None = None
     if status == PaymentStatus.HOLD:
-        order = await session.get(Order, payment.order_id)
         if order is not None and order.status == OrderStatus.AWAITING_PAYMENT:
             # FR-038, FR-045: the initial hold moves the order to paid; an additional
             # payment returns it to the state recorded when the increase was accepted.
@@ -183,3 +192,22 @@ async def sync_payment(session: AsyncSession, order: Order, mono: MonoClient | N
         except MonoError as error:
             logger.warning("Mono status for invoice %s failed: %s", payment.invoice_id, error)
     return payment
+
+
+async def sync_refunds(session: AsyncSession, order: Order, mono: MonoClient | None) -> None:
+    """ADY-029: refresh the order's pending refunds from Mono's status API.
+
+    Covers environments Mono's webhook cannot reach, such as localhost. A Mono failure only
+    leaves the refunds pending until the next look.
+    """
+    pending = {r.payment_id for r in order.refunds if r.status == RefundStatus.PENDING}
+    if not pending or mono is None:
+        return
+    for payment_id in sorted(pending):
+        payment = await session.get(Payment, payment_id)
+        if payment is None:
+            continue
+        try:
+            await apply_invoice_update(session, await mono.invoice_status(payment.invoice_id))
+        except MonoError as error:
+            logger.warning("Mono status for invoice %s failed: %s", payment.invoice_id, error)

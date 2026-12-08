@@ -19,6 +19,10 @@ just up-detached --wait  # background stack for checks, without live sync
 - Mailpit (verification emails and development SMS): http://localhost:8025
 - Mono mock (order payments without a Mono token): http://localhost:8095
 
+Open the website on `localhost`. The API also accepts `http://127.0.0.1:5173`, so
+public pages load there too, but the sign-in cookie belongs to the `localhost` API
+and does not survive a reload on `127.0.0.1`.
+
 Source is copied into the images, and Compose Watch mirrors edits into the running
 containers. No host directory is bind-mounted, so host and container UIDs do not
 need to match. Changes under `frontend/` and `backend/` reload automatically;
@@ -147,7 +151,7 @@ justfile         Developer commands
 Start with [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md),
 [story #1](docs/story-01.md), [story #3](docs/story-03.md),
 [story #4](docs/story-04.md), [story #7](docs/story-07.md),
-[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #65](docs/story-65.md), [story #66](docs/story-66.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md),
+[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #65](docs/story-65.md), [story #66](docs/story-66.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md), [story #29](docs/story-29.md),
 [listings ADY-008–010](docs/story-08-10.md),
 [editing listings](docs/story-edit-listing.md),
 [password reset](docs/story-password-reset.md),
