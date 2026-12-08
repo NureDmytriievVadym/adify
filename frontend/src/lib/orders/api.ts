@@ -1,7 +1,7 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { PlacementPreset } from '#lib/catalog/categories.svelte.ts';
-import type { ListingType, Spec } from '#lib/listings/api.ts';
+import { formatSize, type ListingType, type Spec } from '#lib/listings/api.ts';
 
 export type OrderStatus =
   | 'awaiting_payment'
@@ -66,6 +66,34 @@ export interface Creative {
   report: CreativeCheck[];
   url: string | null;
   created_at: string;
+  // ADY-064: set once a replacement both participants agreed on superseded this version.
+  replaced_at: string | null;
+  replaced_by_version: number | null;
+}
+
+// ADY-064: the customer proposes a new creative for one in effect; the provider must agree.
+export interface CreativeReplacement {
+  id: string;
+  creative_id: string;
+  creative_version: number;
+  reason: string | null;
+  text: string | null;
+  filename: string | null;
+  content_type: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  report: CreativeCheck[];
+  url: string | null;
+  status: 'pending' | 'agreed' | 'declined' | 'withdrawn';
+  requested_by: Party;
+  requested_at: string;
+  answered_by: Party | null;
+  answered_at: string | null;
+  // When both participants had agreed and the replacement took effect.
+  agreed_at: string | null;
+  new_version: number | null;
 }
 
 export interface CreativeUpload {
@@ -98,6 +126,11 @@ export interface Order {
   // FR-120: creatives that passed validation, and whether the viewer may add more.
   creatives: Creative[];
   creative_upload_allowed: boolean;
+  // ADY-064: replacement requests, oldest first; whether the viewer can request one now, and
+  // why nobody can (a dispute).
+  creative_replacements: CreativeReplacement[];
+  creative_replacement_allowed: boolean;
+  creative_replacement_blocker: string | null;
   listing: { id: string; title: string; type: ListingType };
   // FR-126: the customer's https link and the UTM tracking link the API builds from it.
   destination_url: string | null;
@@ -280,6 +313,29 @@ export function uploadCreative(orderId: string, file: File | null, text: string)
   return request<CreativeUpload>(`/orders/${orderId}/creatives`, form);
 }
 
+// ADY-064: a proposal for a creative in effect, checked like an upload; it is kept only if
+// it passes, and replaces nothing until the provider agrees.
+export function requestCreativeReplacement(
+  orderId: string,
+  creativeId: string,
+  file: File | null,
+  text: string,
+  reason: string,
+) {
+  const form = new FormData();
+  form.set('creative_id', creativeId);
+  if (file) form.set('file', file);
+  if (text.trim()) form.set('text', text.trim());
+  if (reason.trim()) form.set('reason', reason.trim());
+  return request<CreativeUpload>(`/orders/${orderId}/creative-replacements`, form);
+}
+
+export const answerCreativeReplacement = (orderId: string, replacementId: string, agree: boolean) =>
+  request<Order>(
+    `/orders/${orderId}/creative-replacements/${replacementId}/${agree ? 'agree' : 'decline'}`,
+    {},
+  );
+
 /** Order files require the bearer token, so a plain anchor cannot open them. */
 export async function downloadOrderFile(file: {
   url: string;
@@ -300,6 +356,22 @@ export async function downloadOrderFile(file: {
   } catch {
     return { ok: false, message: 'Adify is unreachable. Try again in a moment.' };
   }
+}
+
+// The measured size, dimensions, and duration of a creative or a proposed replacement.
+export function creativeMeasure(item: {
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+}) {
+  return [
+    item.size === null ? null : formatSize(item.size),
+    item.width ? `${item.width}×${item.height} px` : null,
+    item.duration_seconds ? `${item.duration_seconds} s` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 // Times such as the start deadline are shown in the viewer's own zone.

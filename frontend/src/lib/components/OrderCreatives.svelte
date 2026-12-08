@@ -1,8 +1,10 @@
 <script lang="ts">
+  import CreativeReplacements from './CreativeReplacements.svelte';
+  import CreativeReport from './CreativeReport.svelte';
   import Icon from './Icon.svelte';
   import { presetIsEmpty, presetSummary } from '#lib/catalog/categories.svelte.ts';
-  import { formatSize } from '#lib/listings/api.ts';
   import {
+    creativeMeasure,
     downloadOrderFile,
     formatMoment,
     uploadCreative,
@@ -62,27 +64,7 @@
     const result = await downloadOrderFile({ url: creative.url, filename: creative.filename });
     if (!result.ok) message = result.message;
   }
-
-  const measured = (creative: Creative) =>
-    [
-      creative.size === null ? null : formatSize(creative.size),
-      creative.width ? `${creative.width}×${creative.height} px` : null,
-      creative.duration_seconds ? `${creative.duration_seconds} s` : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
 </script>
-
-{#snippet report(checks: CreativeCheck[])}
-  <ul class="creative-report">
-    {#each checks as check (check.name)}
-      <li class:failed={!check.passed}>
-        <strong>{check.passed ? 'Passed' : 'Failed'}: {check.label}</strong>
-        <span>{check.actual}, allowed {check.allowed}</span>
-      </li>
-    {/each}
-  </ul>
-{/snippet}
 
 {#if allowed || required || creatives.length}
   <h2 class="account-title" id="creatives">Creatives</h2>
@@ -96,23 +78,30 @@
   {#if creatives.length}
     <ol class="evidence-list">
       {#each creatives as creative (creative.id)}
-        <li class="evidence-item">
+        <li class="evidence-item" class:creative-replaced={creative.replaced_at}>
           <div class="evidence-meta">
             <strong>Version {creative.version}</strong>
             <span>{formatMoment(creative.created_at)}</span>
           </div>
+          {#if creative.replaced_at}
+            <p class="creative-replaced-note">
+              Replaced by version {creative.replaced_by_version} on {formatMoment(
+                creative.replaced_at,
+              )}, with both participants’ agreement.
+            </p>
+          {/if}
           {#if creative.filename}
             <p class="creative-file">
               <button type="button" class="text-button" onclick={() => download(creative)}
                 >{creative.filename}</button
               >
-              <span>{measured(creative)}</span>
+              <span>{creativeMeasure(creative)}</span>
             </p>
           {/if}
           {#if creative.text}<p class="evidence-note">{creative.text}</p>{/if}
           <details>
             <summary>Validation report</summary>
-            {@render report(creative.report)}
+            <CreativeReport checks={creative.report} />
           </details>
         </li>
       {/each}
@@ -160,7 +149,9 @@
             : 'The creative was rejected and not saved. Fix the failed checks and upload again.'}</strong
         >
       </p>
-      {#if !outcome.accepted}{@render report(outcome.report)}{/if}
+      {#if !outcome.accepted}<CreativeReport checks={outcome.report} />{/if}
     </div>
   {/if}
+
+  <CreativeReplacements {order} {onchange} />
 {/if}
