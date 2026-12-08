@@ -1,3 +1,4 @@
+import { orderHref } from '#lib/routing/record-paths.ts';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -137,7 +138,7 @@ test('returning from Mono after a hold shows the order paid', async ({ page }) =
     status: 'paid',
     payment: { status: 'hold' },
   });
-  await page.goto(`/orders/${ORDER_ID}?payment=return`);
+  await page.goto(`${orderHref(ORDER_ID)}?payment=return`);
 
   await expect(page.locator('.order-state')).toHaveText('Paid');
   await expect(

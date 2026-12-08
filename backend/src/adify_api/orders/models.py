@@ -36,9 +36,11 @@ class OrderStatus(StrEnum):
 
 
 class CancelReason(StrEnum):
-    """Why an order ended before work started (FR-046, FR-047, FR-132)."""
+    """Why an order ended before work started (FR-046, FR-047, FR-048, FR-132)."""
 
     START_TIMEOUT = "start_timeout"
+    # ADY-027: no initial payment within the administrator's unpaid-order timeout.
+    UNPAID_TIMEOUT = "unpaid_timeout"
     # ADY-056: the start timeout passed while the order still had no validated creative, so
     # the provider could not start (FR-124); the customer did not supply one in time.
     NO_VALIDATED_CREATIVE = "no_validated_creative"
@@ -46,6 +48,13 @@ class CancelReason(StrEnum):
     CUSTOMER_CANCELED = "customer_canceled"
     # ADY-026: the provider rejected; the order is rejected.
     PROVIDER_REJECTED = "provider_rejected"
+
+
+class PaymentContext(StrEnum):
+    """SRS §3.4.4, A.1: awaiting payment for the initial amount or for a price increase."""
+
+    INITIAL = "initial"
+    ADDITIONAL = "additional"
 
 
 class ChangeRequestStatus(StrEnum):
@@ -98,6 +107,17 @@ class Order(Base):
     status: Mapped[OrderStatus] = mapped_column(
         _enum(OrderStatus, "order_status"), default=OrderStatus.AWAITING_PAYMENT
     )
+    # FR-045, FR-053: whether the current awaiting-payment state is the initial payment or
+    # the difference after an accepted price increase.
+    payment_context: Mapped[PaymentContext] = mapped_column(
+        _enum(PaymentContext, "payment_context"), default=PaymentContext.INITIAL
+    )
+    # FR-045: the state to return to after the additional payment is confirmed.
+    payment_return_status: Mapped[OrderStatus | None] = mapped_column(
+        _enum(OrderStatus, "order_payment_return_status")
+    )
+    # FR-045: the part of an accepted increase still to be paid; null when nothing is due.
+    additional_amount_due: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     details: Mapped[str] = mapped_column(Text, default="")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     # FR-113: the platform commission when the order was created; later setting changes never

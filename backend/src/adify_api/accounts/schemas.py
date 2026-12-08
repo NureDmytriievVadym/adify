@@ -86,6 +86,7 @@ class AccountResponse(BaseModel):
 
     id: uuid.UUID
     display_name: str
+    public_slug: str | None
     email: str
     phone: str
     role: AccountRole
@@ -93,6 +94,13 @@ class AccountResponse(BaseModel):
     email_verified: bool
     phone_verified: bool
     created_at: datetime
+
+
+class PublicAccountResponse(BaseModel):
+    id: uuid.UUID
+    display_name: str
+    public_slug: str | None
+    role: Literal["customer", "provider"]
 
 
 class FieldError(BaseModel):

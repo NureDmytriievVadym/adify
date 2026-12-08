@@ -33,7 +33,7 @@
     },
   ];
 
-  const moderation = [
+  const moderation: { title: string; text: string; href?: string }[] = [
     {
       title: 'Reports',
       text: 'Review reported listings, reviews, messages, and accounts, and update each report status.',
@@ -45,6 +45,7 @@
     {
       title: 'Account actions',
       text: 'Warn or suspend an account, or ban it permanently.',
+      href: '/staff/accounts',
     },
     {
       title: 'Disputes',
@@ -97,7 +98,10 @@
       <ul class="staff-access">
         {#each moderation as item (item.title)}
           <li>
-            <h3>{item.title}</h3>
+            <h3>
+              {#if item.href}<a class="text-link" href={item.href}>{item.title}</a
+                >{:else}{item.title}{/if}
+            </h3>
             <p>{item.text}</p>
           </li>
         {/each}
