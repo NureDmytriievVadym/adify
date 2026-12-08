@@ -2,6 +2,7 @@ import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { PlacementPreset } from '#lib/catalog/categories.svelte.ts';
 import { formatSize, type ListingType, type Spec } from '#lib/listings/api.ts';
+import { formatUah } from '#lib/listings/catalog.ts';
 
 export type OrderStatus =
   | 'awaiting_payment'
@@ -104,11 +105,40 @@ export interface CreativeUpload {
   order: Order;
 }
 
+// ADY-024 (FR-045): a proposal to change the agreed price and its answer. An accepted one is a
+// line of the price history.
+export interface PriceChange {
+  id: string;
+  old_price_uah: string;
+  new_price_uah: string;
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'closed';
+  proposed_by: Party;
+  proposed_at: string;
+  answered_by: Party | null;
+  answered_at: string | null;
+  // What the provider would receive at the new price, with the order's commission.
+  provider_payout_uah: string;
+  // Set on acceptance: the difference the customer then had to pay, and what Mono refunded.
+  amount_due_uah: string | null;
+  refunded_uah: string | null;
+}
+
 export interface Order {
   id: string;
   status: OrderStatus;
   details: string;
   price_uah: string;
+  // FR-045: awaiting the initial amount or the difference after an accepted increase, and the
+  // state the order returns to once the difference is paid.
+  payment_context: 'initial' | 'additional';
+  payment_return_status: OrderStatus | null;
+  additional_amount_due: string | null;
+  // What the customer pays now, if anything.
+  amount_due_uah: string | null;
+  // ADY-024: proposals oldest first; whether the viewer may propose now, and why nobody can.
+  price_changes: PriceChange[];
+  price_change_allowed: boolean;
+  price_change_blocker: string | null;
   // FR-113: the commission fixed when the order was created, and what it means in UAH.
   commission_percent: string;
   platform_fee_uah: string;
@@ -269,6 +299,46 @@ export const answerChangeRequest = (orderId: string, requestId: string, agree: b
     `/orders/${orderId}/change-requests/${requestId}/${agree ? 'agree' : 'decline'}`,
     {},
   );
+
+// ADY-024 (FR-045): either participant proposes a price; the other accepts or declines it, and
+// the proposer can withdraw it while it waits.
+export const proposePriceChange = (orderId: string, price: string) =>
+  request<Order>(`/orders/${orderId}/price-changes`, { price_uah: price.trim() });
+export const answerPriceChange = (
+  orderId: string,
+  changeId: string,
+  verb: 'accept' | 'decline' | 'withdraw',
+) => request<Order>(`/orders/${orderId}/price-changes/${changeId}/${verb}`, {});
+
+// Mirrors the API rules: a positive UAH amount with at most two decimals, not the current one.
+export function validatePrice(value: string, current: string): string | null {
+  const text = value.trim();
+  const price = Number(text);
+  if (!text || !Number.isFinite(price) || price <= 0) return 'Enter the new price in UAH.';
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return 'Use at most two decimals, for example 3500.50.';
+  if (price > 99_999_999.99) return 'The price can be at most 99,999,999.99 UAH.';
+  if (price === Number(current)) return 'Propose a price different from the agreed one.';
+  return null;
+}
+
+// What accepting a proposal does to the money, so the confirmation can say it (FR-045).
+export function priceChangeEffect(order: Order, change: PriceChange): string {
+  const next = Number(change.new_price_uah);
+  const difference = next - Number(change.old_price_uah);
+  const additional = order.payment_context === 'additional';
+  if (order.status === 'awaiting_payment' && !additional)
+    return `The customer will pay ${formatUah(next)} instead of ${formatUah(Number(order.price_uah))}.`;
+  const returnTo = statusLabel[order.payment_return_status ?? order.status].toLowerCase();
+  if (difference > 0) {
+    const due = difference + (additional ? Number(order.additional_amount_due ?? 0) : 0);
+    return `The order waits for the customer to pay the difference of ${formatUah(due)} through Mono, then returns to “${returnTo}”.`;
+  }
+  if (additional)
+    return 'What the customer still owes is counted again from the new price; if nothing is left to pay, the order returns to its state.';
+  if (order.work_started_at)
+    return `Mono refunds ${formatUah(-difference)} of the charge to the customer.`;
+  return `When work starts, Mono charges ${formatUah(next)} and releases the rest of the held funds.`;
+}
 
 // FR-126: only https links of up to 2,048 characters; an empty value removes the link.
 export const MAX_DESTINATION_LENGTH = 2048;
