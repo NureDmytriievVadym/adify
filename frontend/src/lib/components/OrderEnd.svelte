@@ -87,7 +87,10 @@
 {:else if order.status === 'canceled' || order.status === 'rejected'}
   <h2 class="account-title">{order.status === 'rejected' ? 'Rejected' : 'Canceled'}</h2>
   <p class="field-hint" role="status">
-    {#if order.cancel_reason === 'start_timeout'}
+    {#if order.cancel_reason === 'no_validated_creative'}
+      Canceled{on}: no creative passed validation before the start deadline, so work could not
+      start. Mono released the held funds to the customer.
+    {:else if order.cancel_reason === 'start_timeout'}
       Canceled{on}: the provider did not start work in time. Mono released the held funds to the
       customer.
     {:else if order.cancel_reason === 'provider_rejected'}

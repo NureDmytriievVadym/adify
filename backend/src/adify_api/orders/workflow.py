@@ -199,6 +199,9 @@ async def cancel_unstarted_orders(
     The timeout is the administrator's setting in effect at this run (FR-113). An order
     whose hold Mono does not release is left paid, logged, and retried on the next run;
     Mono itself cancels a hold after 9 days.
+
+    An order that still waits for a validated creative could not be started by the provider
+    (FR-124), so it is canceled with ``no_validated_creative`` rather than ``start_timeout``.
     """
     now = now or datetime.now(UTC)
     timeout = (await current_settings(session)).paid_order_start_timeout_days
@@ -210,6 +213,11 @@ async def cancel_unstarted_orders(
     )
     canceled = []
     for order in list(due):
+        reason = (
+            CancelReason.NO_VALIDATED_CREATIVE
+            if work_start_blocker(order)
+            else CancelReason.START_TIMEOUT
+        )
         try:
             await _release_funds(session, order, mono)
         except MonoError as error:
@@ -218,8 +226,8 @@ async def cancel_unstarted_orders(
             continue
         order.status = OrderStatus.CANCELED
         order.canceled_at = now
-        order.cancel_reason = CancelReason.START_TIMEOUT
+        order.cancel_reason = reason
         await session.commit()
-        logger.info("Canceled order %s: work did not start in time", order.id)
+        logger.info("Canceled order %s: work did not start in time (%s)", order.id, reason)
         canceled.append(order)
     return canceled

@@ -38,7 +38,7 @@ posts, stream ads, or in-app mobile ads** records `requires_creatives: true`: th
 customer's own banner, post, or overlay is published. Sponsored articles, video
 integrations, ad requests, and categories added by an administrator do not require one, and
 orders created earlier are unchanged. A required order cannot be started until it has a
-validated creative.
+validated creative ([story #56](story-56.md)).
 
 ## API
 

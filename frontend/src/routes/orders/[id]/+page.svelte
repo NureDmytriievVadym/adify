@@ -226,6 +226,17 @@
             onclick={() => confirmStart(order)}
             >{starting ? 'Starting work…' : 'Start work'} <Icon name="arrow" /></button
           >
+        {:else if order.work_start_blocker && order.customer.id === session.account?.id}
+          <p class="form-alert" id="start-blocker" role="status">
+            {order.work_start_blocker}. The provider can start work only after you attach a creative
+            that passes validation. <a href="#creatives">Attach a creative</a>
+          </p>
+          {#if order.start_deadline}
+            <p class="field-hint">
+              Attach it before {formatMoment(order.start_deadline)}. Otherwise the order is canceled
+              and Mono releases the held funds.
+            </p>
+          {/if}
         {:else}
           <p class="field-hint">
             Waiting for the provider to start work{order.start_deadline

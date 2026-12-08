@@ -85,7 +85,7 @@
 {/snippet}
 
 {#if allowed || required || creatives.length}
-  <h2 class="account-title">Creatives</h2>
+  <h2 class="account-title" id="creatives">Creatives</h2>
   <p class="field-hint">
     {required
       ? 'Work can start only after a creative passes validation.'
