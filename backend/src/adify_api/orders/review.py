@@ -12,7 +12,14 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
-from adify_api.orders.models import ChangeRequest, ChangeRequestStatus, Order, OrderStatus
+from adify_api.orders.creatives import pending_replacement
+from adify_api.orders.models import (
+    ChangeRequest,
+    ChangeRequestStatus,
+    Order,
+    OrderStatus,
+    ReplacementStatus,
+)
 from adify_api.orders.service import OrderError
 
 
@@ -55,6 +62,10 @@ async def accept_work(session: AsyncSession, order: Order, account: Account) -> 
     if pending := pending_change_request(order):
         pending.status = ChangeRequestStatus.WITHDRAWN
         pending.answered_at = now
+    # ADY-064: a done order takes no more replacements; an unanswered one is closed.
+    if replacement := pending_replacement(order):
+        replacement.status = ReplacementStatus.WITHDRAWN
+        replacement.answered_at = now
     order.status = OrderStatus.DONE
     order.completed_at = now
     await session.commit()
