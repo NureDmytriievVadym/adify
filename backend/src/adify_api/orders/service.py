@@ -8,6 +8,7 @@ from adify_api.accounts.models import Account
 from adify_api.chats.models import Chat
 from adify_api.listings.models import Listing
 from adify_api.listings.service import ListingError, ensure_accepts_orders
+from adify_api.notifications import events
 from adify_api.orders.creatives import snapshot_requires_creatives
 from adify_api.orders.models import Order, OrderStage, OrderStatus
 from adify_api.orders.schemas import OrderCreate
@@ -76,6 +77,7 @@ async def create_order(
     session.add(order)
     await session.commit()
     await session.refresh(order)
+    await events.order_created(session, order=order, listing=listing.title, owner=account)
     return order
 
 

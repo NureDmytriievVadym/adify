@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -8,9 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.core.config import get_settings
+from adify_api.notifications import events
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
 from adify_api.payments.mono import MonoClient, MonoError
+from adify_api.platform_settings.service import current_settings
 
 logger = logging.getLogger(__name__)
 
@@ -119,12 +121,22 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
     payment.status = status
     payment.failure_reason = data.get("failureReason")
     payment.provider_modified_at = modified
+    paid: Order | None = None
     if status == PaymentStatus.HOLD:
         order = await session.get(Order, payment.order_id)
         if order is not None and order.status == OrderStatus.AWAITING_PAYMENT:
             order.status = OrderStatus.PAID
             order.paid_at = datetime.now(UTC)
+            paid = order
     await session.commit()
+    if paid is not None:
+        timeout = (await current_settings(session)).paid_order_start_timeout_days
+        await events.order_paid(
+            session,
+            order=paid,
+            listing=events.title_of(paid),
+            start_by=paid.paid_at + timedelta(days=timeout),
+        )
     return payment
 
 
