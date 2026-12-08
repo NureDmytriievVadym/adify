@@ -9,7 +9,8 @@ changes the agreed price and moves the money through Mono first:
   payment with the state to return to recorded (FR-045);
 - a lower price on held funds changes nothing at Mono now; Start work finalizes the holds
   for the new price and releases the rest;
-- a lower price after the funds were charged is refunded in part at once.
+- a lower price after the funds were charged is refunded in part at once, recorded as an
+  ADY-029 refund like every other return of money.
 
 The price cannot change while the order is disputed (FR-051) or after it ended. A proposal
 nobody answered is closed when the order ends.
@@ -20,7 +21,6 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
@@ -31,9 +31,9 @@ from adify_api.orders.state_machine import (
     check_transition,
     price_change_outcome,
 )
-from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
+from adify_api.payments import refunds
+from adify_api.payments.models import OPEN_PAYMENT_STATUSES, PaymentStatus, RefundReason
 from adify_api.payments.mono import MonoClient, MonoError
-from adify_api.payments.service import charged, secured_amount
 
 logger = logging.getLogger(__name__)
 
@@ -92,34 +92,21 @@ async def propose_price_change(
     return order
 
 
-async def _payments(
-    session: AsyncSession, order: Order, statuses: frozenset[PaymentStatus]
-) -> list[Payment]:
-    return list(
-        await session.scalars(
-            select(Payment)
-            .where(Payment.order_id == order.id, Payment.status.in_(statuses))
-            .order_by(Payment.created_at.desc(), Payment.id)
-        )
-    )
-
-
 async def _refund(
     session: AsyncSession, order: Order, amount: Decimal, mono: MonoClient
 ) -> Decimal:
-    """Refund ``amount`` of the charges, newest first; returns what Mono refunded.
+    """Refund ``amount`` of the charges, newest first, each part recorded as an ADY-029
+    refund (``charge_refund``, reason ``price_change``); returns what was asked of Mono.
 
-    Raises ``MonoError`` after recording every refund Mono already made.
+    Raises ``MonoError`` after recording every refund Mono already accepted.
     """
     remaining = amount
-    for payment in await _payments(session, order, frozenset({PaymentStatus.SUCCESS})):
-        part = min(charged(payment), remaining)
+    charges = await refunds.order_payments(session, order, [PaymentStatus.SUCCESS])
+    for payment in charges:
+        part = min(refunds.refundable(order, payment), remaining)
         if part <= 0:
             continue
-        await mono.cancel_invoice(payment.invoice_id, part)
-        payment.refunded_amount = (payment.refunded_amount or Decimal("0")) + part
-        if charged(payment) <= 0:
-            payment.status = PaymentStatus.REVERSED
+        await refunds.return_payment(order, payment, mono, RefundReason.PRICE_CHANGE, part)
         remaining -= part
         if remaining <= 0:
             break
@@ -145,9 +132,10 @@ async def accept_price_change(
             "own_price_change",
             "The other participant must accept your proposal; you can withdraw it.",
         )
-    outcome = price_change_outcome(order, change.new_price, await secured_amount(session, order))
+    secured = await refunds.secured_amount(session, order)
+    outcome = price_change_outcome(order, change.new_price, secured)
 
-    open_payments = await _payments(session, order, OPEN_PAYMENT_STATUSES)
+    open_payments = await refunds.order_payments(session, order, OPEN_PAYMENT_STATUSES)
     if any(p.status == PaymentStatus.PROCESSING for p in open_payments):
         raise OrderError(
             409,

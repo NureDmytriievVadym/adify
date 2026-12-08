@@ -81,16 +81,29 @@ All four answer with the order. The order response gains:
 - `amount_due_uah`: the price before the initial payment, the difference after an accepted
   increase, otherwise `null`. `POST /orders/{id}/payment` charges exactly this amount.
 
-The Mono client gains `cancel_invoice(invoice_id, amount=None)` (a partial refund when an
-amount is given) and `create_hold_invoice(..., debit=True)` for the difference after work
-started. The Mono mock implements both, and finalizing for less than the hold.
+Money that goes back is recorded the same way as every other refund of ADY-029
+([story #29](story-29.md)): a partial refund of a charge after a lower price is a `refunds`
+row of kind `charge_refund` and reason `price_change`, sent with its `extRef` through
+`cancel_invoice(invoice_id, amount, ext_ref=…)`; a hold that Start work no longer needs is a
+`hold_release` with the same reason. They appear in the order's `refunds` and in the
+**Refunds** section, and follow Mono to `succeeded` or `failed` like the others. A refund
+that is pending or succeeded counts as returned; a failed one leaves the money charged.
+`refunded_uah` in the price history is the sum of the rows one acceptance created.
+`create_hold_invoice(..., debit=True)` creates the difference after work started; the Mono
+mock supports it and finalizing for less than the hold.
+
+A moderator's full refund (ADY-029) returns only what is left of each charge, so after a
+lower price it refunds the rest; the fee and payout of such an order stay 0, and an
+unanswered proposal is closed when the dispute is resolved.
 
 ## Persistence
 
-Migration `0032` (after `0031`) creates `order_price_changes` (order, old and new price,
-status, proposer and time, answering participant and time, amount due, refunded amount) and
-adds `charged_amount` (what Mono charged; can be less than the invoice after a lower price)
-and `refunded_amount` to `payments`. Existing charges get `charged_amount = amount`.
+Migration `0032` (after ADY-029's `0031`) creates `order_price_changes` (order, old and new
+price, status, proposer and time, answering participant and time, amount due, refunded
+amount), adds `charged_amount` to `payments` (what Mono charged; less than the invoice when
+Start work finalized a hold for a lower price; existing charges get `charged_amount =
+amount`), and adds `price_change` to the refund reasons. What was refunded of a payment is
+not stored on it: it is the sum of its pending and succeeded `refunds` rows.
 
 ## Web
 
@@ -116,7 +129,10 @@ While the difference is due, the payment section explains it, and the customer's
   time, invalid prices, decline, withdraw, closed on cancel and on done, Mono down, no Mono.
 - `backend/tests/test_state_machine.py`: the price actions per state and role and
   `price_change_outcome` for every case.
-- `backend/tests/test_mono_mock.py`: partial finalize and refund, and a debit invoice.
+- `backend/tests/test_mono_mock.py`: partial finalize then refunds of the rest, and a debit
+  invoice. `test_price_changes.py` also covers the refund rows (kind, reason, `extRef`), a
+  pending refund counting as returned, a failed one leaving the money charged, and a
+  full-refund dispute after a lower price returning only the rest with no fee or payout.
 - `frontend/tests/e2e/price-change.spec.ts`: propose (with axe), validation before sending,
   accept a higher price and pay the difference (with axe), the refund message, decline,
   withdraw, and a disputed order.
@@ -141,8 +157,9 @@ check on `http://localhost:8095/pay/…`; check an invoice with
    increase must be paid; `just jobs --job review --now <a date 15 days later>` leaves it
    awaiting payment.
 6. On a paid order accept 2,500, then **Start work**: the invoice's `finalAmount` is 250000.
-   On a started order accept a lower price: the invoice stays `success` with a smaller
-   `finalAmount`, and the history shows the refund.
+   On a started order accept a lower price: the **Refunds** section shows a refund in
+   progress with reason “The agreed price was lowered…”, the invoice's `cancelList` has it
+   `processing`, and **Complete the refund** on the mock page finishes it.
 7. Open a dispute on a started order. The **Price** section says the price cannot change;
    `POST …/price-changes` and `…/accept` answer `409 order_disputed`.
 
@@ -160,5 +177,8 @@ check on `http://localhost:8095/pay/…`; check an invoice with
 - A refund that Mono completes only in part (several charges, one refused) keeps what Mono
   refunded and leaves the price unchanged; retrying refunds only the rest. The history then
   shows the refund of the last attempt only.
+- A price-change refund that Mono later reports failed leaves the money charged and the
+  price lowered; it is shown as failed in **Refunds** (contact support, as for any failed
+  refund). Retrying it automatically is not specified.
 - Real Mono partial refunds and partial finalization use the documented `amount` field;
   only the mock has been exercised.

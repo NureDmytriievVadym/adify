@@ -1,10 +1,10 @@
-"""order price changes and charged/refunded payment amounts
+"""order price changes, charged payment amounts, and price-change refunds
 
 Revision ID: 0032
 Revises: 0031
 Create Date: 2026-12-08 20:00:00.000000
 
-Merges after ADY-029 (0031); if it merges first, ``down_revision`` becomes "0030".
+Builds on ADY-029 (0031): its refunds record the partial refunds of a lower price.
 """
 
 from collections.abc import Sequence
@@ -16,6 +16,9 @@ revision: str = "0032"
 down_revision: str | Sequence[str] | None = "0031"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+
+# The refund reasons of 0031 (ADY-029).
+REASONS = ("order_ended", "late_payment", "dispute_refund")
 
 
 def upgrade() -> None:
@@ -75,22 +78,23 @@ def upgrade() -> None:
     op.add_column(
         "payments", sa.Column("charged_amount", sa.Numeric(precision=10, scale=2), nullable=True)
     )
-    op.add_column(
-        "payments",
-        sa.Column(
-            "refunded_amount",
-            sa.Numeric(precision=10, scale=2),
-            server_default="0",
-            nullable=False,
-        ),
-    )
-    op.alter_column("payments", "refunded_amount", server_default=None)
     # A charge made before this migration was the whole invoice.
     op.execute("UPDATE payments SET charged_amount = amount WHERE status = 'success'")
+    # ADY-029's refunds gain the price-change reason (a partial refund or a released hold).
+    op.drop_constraint(op.f("ck_refunds_refund_reason"), "refunds", type_="check")
+    op.create_check_constraint(
+        op.f("ck_refunds_refund_reason"),
+        "refunds",
+        sa.column("reason").in_(REASONS + ("price_change",)),
+    )
 
 
 def downgrade() -> None:
-    op.drop_column("payments", "refunded_amount")
+    op.execute("DELETE FROM refunds WHERE reason = 'price_change'")
+    op.drop_constraint(op.f("ck_refunds_refund_reason"), "refunds", type_="check")
+    op.create_check_constraint(
+        op.f("ck_refunds_refund_reason"), "refunds", sa.column("reason").in_(REASONS)
+    )
     op.drop_column("payments", "charged_amount")
     op.drop_index(op.f("ix_order_price_changes_order_id"), table_name="order_price_changes")
     op.drop_table("order_price_changes")

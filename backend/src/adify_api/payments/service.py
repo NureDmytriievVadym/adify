@@ -1,7 +1,6 @@
 import logging
 import uuid
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -13,8 +12,9 @@ from adify_api.core.public_ids import compact_uuid
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import Order, OrderStatus, PaymentContext
 from adify_api.orders.state_machine import OrderAction, check_transition
-from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
+from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus, RefundStatus
 from adify_api.payments.mono import MonoClient, MonoError
+from adify_api.payments.refunds import apply_refund_updates, secured_amount
 
 logger = logging.getLogger(__name__)
 
@@ -45,26 +45,6 @@ async def latest_payment(session: AsyncSession, order_id: uuid.UUID) -> Payment 
         .where(Payment.order_id == order_id)
         .order_by(Payment.created_at.desc(), Payment.id)
         .limit(1)
-    )
-
-
-def charged(payment: Payment) -> Decimal:
-    """What Mono charged for a successful invoice, less what it refunded since."""
-    total = payment.amount if payment.charged_amount is None else payment.charged_amount
-    return total - (payment.refunded_amount or Decimal("0"))
-
-
-async def secured_amount(session: AsyncSession, order: Order) -> Decimal:
-    """FR-045 (ADY-024): what the customer has at Mono for this order, held or charged."""
-    payments = await session.scalars(
-        select(Payment).where(
-            Payment.order_id == order.id,
-            Payment.status.in_((PaymentStatus.HOLD, PaymentStatus.SUCCESS)),
-        )
-    )
-    return sum(
-        (p.amount if p.status == PaymentStatus.HOLD else charged(p) for p in payments),
-        Decimal("0"),
     )
 
 
@@ -149,14 +129,23 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
     )
     if payment is None:
         return None
+    # ADY-029: the card Mono charged, and the progress of refunds, which only move forward.
+    masked = (data.get("paymentInfo") or {}).get("maskedPan")
+    if isinstance(masked, str) and masked:
+        payment.masked_pan = masked[:32]
+    order = await session.get(Order, payment.order_id)
+    if order is not None:
+        apply_refund_updates(order, payment, data)
     modified = _parse_time(data.get("modifiedDate"))
     applied = _aware(payment.provider_modified_at)
     if applied and modified and modified <= applied:
+        await session.commit()
         return payment
     try:
         status = PaymentStatus(data.get("status"))
     except ValueError:
         logger.warning("Unknown Mono status %r for %s", data.get("status"), payment.invoice_id)
+        await session.commit()
         return payment
 
     payment.status = status
@@ -166,7 +155,6 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
         # A debit (FR-045, after work started) is charged in full when paid.
         payment.charged_amount = payment.amount
     if status in (PaymentStatus.HOLD, PaymentStatus.SUCCESS):
-        order = await session.get(Order, payment.order_id)
         if order is not None and order.status == OrderStatus.AWAITING_PAYMENT:
             await _apply_payment(session, order)
     await session.commit()
@@ -212,3 +200,22 @@ async def sync_payment(session: AsyncSession, order: Order, mono: MonoClient | N
         except MonoError as error:
             logger.warning("Mono status for invoice %s failed: %s", payment.invoice_id, error)
     return payment
+
+
+async def sync_refunds(session: AsyncSession, order: Order, mono: MonoClient | None) -> None:
+    """ADY-029: refresh the order's pending refunds from Mono's status API.
+
+    Covers environments Mono's webhook cannot reach, such as localhost. A Mono failure only
+    leaves the refunds pending until the next look.
+    """
+    pending = {r.payment_id for r in order.refunds if r.status == RefundStatus.PENDING}
+    if not pending or mono is None:
+        return
+    for payment_id in sorted(pending):
+        payment = await session.get(Payment, payment_id)
+        if payment is None:
+            continue
+        try:
+            await apply_invoice_update(session, await mono.invoice_status(payment.invoice_id))
+        except MonoError as error:
+            logger.warning("Mono status for invoice %s failed: %s", payment.invoice_id, error)

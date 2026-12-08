@@ -140,21 +140,112 @@ async def test_a_removed_invoice_can_no_longer_be_paid(client, browser, webhooks
         await client.remove_invoice(invoice_id)
 
 
-async def test_a_partial_finalize_and_a_partial_refund(client, browser):
-    """ADY-024: a lower price finalizes a hold for less and refunds part of a charge."""
+async def charged_invoice(client: MonoClient, browser: httpx.AsyncClient) -> str:
+    invoice_id = await hold_invoice(client)
+    await browser.post(f"/pay/{invoice_id}", content="action=pay&card=4441+1144+4440+1903")
+    await client.finalize_hold(invoice_id, Decimal("1500.00"))
+    return invoice_id
+
+
+async def test_paying_reports_the_masked_card(client, browser):
+    """ADY-029: the order page shows the card a refund goes back to."""
+    invoice_id = await hold_invoice(client)
+
+    await browser.post(f"/pay/{invoice_id}", content="action=pay&card=4441+1144+4440+1903")
+
+    status = await client.invoice_status(invoice_id)
+    assert status["paymentInfo"]["maskedPan"] == "444111******1903"
+
+
+async def test_a_charge_refund_processes_until_completed_on_the_page(client, browser, webhooks):
+    """ADY-029: a full refund of a charge by amount and extRef; the page completes it."""
+    invoice_id = await charged_invoice(client, browser)
+    webhooks.clear()
+
+    answer = await client.cancel_invoice(invoice_id, Decimal("1500.00"), ext_ref="refund-1")
+
+    assert answer["status"] == "processing"
+    status = await client.invoice_status(invoice_id)
+    assert status["status"] == "success"
+    [item] = status["cancelList"]
+    assert [item["status"], item["amount"], item["extRef"]] == ["processing", 150000, "refund-1"]
+    assert item["maskedPan"] == "444111******1903"
+    page = await browser.get(f"/pay/{invoice_id}")
+    assert "Complete the refund" in page.text
+
+    done = await browser.post(f"/pay/{invoice_id}", content="action=refund_success")
+
+    assert done.headers["location"] == f"/pay/{invoice_id}"
+    status = await client.invoice_status(invoice_id)
+    assert status["status"] == "reversed"
+    assert status["cancelList"][0]["status"] == "success"
+    [webhook] = webhooks
+    assert verify_signature(webhook.content, webhook.headers["X-Sign"], await client.pubkey())
+
+
+async def test_a_partial_refund_keeps_the_invoice_charged(client, browser):
+    invoice_id = await charged_invoice(client, browser)
+
+    await client.cancel_invoice(invoice_id, Decimal("500.00"), ext_ref="part")
+    await browser.post(f"/pay/{invoice_id}", content="action=refund_success")
+
+    assert (await client.invoice_status(invoice_id))["status"] == "success"
+    with pytest.raises(MonoError):
+        await client.cancel_invoice(invoice_id, Decimal("1000.01"))
+    await client.cancel_invoice(invoice_id, ext_ref="rest")
+    await browser.post(f"/pay/{invoice_id}", content="action=refund_success")
+    status = await client.invoice_status(invoice_id)
+    assert status["status"] == "reversed"
+    assert [i["amount"] for i in status["cancelList"]] == [50000, 100000]
+
+
+async def test_a_failed_refund_can_be_requested_again(client, browser):
+    invoice_id = await charged_invoice(client, browser)
+    await client.cancel_invoice(invoice_id, Decimal("1500.00"), ext_ref="first")
+
+    await browser.post(f"/pay/{invoice_id}", content="action=refund_failure")
+
+    status = await client.invoice_status(invoice_id)
+    assert status["status"] == "success"
+    assert status["cancelList"][0]["status"] == "failure"
+    assert status["cancelList"][0]["failureReason"] == "Failed on the mock page"
+    again = await client.cancel_invoice(invoice_id, Decimal("1500.00"), ext_ref="second")
+    assert again["status"] == "processing"
+
+
+async def test_a_hold_is_released_only_whole(client, browser):
+    invoice_id = await hold_invoice(client)
+    await browser.post(f"/pay/{invoice_id}", content="action=pay&card=4242424242424242")
+
+    with pytest.raises(MonoError):
+        await client.cancel_invoice(invoice_id, Decimal("100.00"))
+    released = await client.cancel_invoice(invoice_id, ext_ref="release")
+
+    assert released["status"] == "success"
+    status = await client.invoice_status(invoice_id)
+    assert status["status"] == "reversed"
+    assert status["cancelList"][0]["extRef"] == "release"
+
+
+async def test_a_partial_finalize_then_a_refund_of_the_rest(client, browser):
+    """ADY-024: a lower price finalizes a hold for less; a refund can return only that."""
     invoice_id = await hold_invoice(client)
     await browser.post(f"/pay/{invoice_id}", content="action=pay&card=4242424242424242")
 
     await client.finalize_hold(invoice_id, Decimal("1200.00"))
-    refunded = await client.cancel_invoice(invoice_id, Decimal("200.00"))
-
-    assert refunded["status"] == "success"
-    status = await client.invoice_status(invoice_id)
-    assert [status["status"], status["finalAmount"]] == ["success", 100000]
     with pytest.raises(MonoError):
-        await client.cancel_invoice(invoice_id, Decimal("1000.01"))
-    await client.cancel_invoice(invoice_id, Decimal("1000.00"))
-    assert (await client.invoice_status(invoice_id))["status"] == "reversed"
+        await client.cancel_invoice(invoice_id, Decimal("1200.01"))
+    answer = await client.cancel_invoice(invoice_id, Decimal("200.00"), ext_ref="lower")
+    await browser.post(f"/pay/{invoice_id}", content="action=refund_success")
+
+    assert answer["status"] == "processing"
+    status = await client.invoice_status(invoice_id)
+    assert [status["status"], status["finalAmount"]] == ["success", 120000]
+    await client.cancel_invoice(invoice_id, ext_ref="rest")
+    await browser.post(f"/pay/{invoice_id}", content="action=refund_success")
+    status = await client.invoice_status(invoice_id)
+    assert status["status"] == "reversed"
+    assert [i["amount"] for i in status["cancelList"]] == [20000, 100000]
 
 
 async def test_a_debit_invoice_is_charged_at_once(client, browser):

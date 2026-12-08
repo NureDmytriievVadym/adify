@@ -192,6 +192,25 @@ export interface Order {
   review_started_at: string | null;
   completed_at: string | null;
   change_requests: ChangeRequest[];
+  // FR-054 (ADY-029 implements the full refund only): a moderator's decision on the dispute.
+  dispute_outcome: 'full_refund' | null;
+  // FR-096–FR-098 (ADY-029): money returned to the customer's card, oldest first.
+  refunds: Refund[];
+}
+
+// ADY-029: a released hold (nothing was charged) or a refund of money Mono charged.
+export interface Refund {
+  id: string;
+  kind: 'hold_release' | 'charge_refund';
+  status: 'pending' | 'succeeded' | 'failed';
+  // ADY-024: price_change is a lower agreed price (a partial refund or a released hold).
+  reason: 'order_ended' | 'late_payment' | 'dispute_refund' | 'price_change';
+  amount_uah: string;
+  // The masked card Mono returns the money to; only the customer sees it.
+  card: string | null;
+  failure_reason: string | null;
+  created_at: string;
+  completed_at: string | null;
 }
 
 export interface ChangeRequest {

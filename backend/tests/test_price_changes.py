@@ -9,8 +9,10 @@ import pytest
 from httpx import AsyncClient
 from test_orders import sign_up
 from test_payments import FakeMono, error_type, invoice, send_webhook
+from test_platform_settings import staff
 from test_start_work import create_order, get_order, pay, set_order
 
+from adify_api.accounts.models import AccountRole
 from adify_api.core.config import get_settings
 from adify_api.orders.workflow import complete_reviewed_orders
 from adify_api.payments.mono import get_mono
@@ -53,6 +55,13 @@ async def provider(client, sessionmaker):
 @pytest.fixture
 async def outsider(client, sessionmaker):
     return await sign_up(client, sessionmaker, "customer", "outsider@example.com", "+380673333333")
+
+
+@pytest.fixture
+async def moderator(client, sessionmaker):
+    return await staff(
+        client, sessionmaker, AccountRole.MODERATOR, "moderator@example.com", "+380679990002"
+    )
 
 
 @pytest.fixture
@@ -292,10 +301,16 @@ async def test_start_releases_a_hold_no_longer_needed(client, mono, customer, pr
     await pay_difference(client, mono, customer, paid, "hold")
     await change_price(client, paid, customer, provider, "2800")
 
-    await client.post(f"/api/v1/orders/{paid}/start", headers=provider)
+    started = (await client.post(f"/api/v1/orders/{paid}/start", headers=provider)).json()
 
     assert mono.finalized == [("inv1", Decimal("2800.00"))]
     assert mono.canceled == ["inv2"]
+    [release] = started["refunds"]
+    assert [release["kind"], release["reason"], release["amount_uah"]] == [
+        "hold_release",
+        "price_change",
+        "500.00",
+    ]
 
 
 async def test_a_lower_price_while_the_difference_is_due_returns_to_paid(
@@ -320,8 +335,78 @@ async def test_a_lower_price_after_the_charge_is_refunded_in_part(
     assert mono.refunds == [("inv1", Decimal("500.00"))]
     assert order["price_changes"][0]["refunded_uah"] == "500.00"
     assert order["platform_fee_uah"] == "250.00"
+    # ADY-029: the partial refund is an ordinary refund row, with the extRef sent to Mono.
+    [refund] = order["refunds"]
+    assert [refund["kind"], refund["reason"], refund["amount_uah"]] == [
+        "charge_refund",
+        "price_change",
+        "500.00",
+    ]
+    assert mono.cancel_requests[0]["ext_ref"] == refund["id"].replace("-", "")
     payment = (await client.get(f"/api/v1/orders/{started}/payment", headers=customer)).json()
     assert payment["status"] == "success"
+
+
+async def test_a_pending_partial_refund_already_counts(client, mono, customer, provider, started):
+    """Mono may take days to finish a refund; it must not be asked for twice."""
+    mono.cancel_answer = "processing"
+    mono.statuses["inv1"] = invoice("inv1", "success")
+    await change_price(client, started, customer, provider, "2500")
+
+    order = await change_price(client, started, provider, customer, "2600")
+
+    assert order["refunds"][0]["status"] == "pending"
+    assert [order["status"], order["amount_due_uah"]] == ["awaiting_payment", "100.00"]
+
+
+async def test_a_failed_partial_refund_leaves_the_money_charged(
+    client, mono, customer, provider, started
+):
+    mono.cancel_answer = "processing"
+    order = await change_price(client, started, customer, provider, "2500")
+    refund = order["refunds"][0]
+    failed = invoice(
+        "inv1",
+        "success",
+        "2026-11-11T12:00:00Z",
+        cancelList=[
+            {"extRef": refund["id"].replace("-", ""), "status": "failure", "amount": 50000}
+        ],
+    )
+    await send_webhook(client, mono, failed)
+
+    seen = await get_order(client, started, customer)
+    assert seen["refunds"][0]["status"] == "failed"
+    # The money is still charged, so raising the price back asks for nothing more.
+    again = await change_price(client, started, provider, customer, "3000")
+    assert [again["status"], again["amount_due_uah"]] == ["in_progress", None]
+
+
+async def test_a_full_refund_dispute_after_a_lower_price_returns_only_the_rest(
+    client, mono, storage, customer, provider, moderator, started
+):
+    await change_price(client, started, customer, provider, "2500")
+    await propose(client, started, provider, "2700")
+    disputed = await client.post(
+        f"/api/v1/orders/{started}/dispute",
+        data={"explanation": "The banner went live on the wrong page."},
+        headers=customer,
+    )
+    assert disputed.status_code == 201
+
+    resolved = await client.post(
+        f"/api/v1/orders/{started}/dispute/resolve",
+        json={"outcome": "full_refund", "note": "Everything goes back to the customer."},
+        headers=moderator,
+    )
+
+    assert resolved.status_code == 200, resolved.text
+    assert mono.refunds == [("inv1", Decimal("500.00")), ("inv1", Decimal("2500.00"))]
+    seen = await get_order(client, started, customer)
+    assert [seen["status"], seen["dispute_outcome"]] == ["done", "full_refund"]
+    assert [seen["platform_fee_uah"], seen["provider_payout_uah"]] == ["0.00", "0.00"]
+    assert [c["status"] for c in seen["price_changes"]] == ["accepted", "closed"]
+    assert sum(Decimal(r["amount_uah"]) for r in seen["refunds"]) == Decimal("3000.00")
 
 
 async def test_a_refund_takes_the_newest_charge_first(client, mono, customer, provider, started):

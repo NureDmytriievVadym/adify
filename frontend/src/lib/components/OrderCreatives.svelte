@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CreativePreview from './CreativePreview.svelte';
   import CreativeReplacements from './CreativeReplacements.svelte';
   import CreativeReport from './CreativeReport.svelte';
   import Icon from './Icon.svelte';
@@ -12,6 +13,7 @@
     type CreativeCheck,
     type Order,
   } from '#lib/orders/api.ts';
+  import { hasPreview } from '#lib/orders/preview.ts';
 
   // FR-120, FR-121, FR-123 (ADY-055): the customer uploads a creative, Adify checks it against
   // the order's requirements and shows every check. Only creatives that pass are kept.
@@ -23,6 +25,7 @@
   let busy = $state(false);
   let outcome: { accepted: boolean; report: CreativeCheck[] } | null = $state(null);
   let fileInput: HTMLInputElement | undefined = $state();
+  let opened: string[] = $state([]);
 
   const creatives = $derived(order.creatives ?? []);
   const allowed = $derived(Boolean(order.creative_upload_allowed));
@@ -100,6 +103,20 @@
             </p>
           {/if}
           {#if creative.text}<p class="evidence-note">{creative.text}</p>{/if}
+          <!-- FR-125: versions in effect are previewed at once, replaced ones on request. -->
+          {#if hasPreview(order, creative)}
+            {#if creative.replaced_at && !opened.includes(creative.id)}
+              <button type="button" class="text-button" onclick={() => opened.push(creative.id)}
+                >Show preview</button
+              >
+            {:else}
+              <CreativePreview
+                {order}
+                item={creative}
+                label="Preview of version {creative.version}"
+              />
+            {/if}
+          {/if}
           <details>
             <summary>Validation report</summary>
             <CreativeReport checks={creative.report} />

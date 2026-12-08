@@ -202,7 +202,9 @@
           <span>The customer had to pay the difference of {amount(change.amount_due_uah)}.</span>
         {/if}
         {#if change.refunded_uah}
-          <span>Mono refunded {amount(change.refunded_uah)} to the customer.</span>
+          <span
+            >A refund of {amount(change.refunded_uah)} to the customer's card; see the refunds below.</span
+          >
         {/if}
       </li>
     {/each}

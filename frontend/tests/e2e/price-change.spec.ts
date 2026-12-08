@@ -38,6 +38,8 @@ async function mockApi(page: Page, { viewer, status, pendingBy, newPrice = '3500
   const calls: string[] = [];
   const now = '2026-12-08T12:00:00Z';
   const changes: Change[] = [];
+  // ADY-029: refunds the order page lists; a lower price after the charge adds one.
+  const refunds: object[] = [];
   const propose = (by: typeof customer | typeof provider, price: string) =>
     changes.push({
       id: CHANGE_ID,
@@ -78,6 +80,8 @@ async function mockApi(page: Page, { viewer, status, pendingBy, newPrice = '3500
             ? state.additional_amount_due
             : state.price_uah,
       price_changes: changes,
+      refunds,
+      dispute_outcome: null,
       price_change_allowed: !blocked && !pending,
       price_change_blocker: blocked
         ? 'The price cannot change while the order is disputed; a moderator decides it.'
@@ -199,6 +203,17 @@ async function mockApi(page: Page, { viewer, status, pendingBy, newPrice = '3500
           });
         } else if (started && difference < 0) {
           change.refunded_uah = (-difference).toFixed(2);
+          refunds.push({
+            id: 'r1',
+            kind: 'charge_refund',
+            status: 'pending',
+            reason: 'price_change',
+            amount_uah: change.refunded_uah,
+            card: null,
+            failure_reason: null,
+            created_at: now,
+            completed_at: null,
+          });
         }
         state.price_uah = change.new_price_uah;
       } else {
@@ -303,7 +318,11 @@ test('a lower price after work started is refunded in part', async ({ page }) =>
   await confirm(page, 'Accept 2,500 UAH?', 'Accept new price');
 
   await expect(page.locator('.order-meta')).toContainText('2,500 UAH');
-  await expect(panel(page)).toContainText('Mono refunded 500 UAH to the customer.');
+  await expect(panel(page)).toContainText("A refund of 500 UAH to the customer's card");
+  const refund = page.getByRole('region', { name: 'Refund' });
+  await expect(refund).toContainText('500 UAH');
+  await expect(refund).toContainText('Refund in progress');
+  await expect(refund).toContainText('The agreed price was lowered after the payment was charged.');
 });
 
 test('the other participant declines and the proposer withdraws', async ({ page }) => {

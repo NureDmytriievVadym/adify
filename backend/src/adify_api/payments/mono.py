@@ -1,4 +1,4 @@
-"""Mono acquiring API client (SW-001): hold invoices, invoice status, webhook signatures."""
+"""Mono acquiring API client (SW-001): holds, refunds, invoice status, webhook signatures."""
 
 import base64
 import binascii
@@ -100,15 +100,19 @@ class MonoClient:
         )
 
     async def cancel_invoice(
-        self, invoice_id: str, amount: Decimal | None = None
+        self, invoice_id: str, amount: Decimal | None = None, *, ext_ref: str | None = None
     ) -> dict[str, Any]:
-        """FR-132: release a hold (or refund a charge); Mono reports the invoice reversed.
+        """FR-096, FR-132: release a hold, or refund a charge in full or by ``amount``.
 
-        With ``amount`` only that part of a charge is refunded (ADY-024, a lower price).
+        Mono answers ``{"status": "processing" | "success" | "failure"}``; a held invoice
+        becomes ``reversed``. A charge refund finishes later and shows in the invoice status
+        under ``cancelList``, where ``ext_ref`` identifies it.
         """
         body: dict[str, Any] = {"invoiceId": invoice_id}
         if amount is not None:
             body["amount"] = kopiyky(amount)
+        if ext_ref is not None:
+            body["extRef"] = ext_ref
         return await self._request("POST", "/api/merchant/invoice/cancel", json=body)
 
     async def remove_invoice(self, invoice_id: str) -> dict[str, Any]:

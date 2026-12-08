@@ -29,8 +29,9 @@ class FakeMono:
         self.statuses: dict[str, dict] = {}
         self.finalized: list[tuple[str, Decimal]] = []
         self.canceled: list[str] = []
-        # ADY-024: partial refunds of a charge after a lower price.
-        self.refunds: list[tuple[str, Decimal]] = []
+        # ADY-029: every cancel request with its amount and extRef, and Mono's answer to it.
+        self.cancel_requests: list[dict] = []
+        self.cancel_answer = "success"
         self.removed: list[str] = []
         self.down = False
 
@@ -47,14 +48,19 @@ class FakeMono:
         self.finalized.append((invoice_id, amount))
         return {"status": "success"}
 
-    async def cancel_invoice(self, invoice_id: str, amount: Decimal | None = None) -> dict:
+    async def cancel_invoice(
+        self, invoice_id: str, amount: Decimal | None = None, *, ext_ref: str | None = None
+    ) -> dict:
         if self.down:
             raise MonoError("Mono answered 500")
-        if amount is None:
-            self.canceled.append(invoice_id)
-        else:
-            self.refunds.append((invoice_id, amount))
-        return {"status": "success"}
+        self.canceled.append(invoice_id)
+        self.cancel_requests.append({"invoice": invoice_id, "amount": amount, "ext_ref": ext_ref})
+        return {"status": self.cancel_answer}
+
+    @property
+    def refunds(self) -> list[tuple[str, Decimal]]:
+        """Refunds of a charge by an amount (ADY-024, ADY-029); hold releases have none."""
+        return [(r["invoice"], r["amount"]) for r in self.cancel_requests if r["amount"]]
 
     async def remove_invoice(self, invoice_id: str) -> dict:
         if self.down:
