@@ -11,6 +11,7 @@ from adify_api.api.v1.health import router as health_router
 from adify_api.api.v1.listings import router as listings_router
 from adify_api.api.v1.messages import router as messages_router
 from adify_api.api.v1.moderation import router as moderation_router
+from adify_api.api.v1.notifications import router as notifications_router
 from adify_api.api.v1.orders import router as orders_router
 from adify_api.api.v1.payments import router as payments_router
 from adify_api.api.v1.platform_settings import router as platform_settings_router
@@ -38,3 +39,4 @@ router.include_router(validation_rules_router)
 router.include_router(staff_router)
 router.include_router(reviews_router)
 router.include_router(sanctions_router)
+router.include_router(notifications_router)

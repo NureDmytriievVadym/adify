@@ -79,7 +79,7 @@ refund takes.
 
 ## Persistence
 
-Migration `0031` (after `0030`, the renumbered disputes migration) adds the `refunds` table,
+Migration `0033` (after the notification migrations `0031`–`0032`) adds the `refunds` table,
 `payments.masked_pan`, `orders.dispute_outcome`, and `resolved_at`, `resolved_by_id`, and
 `resolution_note` on `order_disputes`. Holds released before this story become succeeded
 refunds, so earlier canceled orders show them too (without the card, which was not stored).

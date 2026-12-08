@@ -1,10 +1,10 @@
 """refunds and the full-refund dispute decision (ADY-029)
 
-Revision ID: 0031
-Revises: 0030
+Revision ID: 0033
+Revises: 0032
 Create Date: 2026-12-08 18:00:00.000000
 
-Depends on 0030 (the order disputes table, renumbered from the duplicate 0029).
+Depends on 0030 (the order disputes table); follows 0031–0032 (notifications, ADY-044/066).
 """
 
 from collections.abc import Sequence
@@ -12,8 +12,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0031"
-down_revision: str | Sequence[str] | None = "0030"
+revision: str = "0033"
+down_revision: str | Sequence[str] | None = "0032"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -9,12 +9,14 @@ waiting for an additional payment before work starts, and release its Mono funds
 FR-021: expire listings at 23:59 Kyiv time on the date their owner selected.
 FR-022: expire the active listings of owners who have not signed in for three months.
 FR-023: email those owners through the COM-003 channel (email is the interim choice).
+ADY-066: send notification emails that failed again once their retry time has come.
 
 Use ``--job orders`` for all three order timeouts, or ``unpaid``, ``review``, and ``start``
 for one of them. ``--job date`` runs at 23:59 Europe/Kyiv for owner-selected listing dates;
 ``--job inactivity`` runs the three-month rule and notices. ``--job listings`` runs both
-listing rules without touching orders; the default ``all`` runs every job. ``--now``
-replays a later moment for demos and checks.
+listing rules without touching orders, and ``--job notifications`` retries failed
+notification emails (run it every few minutes); the default ``all`` runs every job.
+``--now`` replays a later moment for demos and checks.
 """
 
 import argparse
@@ -30,6 +32,7 @@ from adify_api.listings.expiry import (
     expire_inactive_listings,
     notify_inactive_owners,
 )
+from adify_api.notifications.service import retry_due_emails
 from adify_api.orders.models import CancelReason
 from adify_api.orders.workflow import (
     cancel_unpaid_orders,
@@ -51,6 +54,7 @@ class JobResult:
     listings_expired_by_date: int = 0
     listings_expired_by_inactivity: int = 0
     notices_sent: int = 0
+    emails_retried: int = 0
 
 
 async def run(now: datetime | None = None, job: str = "all") -> JobResult:
@@ -122,6 +126,10 @@ async def run(now: datetime | None = None, job: str = "all") -> JobResult:
         result.listings_expired_by_inactivity = len(inactive)
         result.notices_sent = notices
 
+    if job in ("all", "notifications"):
+        async with get_sessionmaker()() as session:
+            result.emails_retried = await retry_due_emails(session, moment)
+
     print(
         "Jobs: "
         f"{result.orders_canceled} order(s) canceled "
@@ -129,7 +137,8 @@ async def run(now: datetime | None = None, job: str = "all") -> JobResult:
         f"{result.orders_completed} completed after review, "
         f"{result.listings_expired_by_date} listing(s) expired by date, "
         f"{result.listings_expired_by_inactivity} by inactivity, "
-        f"{result.notices_sent} expiry notice(s) sent."
+        f"{result.notices_sent} expiry notice(s) sent, "
+        f"{result.emails_retried} notification email(s) delivered on retry."
     )
     return result
 
@@ -160,12 +169,13 @@ def main() -> None:
             "listings",
             "date",
             "inactivity",
+            "notifications",
         ),
         default="all",
         help=(
             "all (default), every order timeout, the unpaid, review, or start timeout "
-            "alone, both listing rules, owner-selected dates only, or inactivity plus "
-            "notices only"
+            "alone, both listing rules, owner-selected dates only, inactivity plus "
+            "notices only, or notification email retries"
         ),
     )
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")

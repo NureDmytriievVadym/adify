@@ -48,6 +48,7 @@ from adify_api.core.public_ids import compact_uuid
 from adify_api.core.security import hash_password
 from adify_api.listings.expiry import expiry_date, expiry_moment
 from adify_api.listings.models import Listing, ListingAttachment, ListingType
+from adify_api.notifications.models import Notification
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.orders.service import requirements_snapshot
 from adify_api.platform_settings.service import current_settings
@@ -476,6 +477,7 @@ async def reset_demo_data(
                 delete(ListingAttachment).where(ListingAttachment.listing_id.in_(listing_ids))
             )
             await session.execute(delete(Listing).where(Listing.id.in_(listing_ids)))
+        await session.execute(delete(Notification).where(Notification.account_id.in_(account_ids)))
         await session.execute(delete(AccountBan).where(AccountBan.account_id.in_(account_ids)))
         await session.execute(delete(AuditEntry).where(AuditEntry.actor_id.in_(account_ids)))
         await session.execute(delete(RefreshToken).where(RefreshToken.account_id.in_(account_ids)))
