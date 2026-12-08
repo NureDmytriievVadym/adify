@@ -57,6 +57,11 @@ class FakeMono:
         self.cancel_requests.append({"invoice": invoice_id, "amount": amount, "ext_ref": ext_ref})
         return {"status": self.cancel_answer}
 
+    @property
+    def refunds(self) -> list[tuple[str, Decimal]]:
+        """Refunds of a charge by an amount (ADY-024, ADY-029); hold releases have none."""
+        return [(r["invoice"], r["amount"]) for r in self.cancel_requests if r["amount"]]
+
     async def remove_invoice(self, invoice_id: str) -> dict:
         if self.down:
             raise MonoError("Mono answered 500")

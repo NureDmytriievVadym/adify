@@ -13,6 +13,7 @@ import logging
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -62,21 +63,60 @@ async def order_payments(
     )
 
 
-def _covered(order: Order) -> set[uuid.UUID]:
-    """Payments already being refunded or refunded; Mono must not return them twice."""
-    return {r.payment_id for r in order.refunds if r.status in ACTIVE_REFUND_STATUSES}
+def charged(payment: Payment) -> Decimal:
+    """What Mono charged for an invoice: less than its amount when Start work finalized a hold
+    for a lower agreed price (ADY-024). Charges from before that column count in full."""
+    return payment.amount if payment.charged_amount is None else payment.charged_amount
+
+
+def refunded(order: Order, payment: Payment) -> Decimal:
+    """What is being returned or was returned of this payment; a failed refund returned
+    nothing, so the money is still at Mono."""
+    return sum(
+        (
+            r.amount
+            for r in order.refunds
+            if r.payment_id == payment.id and r.status in ACTIVE_REFUND_STATUSES
+        ),
+        Decimal("0.00"),
+    )
+
+
+def refundable(order: Order, payment: Payment) -> Decimal:
+    """What of a charge Mono can still return. A lower price (ADY-024) refunds a charge in
+    part, so a later full refund returns only the rest."""
+    return charged(payment) - refunded(order, payment)
+
+
+def _covered(order: Order, payment: Payment) -> bool:
+    """Mono must not return the same money twice: a hold is released once, a charge until
+    nothing of it is left."""
+    if payment.status == PaymentStatus.SUCCESS:
+        return refundable(order, payment) <= 0
+    return payment.status == PaymentStatus.HOLD and refunded(order, payment) > 0
 
 
 async def money_to_return(session: AsyncSession, order: Order) -> list[Payment]:
-    """Open invoices to invalidate and held or charged payments not yet refunded."""
-    covered = _covered(order)
+    """Open invoices to invalidate and held or charged payments not yet fully refunded."""
     return [
         payment
         for payment in await order_payments(
             session, order, [*OPEN_PAYMENT_STATUSES, *MONEY_AT_MONO]
         )
-        if payment.id not in covered
+        if not _covered(order, payment)
     ]
+
+
+async def secured_amount(session: AsyncSession, order: Order) -> Decimal:
+    """FR-045 (ADY-024): what the customer has at Mono for this order: holds not being
+    released, plus charges less what is being or was refunded."""
+    total = Decimal("0.00")
+    for payment in await order_payments(session, order, MONEY_AT_MONO):
+        if payment.status == PaymentStatus.SUCCESS:
+            total += refundable(order, payment)
+        elif not _covered(order, payment):
+            total += payment.amount
+    return total
 
 
 def _finish(refund: Refund, status: RefundStatus, at: datetime | None, reason: str | None) -> None:
@@ -88,32 +128,44 @@ def _finish(refund: Refund, status: RefundStatus, at: datetime | None, reason: s
 
 
 async def return_payment(
-    order: Order, payment: Payment, mono: MonoClient, reason: RefundReason
+    order: Order,
+    payment: Payment,
+    mono: MonoClient,
+    reason: RefundReason,
+    amount: Decimal | None = None,
 ) -> Refund:
-    """Release one hold, or refund one charge in full, and record it on the order."""
-    charged = payment.status == PaymentStatus.SUCCESS
+    """Release one hold, or refund one charge, and record it on the order.
+
+    A charge is refunded by what is left of it, or by ``amount`` for a lower agreed price
+    (ADY-024); a hold is always released whole.
+    """
+    is_charge = payment.status == PaymentStatus.SUCCESS
+    left = refundable(order, payment) if is_charge else payment.amount
+    amount = min(amount, left) if is_charge and amount is not None else left
     refund = Refund(
         id=uuid.uuid4(),
         order_id=order.id,
         payment_id=payment.id,
-        kind=RefundKind.CHARGE_REFUND if charged else RefundKind.HOLD_RELEASE,
+        kind=RefundKind.CHARGE_REFUND if is_charge else RefundKind.HOLD_RELEASE,
         status=RefundStatus.PENDING,
         reason=reason,
-        amount=payment.amount,
+        amount=amount,
         masked_pan=payment.masked_pan,
         created_at=datetime.now(UTC),
     )
-    # ADY-029: a charge is refunded by the charged amount; a hold is released whole.
+    # ADY-029: a charge is refunded by an amount; a hold is released whole.
     answer = await mono.cancel_invoice(
-        payment.invoice_id, payment.amount if charged else None, ext_ref=refund.ext_ref
+        payment.invoice_id, amount if is_charge else None, ext_ref=refund.ext_ref
     )
     status = answer.get("status")
     if status == "failure":
         raise MonoError(f"Mono refused to cancel invoice {payment.invoice_id}")
     if status == "success":
         _finish(refund, RefundStatus.SUCCEEDED, None, None)
-        payment.status = PaymentStatus.REVERSED
-    elif not charged:
+        # A partial refund leaves the rest of the charge in place (ADY-024).
+        if not is_charge or amount >= left:
+            payment.status = PaymentStatus.REVERSED
+    elif not is_charge:
         # Mono releases a hold at once; the invoice turns reversed when it reports so.
         logger.info("Mono is still releasing the hold of invoice %s", payment.invoice_id)
     order.refunds.append(refund)

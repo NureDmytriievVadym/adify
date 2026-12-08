@@ -14,7 +14,7 @@ from adify_api.orders.models import Order, OrderStatus, PaymentContext
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus, RefundStatus
 from adify_api.payments.mono import MonoClient, MonoError
-from adify_api.payments.refunds import apply_refund_updates
+from adify_api.payments.refunds import apply_refund_updates, secured_amount
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,9 @@ async def start_payment(
             destination=f"Adify order: {order.listing.title}"[:280],
             redirect_url=f"{settings.web_base_url}/orders/{compact_uuid(order.id)}?payment=return",
             webhook_url=webhook_url,
+            # FR-045: after work started there is no later Start work to finalize a hold, so
+            # the difference is charged at once.
+            debit=order.work_started_at is not None,
         )
     except MonoError as error:
         logger.error("Mono invoice for order %s failed: %s", order.id, error)
@@ -148,21 +151,39 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
     payment.status = status
     payment.failure_reason = data.get("failureReason")
     payment.provider_modified_at = modified
-    if status == PaymentStatus.HOLD:
+    if status == PaymentStatus.SUCCESS and payment.charged_amount is None:
+        # A debit (FR-045, after work started) is charged in full when paid.
+        payment.charged_amount = payment.amount
+    if status in (PaymentStatus.HOLD, PaymentStatus.SUCCESS):
         if order is not None and order.status == OrderStatus.AWAITING_PAYMENT:
-            # FR-038, FR-045: the initial hold moves the order to paid; an additional
-            # payment returns it to the state recorded when the increase was accepted.
-            target = check_transition(order, OrderAction.PAY)
-            additional = order.payment_context == PaymentContext.ADDITIONAL
-            order.status = target
-            if order.paid_at is None:
-                order.paid_at = datetime.now(UTC)
-            if additional:
-                order.payment_context = PaymentContext.INITIAL
-                order.payment_return_status = None
-                order.additional_amount_due = None
+            await _apply_payment(session, order)
     await session.commit()
     return payment
+
+
+async def _apply_payment(session: AsyncSession, order: Order) -> None:
+    """FR-038, FR-045: the initial hold moves the order to paid; an additional payment
+    returns it to the state recorded when the increase was accepted.
+
+    What is due is counted from the money at Mono, so a payment made on an invoice for an
+    amount that a later price change replaced still counts, and only the rest stays due.
+    """
+    now = datetime.now(UTC)
+    due = order.price - await secured_amount(session, order)
+    if due > 0:
+        if order.payment_context == PaymentContext.INITIAL:
+            order.payment_context = PaymentContext.ADDITIONAL
+            order.payment_return_status = OrderStatus.PAID
+        if order.paid_at is None:
+            order.paid_at = now
+        order.additional_amount_due = due
+        return
+    order.status = check_transition(order, OrderAction.PAY)
+    if order.paid_at is None:
+        order.paid_at = now
+    order.payment_context = PaymentContext.INITIAL
+    order.payment_return_status = None
+    order.additional_amount_due = None
 
 
 async def sync_payment(session: AsyncSession, order: Order, mono: MonoClient | None) -> Payment:

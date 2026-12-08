@@ -9,9 +9,9 @@ Sprint 3, priority High, estimate 8 (ADY-027). Requirements: **FR-048–FR-053**
 > so their status is consistent and predictable.
 
 This story has two backend parts: the FR-053 state machine and the three scheduled order
-timeouts. The price-change proposal and acceptance flow itself is **ADY-024**; this story
-adds the payment-context fields and transition rules ADY-024 uses, and the additional
-payment confirmation path. Dispute endpoints (ADY-030), payouts (ADY-028), and moderator
+timeouts. The price-change proposal and acceptance flow itself is **ADY-024**
+([story #24](story-24.md)); this story adds the payment-context fields and transition rules
+ADY-024 uses, and the additional payment confirmation path. Dispute endpoints (ADY-030), payouts (ADY-028), and moderator
 resolution (ADY-032) remain their own stories, but their transitions are part of the table.
 
 ## State machine
@@ -134,15 +134,14 @@ become stricter:
 
 ## Open TBDs
 
-- The price-change proposal/acceptance API is ADY-024; until it lands, only the payment
-  context fields, the additional-payment confirmation, and the state-machine rules exist.
-  The ADY-027 manual acceptance step that accepts a price increase therefore needs ADY-024.
+- The price-change proposal/acceptance API landed with ADY-024 ([story #24](story-24.md)),
+  which also covers the ADY-027 manual acceptance step that accepts a price increase.
 - Additional-payment deadlines and non-payment outcomes remain TBD in the SRS. This story
   deliberately does not apply the unpaid-order timeout to an additional payment.
 - Review-timer behaviour around an additional payment is TBD; this story keeps it running.
 - A payout after automatic completion is ADY-028; this story only sets the state and time.
 - The order page labels `unpaid_timeout` as a canceled order with nothing charged; the
-  richer payment/price-change UI remains ADY-024.
+  payment and price-change UI for an additional payment is in [story #24](story-24.md).
 
 ## Automated acceptance
 

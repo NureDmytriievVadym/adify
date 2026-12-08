@@ -37,6 +37,10 @@
     if (refund.reason === 'dispute_refund')
       return 'A moderator resolved the dispute with a full refund.';
     if (refund.reason === 'late_payment') return 'The payment arrived after the order had ended.';
+    if (refund.reason === 'price_change')
+      return refund.kind === 'hold_release'
+        ? 'The agreed price was lowered, so this hold was no longer needed.'
+        : 'The agreed price was lowered after the payment was charged.';
     return null;
   }
 

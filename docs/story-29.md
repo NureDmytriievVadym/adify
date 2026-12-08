@@ -18,7 +18,8 @@ and #26, the start and unpaid timeouts). This story records every release and re
 can be shown, adds full refunds of charged payments, and adds the one moderator decision a
 charged refund needs: **resolve a dispute with a full refund**. The other dispute outcomes of
 FR-054 (paying the provider, a split) and the moderator's dispute queue are ADY-032; partial
-refunds after a price change are ADY-024.
+refunds after a price change are ADY-024 ([story #24](story-24.md)), recorded as refunds
+with reason `price_change`.
 
 The SRS v1.2 text of FR-096–FR-098 is not in the repository. This story follows the backlog
 wording above; check the requirement texts against the SRS before acceptance.
@@ -62,7 +63,8 @@ out-of-order webhook cannot undo it.
 | `GET /api/v1/orders/{id}/dispute`          | Participants             | Adds `resolved_at` and `resolution_note`   |
 
 Each refund has `kind` (`hold_release`, `charge_refund`), `status` (`pending`,
-`succeeded`, `failed`), `reason` (`order_ended`, `late_payment`, `dispute_refund`),
+`succeeded`, `failed`), `reason` (`order_ended`, `late_payment`, `dispute_refund`, and
+`price_change` from ADY-024),
 `amount_uah`, `card`, `failure_reason`, `created_at`, and `completed_at`. `card` is the
 masked card Mono reports in `paymentInfo.maskedPan` (`444403******1902`); only the customer
 sees it. Opening the order refreshes pending refunds from Mono.
