@@ -2,6 +2,7 @@
 (FR-044, FR-120, FR-121)."""
 
 import io
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -13,6 +14,7 @@ from test_start_work import create_order, get_order, pay, set_order
 
 from adify_api.core.config import get_settings
 from adify_api.orders.models import OrderStatus
+from adify_api.orders.workflow import complete_reviewed_orders
 from adify_api.payments.mono import get_mono
 
 pytestmark = pytest.mark.anyio
@@ -318,6 +320,26 @@ async def test_accepting_the_work_closes_an_unanswered_request(
     [closed] = accepted.json()["creative_replacements"]
     assert closed["status"] == "withdrawn"
     assert [(c["version"], c["replaced_at"]) for c in accepted.json()["creatives"]] == [(1, None)]
+
+
+async def test_review_timeout_closes_an_unanswered_request(
+    client: AsyncClient, sessionmaker, customer, provider, order
+):
+    submitted = await client.post(f"/api/v1/orders/{order}/review", headers=provider)
+    assert submitted.status_code == 200, submitted.text
+    creative = await first_creative(client, order, customer)
+    requested = await request(client, order, customer, creative)
+    assert requested.status_code == 200, requested.text
+
+    now = datetime.now(UTC) + timedelta(days=30)
+    async with sessionmaker() as session:
+        await complete_reviewed_orders(session, now)
+
+    completed = await get_order(client, order, customer)
+    assert completed["status"] == "done"
+    [closed] = completed["creative_replacements"]
+    assert closed["status"] == "withdrawn"
+    assert closed["answered_at"] == completed["completed_at"]
 
 
 async def test_unknown_creatives_and_requests(client: AsyncClient, customer, provider, order):

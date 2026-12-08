@@ -11,6 +11,10 @@
     | 'stream'
     | 'mobile'
     | 'check'
+    | 'flag'
+    | 'image'
+    | 'paperclip'
+    | 'send'
     | 'shield'
     | 'chevron'
     | 'clock'
@@ -30,6 +34,11 @@
       'M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M12 11v2',
     mobile: 'M7 2h10v20H7zM10 18h4',
     check: 'm5 12 4 4L19 6',
+    flag: 'M5 21V4m0 1c5-4 9 4 14 0v10c-5 4-9-4-14 0',
+    image: 'M4 4h16v16H4zM4 17l5-5 4 4 3-3 4 4M9 8h.01',
+    paperclip:
+      'M7 13.5l7.5-7.5a3 3 0 0 1 4.2 4.2L9 20a4 4 0 0 1-5.7-5.7L13 4.5m-6 9a1.5 1.5 0 0 0 2.1 2.1l7-7',
+    send: 'M3 4l18 8-18 8 3-8zm3 8h15',
     shield: 'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6',
     chevron: 'm9 5 7 7-7 7',
     clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',

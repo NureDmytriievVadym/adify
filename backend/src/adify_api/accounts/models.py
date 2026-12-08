@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, func
+from sqlalchemy import DateTime, Enum, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from adify_api.core.db import Base
@@ -34,9 +34,11 @@ def _enum(enum: type[StrEnum], name: str) -> Enum:
 
 class Account(Base):
     __tablename__ = "accounts"
+    __table_args__ = (UniqueConstraint("public_slug", name="uq_accounts_public_slug"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     display_name: Mapped[str] = mapped_column(String(100))
+    public_slug: Mapped[str | None] = mapped_column(String(100))
     email: Mapped[str] = mapped_column(String(254), unique=True)
     phone: Mapped[str] = mapped_column(String(13), unique=True)
     password_hash: Mapped[str] = mapped_column(String(60))
