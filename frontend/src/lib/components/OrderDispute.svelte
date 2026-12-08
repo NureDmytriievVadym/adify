@@ -23,9 +23,11 @@
   let confirmation: Confirmation | null = $state(null);
   let dispute: Dispute | null = $state(null);
 
-  const disputed = $derived(order.status === 'disputed');
+  // ADY-029: a dispute a moderator resolved still shows what was said, and the decision.
+  const resolved = $derived(Boolean(order.dispute_outcome));
+  const disputed = $derived(order.status === 'disputed' || resolved);
   // Only the state matters here: a refreshed order must not load the dispute again.
-  const disputedId = $derived(order.status === 'disputed' ? order.id : null);
+  const disputedId = $derived(disputed ? order.id : null);
 
   $effect(() => {
     const id = disputedId;
@@ -84,9 +86,20 @@
 <h2 class="account-title">Dispute</h2>
 
 {#if disputed}
-  <p class="field-hint">
-    This order is disputed. Neither participant can change it until a moderator decides.
-  </p>
+  {#if resolved}
+    <p class="field-hint">
+      A moderator resolved this dispute{dispute?.resolved_at
+        ? ` on ${formatMoment(dispute.resolved_at)}`
+        : ''}: the customer gets a full refund to the card they paid with.
+    </p>
+    {#if dispute?.resolution_note}
+      <p class="evidence-note">{dispute.resolution_note}</p>
+    {/if}
+  {:else}
+    <p class="field-hint">
+      This order is disputed. Neither participant can change it until a moderator decides.
+    </p>
+  {/if}
   {#if error}<p class="form-alert" role="alert">{error}</p>{/if}
   {#if dispute}
     <div class="evidence-meta">

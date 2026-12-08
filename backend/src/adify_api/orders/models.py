@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from adify_api.accounts.models import Account, _enum
 from adify_api.core.db import Base
 from adify_api.listings.models import Listing
+from adify_api.payments.models import Refund
 
 
 class OrderStatus(StrEnum):
@@ -55,6 +56,14 @@ class PaymentContext(StrEnum):
 
     INITIAL = "initial"
     ADDITIONAL = "additional"
+
+
+class DisputeOutcome(StrEnum):
+    """A moderator's decision on a disputed order (FR-054). ADY-029 implements only the full
+    refund; the other outcomes arrive with ADY-032."""
+
+    # The order is done and the customer gets every charged hryvnia back.
+    FULL_REFUND = "full_refund"
 
 
 class ChangeRequestStatus(StrEnum):
@@ -139,6 +148,8 @@ class Order(Base):
     review_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # FR-043: when the customer accepted the work.
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-054: how a moderator resolved the order's dispute (``DisputeOutcome``); null otherwise.
+    dispute_outcome: Mapped[str | None] = mapped_column(String(40))
 
     listing: Mapped[Listing] = relationship(lazy="selectin")
     customer: Mapped[Account] = relationship(foreign_keys=[customer_id], lazy="selectin")
@@ -159,6 +170,10 @@ class Order(Base):
         lazy="selectin",
         order_by="ChangeRequest.created_at",
         cascade="all, delete-orphan",
+    )
+    # ADY-029: money returned to the customer's card, oldest first.
+    refunds: Mapped[list[Refund]] = relationship(
+        lazy="selectin", order_by=(Refund.created_at, Refund.id), cascade="all, delete-orphan"
     )
     # ADY-064: requests to replace a creative after work started, oldest first.
     creative_replacements: Mapped[list["CreativeReplacement"]] = relationship(

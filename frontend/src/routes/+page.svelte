@@ -11,7 +11,12 @@
   let latest: ListResult | null = $state(null);
 
   $effect(() => {
-    fetchListings({ limit: 3 }).then((result) => (latest = result));
+    // Leaving the page aborts the request; its failure must not replace the result.
+    const controller = new AbortController();
+    fetchListings({ limit: 3, signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted) latest = result;
+    });
+    return () => controller.abort();
   });
 
   function revealOnScroll(node: HTMLElement, delay = 0) {

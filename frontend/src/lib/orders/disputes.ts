@@ -6,6 +6,9 @@ export interface Dispute {
   explanation: string;
   files: EvidenceFile[];
   created_at: string;
+  // ADY-029: when a moderator decided and why; the outcome is on the order.
+  resolved_at: string | null;
+  resolution_note: string | null;
 }
 
 export const EXPLANATION_LIMIT = 2000;
