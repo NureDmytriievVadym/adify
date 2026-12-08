@@ -54,7 +54,7 @@ administrator: a moderator who suspended or banned an account cannot lift it
 
 Actions take `{"reason": "…"}` and return the account with its moderation history. Audit
 actions: `account.warned`, `account.suspended` (with `ends_at`), `account.banned`,
-`account.reinstated`. Migration `0023` adds `accounts.suspended_until` and the
+`account.reinstated`. Migration `0029` adds `accounts.suspended_until` and the
 `account_sanctions` table.
 
 ## Automated acceptance
