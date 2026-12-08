@@ -2,6 +2,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
   import { page } from '$app/state';
+  import { invalidate } from '$app/navigation';
   import { session } from '#lib/accounts/session.svelte.ts';
   import type { PageProps } from './$types';
 
@@ -9,6 +10,16 @@
 
   const result = $derived(data.accountId === session.account?.id ? data.result : null);
   const loading = $derived(!session.restored || (!!session.account && !result));
+  let retrying = $state(false);
+
+  async function retry() {
+    retrying = true;
+    try {
+      await invalidate('app:my-listings');
+    } finally {
+      retrying = false;
+    }
+  }
 </script>
 
 <svelte:head><title>My listings — Adify</title></svelte:head>
@@ -37,7 +48,12 @@
   {:else if !session.account || !result}
     <p class="field-hint" role="status">Loading your listings…</p>
   {:else if !result.ok}
-    <p class="form-alert" role="alert">{result.message}</p>
+    <div class="load-error">
+      <p class="form-alert" role="alert">{result.message}</p>
+      <button class="button button-outline" type="button" disabled={retrying} onclick={retry}
+        >{retrying ? 'Trying again…' : 'Try again'}</button
+      >
+    </div>
   {:else if result.items.length === 0}
     <p class="field-hint">You have not published anything yet.</p>
     <a class="button button-dark" href="/listings/new">Create a listing <Icon name="arrow" /></a>
