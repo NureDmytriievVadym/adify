@@ -2,9 +2,12 @@
 
 Docker Compose runs it as ``mono-mock`` and points the backend at it, so no one needs a Mono
 token. It speaks the part of the acquiring API Adify uses: hold invoices, invoice status,
-finalize, cancel, remove, and the public key. Its payment page has Pay and Decline buttons; the
-result is sent to the invoice's ``webHookUrl`` signed with ECDSA-SHA256, as Mono does.
-The signing key is generated on start, and invoices live in memory until a restart.
+finalize, cancel (hold release and full or partial refunds), remove, and the public key. Its
+payment page has Pay and Decline buttons; the result is sent to the invoice's ``webHookUrl``
+signed with ECDSA-SHA256, as Mono does. A refund of a charged invoice stays ``processing`` in
+the invoice's ``cancelList`` until the same page completes or fails it (ADY-029), standing in
+for the days a real refund takes. The signing key is generated on start, and invoices live in
+memory until a restart.
 """
 
 import base64
@@ -36,6 +39,19 @@ def luhn_valid(number: str) -> bool:
             digit = digit * 2 - 9 if digit > 4 else digit * 2
         total += digit
     return total % 10 == 0
+
+
+def masked_pan(number: str) -> str:
+    """Mono's masked card format: the first six and the last four digits."""
+    digits = "".join(d for d in number if d.isdigit())
+    return f"{digits[:6]}******{digits[-4:]}"
+
+
+def refunded(invoice: dict[str, Any]) -> int:
+    """Kopiyky already returned or being returned from a charged invoice."""
+    return sum(
+        item["amount"] for item in invoice.get("cancelList", []) if item["status"] != "failure"
+    )
 
 
 def _now() -> str:
@@ -135,14 +151,33 @@ def create_app(
 
     @app.post("/api/merchant/invoice/cancel")
     async def cancel(request: Request, x_token: str | None = Header(default=None)):
+        """A hold is released at once; a refund of a charge starts ``processing``."""
         if not x_token:
             raise _error(403, "forbidden")
         data = await request.json()
         invoice = invoice_for(data.get("invoiceId"))
         if invoice["status"] not in ("hold", "success"):
             raise _error(400, "only a held or paid invoice can be canceled")
-        await change(invoice, "reversed", finalAmount=0)
-        return {"status": "success", "createdDate": _now(), "modifiedDate": invoice["modifiedDate"]}
+        held = invoice["status"] == "hold"
+        left = invoice["amount"] if held else invoice.get("finalAmount", invoice["amount"])
+        left -= refunded(invoice)
+        amount = data.get("amount", left)
+        if not isinstance(amount, int) or not 0 < amount <= left or (held and amount != left):
+            raise _error(400, "the amount is invalid")
+        now = _now()
+        item = {
+            "status": "success" if held else "processing",
+            "amount": amount,
+            "ccy": 980,
+            "createdDate": now,
+            "modifiedDate": now,
+            "extRef": data.get("extRef"),
+            "maskedPan": invoice.get("paymentInfo", {}).get("maskedPan"),
+        }
+        invoice.setdefault("cancelList", []).append(item)
+        if held:
+            await change(invoice, "reversed", finalAmount=0)
+        return {"status": item["status"], "createdDate": now, "modifiedDate": now}
 
     @app.post("/api/merchant/invoice/remove")
     async def remove(request: Request, x_token: str | None = Header(default=None)):
@@ -155,9 +190,26 @@ def create_app(
         return {}
 
     def page(invoice: dict[str, Any], error: str | None = None) -> HTMLResponse:
-        uah = f"{invoice['amount'] / 100:,.2f}".replace(",", " ")
+        def uah_of(kopiyky: int) -> str:
+            return f"{kopiyky / 100:,.2f}".replace(",", " ")
+
+        uah = uah_of(invoice["amount"])
         open_ = invoice["status"] == "created"
         alert = f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
+        items = invoice.get("cancelList", [])
+        refunds = "".join(
+            f"<li>Refund of {uah_of(item['amount'])} UAH: "
+            f"<strong>{html.escape(item['status'])}</strong></li>"
+            for item in items
+        )
+        finish = (
+            """<form method="post">
+            <button name="action" value="refund_success">Complete the refund</button>
+            <button name="action" value="refund_failure" class="decline">Fail the refund</button>
+            </form>"""
+            if any(item["status"] == "processing" for item in items)
+            else ""
+        )
         form = (
             f"""<form method="post">{alert}
             <label for="card">Card number (any number that passes the Luhn check)</label>
@@ -166,6 +218,8 @@ def create_app(
             <button name="action" value="decline" class="decline">Decline</button></form>"""
             if open_
             else f"<p>This invoice is <strong>{html.escape(invoice['status'])}</strong>.</p>"
+            + (f"<ul>{refunds}</ul>" if refunds else "")
+            + finish
         )
         return HTMLResponse(
             f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -186,6 +240,20 @@ background:#111;color:#fff;cursor:pointer}}
             status_code=422 if error else 200,
         )
 
+    async def finish_refunds(invoice: dict[str, Any], succeeded: bool) -> None:
+        """Complete or fail the processing refunds; a fully refunded invoice is reversed."""
+        now = _now()
+        for item in invoice.get("cancelList", []):
+            if item["status"] == "processing":
+                item.update(status="success" if succeeded else "failure", modifiedDate=now)
+                if not succeeded:
+                    item["failureReason"] = "Failed on the mock page"
+        charged = invoice.get("finalAmount", invoice["amount"])
+        if invoice["status"] == "success" and refunded(invoice) >= charged:
+            await change(invoice, "reversed")
+        else:
+            await change(invoice, invoice["status"])
+
     @app.get("/pay/{invoice_id}", response_class=HTMLResponse)
     async def payment_page(invoice_id: str) -> HTMLResponse:
         return page(invoice_for(invoice_id))
@@ -194,6 +262,9 @@ background:#111;color:#fff;cursor:pointer}}
     async def submit_payment(invoice_id: str, request: Request) -> Response:
         invoice = invoice_for(invoice_id)
         form = {k: v[0] for k, v in parse_qs((await request.body()).decode()).items()}
+        if form.get("action") in ("refund_success", "refund_failure"):
+            await finish_refunds(invoice, form["action"] == "refund_success")
+            return RedirectResponse(f"/pay/{invoice_id}", status_code=303)
         if invoice["status"] == "created":
             if form.get("action") == "decline":
                 await change(invoice, "failure", failureReason="Declined on the mock page")
@@ -201,7 +272,8 @@ background:#111;color:#fff;cursor:pointer}}
                 return page(invoice, "The card number does not pass the Luhn check.")
             else:
                 held = invoice["paymentType"] == "hold"
-                await change(invoice, "hold" if held else "success")
+                info = {"maskedPan": masked_pan(form["card"]), "paymentMethod": "pan"}
+                await change(invoice, "hold" if held else "success", paymentInfo=info)
         return RedirectResponse(invoice["redirectUrl"] or f"/pay/{invoice_id}", status_code=303)
 
     return app

@@ -15,11 +15,28 @@ from adify_api.chats.service import ChatError
 from adify_api.core import storage
 from adify_api.core.config import get_settings
 from adify_api.core.db import get_session
-from adify_api.orders import review, service, work, workflow
+from adify_api.orders import (
+    creative_replacement,
+    creative_upload,
+    review,
+    service,
+    work,
+    workflow,
+)
 from adify_api.orders.models import Order
-from adify_api.orders.schemas import ChangeRequestCreate, OrderCreate, OrderResponse, StageInput
+from adify_api.orders.schemas import (
+    ChangeRequestCreate,
+    CheckResponse,
+    CreativeUploadResponse,
+    DestinationLinkUpdate,
+    OrderCreate,
+    OrderResponse,
+    StageInput,
+)
 from adify_api.orders.service import OrderError
+from adify_api.payments import service as payments
 from adify_api.payments.mono import MonoClient, get_mono
+from adify_api.platform_settings.service import current_settings
 
 router = APIRouter(tags=["Orders"], dependencies=[Depends(require_participant_account)])
 
@@ -36,6 +53,11 @@ ERRORS = {
 def http_error(error: OrderError) -> HTTPException:
     detail = [{"loc": ["body"], "msg": error.msg, "type": error.type}]
     return HTTPException(status_code=error.status_code, detail=detail)
+
+
+async def _view(session: AsyncSession, order: Order, account: Account) -> OrderResponse:
+    """The order for one participant, with the timeouts in effect now (FR-113)."""
+    return OrderResponse.for_viewer(order, account, await current_settings(session))
 
 
 @router.post(
@@ -61,7 +83,7 @@ async def create_order(
         raise chat_http_error(error) from None
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    return await _view(session, order, account)
 
 
 @router.get("/chats/{chat_id}/orders", response_model=list[OrderResponse], responses=ERRORS)
@@ -73,25 +95,56 @@ async def chat_orders(
         chat = await chats.get_chat(session, chat_id, account)
     except ChatError as error:
         raise chat_http_error(error) from None
-    return [OrderResponse.for_viewer(o, account) for o in await service.chat_orders(session, chat)]
+    settings = await current_settings(session)
+    orders = await service.chat_orders(session, chat)
+    return [OrderResponse.for_viewer(o, account, settings) for o in orders]
 
 
 @router.get("/orders", response_model=list[OrderResponse], responses=ERRORS)
 async def my_orders(account: CurrentAccount, session: SessionDep) -> list[OrderResponse]:
     """The signed-in user's orders as customer or provider, newest first."""
-    return [OrderResponse.for_viewer(o, account) for o in await service.my_orders(session, account)]
+    settings = await current_settings(session)
+    orders = await service.my_orders(session, account)
+    return [OrderResponse.for_viewer(o, account, settings) for o in orders]
 
 
 @router.get("/orders/{order_id}", response_model=OrderResponse, responses=ERRORS)
 async def get_order(
-    order_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+    order_id: uuid.UUID, account: CurrentAccount, session: SessionDep, mono: MonoDep
 ) -> OrderResponse:
-    """One order for its customer and provider only."""
+    """One order for its customer and provider only.
+
+    Pending refunds are refreshed from Mono first (ADY-029).
+    """
     try:
         order = await service.get_order(session, order_id, account)
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    await payments.sync_refunds(session, order, mono)
+    return await _view(session, order, account)
+
+
+@router.put(
+    "/orders/{order_id}/destination-link",
+    response_model=OrderResponse,
+    responses=ERRORS
+    | {
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "The order is disputed or has ended",
+        }
+    },
+)
+async def set_destination_link(
+    order_id: uuid.UUID, data: DestinationLinkUpdate, account: VerifiedAccount, session: SessionDep
+) -> OrderResponse:
+    """FR-126: the customer sets an https destination link; the tracking link is derived."""
+    return await _act(
+        session,
+        order_id,
+        account,
+        lambda order: service.set_destination_link(session, order, account, data.destination_url),
+    )
 
 
 @router.post(
@@ -122,7 +175,7 @@ async def start_work(
         order = await workflow.start_work(session, order, account, mono)
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    return await _view(session, order, account)
 
 
 REVIEW_ERRORS = ERRORS | {
@@ -145,7 +198,7 @@ async def _act(
         order = await action(order)
     except OrderError as error:
         raise http_error(error) from None
-    return OrderResponse.for_viewer(order, account)
+    return await _view(session, order, account)
 
 
 @router.post("/orders/{order_id}/review", response_model=OrderResponse, responses=REVIEW_ERRORS)
@@ -382,5 +435,188 @@ async def download_evidence_file(
         media_type=attachment.content_type,
         filename=attachment.filename,
         content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post(
+    "/orders/{order_id}/creatives",
+    response_model=CreativeUploadResponse,
+    responses=ERRORS
+    | {
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "Work has started, or the order has too many creatives",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "The malware scanner is unavailable",
+        },
+    },
+)
+async def upload_creative(
+    order_id: uuid.UUID,
+    account: VerifiedAccount,
+    session: SessionDep,
+    file: Annotated[UploadFile | None, File()] = None,
+    text: Annotated[str | None, Form()] = None,
+) -> CreativeUploadResponse:
+    """FR-120, FR-121, FR-123: the customer uploads a file, a text, or both. The answer is
+    the validation report; the creative is stored only if every check passed."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        upload = None
+        if file is not None:
+            limit = creative_upload.size_limit(order)
+            upload = (file.filename or "creative", await file.read(limit + 1))
+        inspection = await creative_upload.upload_creative(session, order, account, upload, text)
+    except OrderError as error:
+        raise http_error(error) from None
+    return CreativeUploadResponse(
+        accepted=inspection.passed,
+        report=[CheckResponse.model_validate(check) for check in inspection.checks],
+        order=OrderResponse.for_viewer(order, account, await current_settings(session)),
+    )
+
+
+@router.get(
+    "/orders/{order_id}/creatives/{creative_id}/file",
+    response_class=FileResponse,
+    responses=ERRORS,
+)
+async def download_creative_file(
+    order_id: uuid.UUID, creative_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+) -> FileResponse:
+    """A creative file for the two order participants only."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        creative = creative_upload.creative_file(order, creative_id)
+    except OrderError as error:
+        raise http_error(error) from None
+    path = storage.path_of(creative.id)
+    if not path.is_file():
+        raise http_error(
+            OrderError(404, "creative_file_missing", "This file is no longer available.")
+        )
+    return FileResponse(
+        path,
+        media_type=creative.content_type,
+        filename=creative.filename,
+        content_disposition_type="attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+REPLACEMENT_ERRORS = ERRORS | {
+    status.HTTP_409_CONFLICT: {
+        "model": ErrorResponse,
+        "description": "The order is disputed or not in progress or review, a request waits for "
+        "an answer, or the creative was already replaced",
+    },
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "model": ErrorResponse,
+        "description": "The malware scanner is unavailable",
+    },
+}
+
+
+@router.post(
+    "/orders/{order_id}/creative-replacements",
+    response_model=CreativeUploadResponse,
+    responses=REPLACEMENT_ERRORS,
+)
+async def request_creative_replacement(
+    order_id: uuid.UUID,
+    account: VerifiedAccount,
+    session: SessionDep,
+    creative_id: Annotated[uuid.UUID, Form()],
+    file: Annotated[UploadFile | None, File()] = None,
+    text: Annotated[str | None, Form()] = None,
+    reason: Annotated[str | None, Form()] = None,
+) -> CreativeUploadResponse:
+    """ADY-064 (FR-044, FR-121): the customer proposes a new creative for ``creative_id``.
+
+    The proposal is checked against the order's snapshot; only a passing one is kept, as a
+    request the provider must agree to before anything is replaced."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        upload = None
+        if file is not None:
+            limit = creative_upload.size_limit(order)
+            upload = (file.filename or "creative", await file.read(limit + 1))
+        inspection = await creative_replacement.request_replacement(
+            session, order, account, creative_id, upload, text, reason
+        )
+    except OrderError as error:
+        raise http_error(error) from None
+    return CreativeUploadResponse(
+        accepted=inspection.passed,
+        report=[CheckResponse.model_validate(check) for check in inspection.checks],
+        order=await _view(session, order, account),
+    )
+
+
+@router.post(
+    "/orders/{order_id}/creative-replacements/{replacement_id}/agree",
+    response_model=OrderResponse,
+    responses=REPLACEMENT_ERRORS,
+)
+async def agree_to_creative_replacement(
+    order_id: uuid.UUID, replacement_id: uuid.UUID, account: VerifiedAccount, session: SessionDep
+) -> OrderResponse:
+    """ADY-064: the provider agrees; the proposal takes effect as a new creative version."""
+    return await _act(
+        session,
+        order_id,
+        account,
+        lambda o: creative_replacement.answer_replacement(
+            session, o, account, replacement_id, agree=True
+        ),
+    )
+
+
+@router.post(
+    "/orders/{order_id}/creative-replacements/{replacement_id}/decline",
+    response_model=OrderResponse,
+    responses=REPLACEMENT_ERRORS,
+)
+async def decline_creative_replacement(
+    order_id: uuid.UUID, replacement_id: uuid.UUID, account: VerifiedAccount, session: SessionDep
+) -> OrderResponse:
+    """ADY-064: the provider declines; the previous creative stays in effect."""
+    return await _act(
+        session,
+        order_id,
+        account,
+        lambda o: creative_replacement.answer_replacement(
+            session, o, account, replacement_id, agree=False
+        ),
+    )
+
+
+@router.get(
+    "/orders/{order_id}/creative-replacements/{replacement_id}/file",
+    response_class=FileResponse,
+    responses=ERRORS,
+)
+async def download_creative_replacement_file(
+    order_id: uuid.UUID, replacement_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+) -> FileResponse:
+    """The proposed file of a replacement request, for the two order participants only."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        replacement = creative_replacement.replacement_file(order, replacement_id)
+    except OrderError as error:
+        raise http_error(error) from None
+    path = storage.path_of(replacement.id)
+    if not path.is_file():
+        raise http_error(
+            OrderError(404, "creative_file_missing", "This file is no longer available.")
+        )
+    return FileResponse(
+        path,
+        media_type=replacement.content_type,
+        filename=replacement.filename,
+        content_disposition_type="attachment",
         headers={"X-Content-Type-Options": "nosniff"},
     )

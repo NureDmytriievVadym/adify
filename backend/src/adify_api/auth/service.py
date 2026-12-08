@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,10 +16,12 @@ from adify_api.core.security import (
     verify_password,
 )
 
-STATUS_ERRORS = {
-    AccountStatus.SUSPENDED: ("account_suspended", "This account is suspended."),
-    AccountStatus.BANNED: ("account_banned", "This account is banned."),
-}
+KYIV = ZoneInfo("Europe/Kyiv")
+
+
+def now() -> datetime:
+    """The current time; the tests move this clock to see a suspension end."""
+    return datetime.now(UTC)
 
 
 class AuthError(Exception):
@@ -36,8 +39,24 @@ INVALID_RESET_LINK = AuthError(
 
 
 def ensure_active(account: Account) -> None:
-    if account.status in STATUS_ERRORS:
-        raise AuthError(*STATUS_ERRORS[account.status])
+    """Refuse a suspended or banned account. FR-067: a moderation suspension whose time is
+    up ends here, at the next sign-in or request; the caller's commit saves it."""
+    if account.end_served_suspension(now()):
+        return
+    if account.status == AccountStatus.SUSPENDED:
+        if account.suspended_until is None:
+            raise AuthError("account_suspended", "This account is suspended.")
+        until = _aware(account.suspended_until).astimezone(KYIV)
+        raise AuthError(
+            "account_suspended",
+            f"This account is suspended until {until:%d %B %Y, %H:%M} Kyiv time.",
+        )
+    if account.status == AccountStatus.BANNED:
+        raise AuthError(
+            "account_banned",
+            "This account is banned. To appeal, email "
+            f"{get_settings().support_email}; another moderator reviews it.",
+        )
 
 
 def _aware(moment: datetime) -> datetime:

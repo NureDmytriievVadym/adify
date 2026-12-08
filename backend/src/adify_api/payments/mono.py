@@ -1,4 +1,4 @@
-"""Mono acquiring API client (SW-001): hold invoices, invoice status, webhook signatures."""
+"""Mono acquiring API client (SW-001): holds, refunds, invoice status, webhook signatures."""
 
 import base64
 import binascii
@@ -74,12 +74,16 @@ class MonoClient:
         destination: str,
         redirect_url: str,
         webhook_url: str | None,
+        debit: bool = False,
     ) -> dict[str, Any]:
-        """FR-038: funds are held, not charged; an unfinalized hold is canceled after 9 days."""
+        """FR-038: funds are held, not charged; an unfinalized hold is canceled after 9 days.
+
+        ``debit`` charges at once instead: an additional payment after work started (FR-045).
+        """
         body: dict[str, Any] = {
             "amount": kopiyky(amount),
             "ccy": UAH,
-            "paymentType": "hold",
+            "paymentType": "debit" if debit else "hold",
             "merchantPaymInfo": {"reference": reference, "destination": destination},
             "redirectUrl": redirect_url,
         }
@@ -95,11 +99,21 @@ class MonoClient:
             json={"invoiceId": invoice_id, "amount": kopiyky(amount)},
         )
 
-    async def cancel_invoice(self, invoice_id: str) -> dict[str, Any]:
-        """FR-132: release a hold (or refund a charge); Mono reports the invoice reversed."""
-        return await self._request(
-            "POST", "/api/merchant/invoice/cancel", json={"invoiceId": invoice_id}
-        )
+    async def cancel_invoice(
+        self, invoice_id: str, amount: Decimal | None = None, *, ext_ref: str | None = None
+    ) -> dict[str, Any]:
+        """FR-096, FR-132: release a hold, or refund a charge in full or by ``amount``.
+
+        Mono answers ``{"status": "processing" | "success" | "failure"}``; a held invoice
+        becomes ``reversed``. A charge refund finishes later and shows in the invoice status
+        under ``cancelList``, where ``ext_ref`` identifies it.
+        """
+        body: dict[str, Any] = {"invoiceId": invoice_id}
+        if amount is not None:
+            body["amount"] = kopiyky(amount)
+        if ext_ref is not None:
+            body["extRef"] = ext_ref
+        return await self._request("POST", "/api/merchant/invoice/cancel", json=body)
 
     async def remove_invoice(self, invoice_id: str) -> dict[str, Any]:
         """FR-046, FR-047: invalidate an unpaid invoice so its payment page stops working."""

@@ -128,7 +128,9 @@ test('the provider waits for the payment', async ({ page }) => {
   await mockApi(page, { viewer: 'provider' });
   await page.goto(`/orders/${ORDER_ID}`);
 
-  await expect(page.getByText('Waiting for the customer to pay through Mono.')).toBeVisible();
+  await expect(
+    page.getByText('Waiting for the customer to pay 3,000 UAH through Mono.'),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: /^Pay/ })).toHaveCount(0);
 });
 

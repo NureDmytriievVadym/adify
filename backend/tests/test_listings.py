@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import verify_contacts
+from conftest import save_setting, verify_contacts
 from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -134,7 +134,7 @@ async def test_creating_a_listing_requires_sign_in(client: AsyncClient):
         ({"title": "Hi"}, "string_too_short"),
         ({"title": "x" * 121}, "string_too_long"),
         ({"description": "Too short."}, "string_too_short"),
-        ({"category": "billboards"}, "enum"),
+        ({"category": "billboards"}, "category_unknown"),
         ({"budget_uah": "0"}, "greater_than"),
         ({"budget_uah": "-5"}, "greater_than"),
         ({"budget_uah": "12.345"}, "decimal_max_places"),
@@ -275,20 +275,21 @@ async def test_rejects_files_that_are_not_allowed(client: AsyncClient, customer)
     assert error_type(empty) == "attachment_empty"
 
 
-async def test_rejects_oversized_files(client: AsyncClient, customer, monkeypatch):
-    monkeypatch.setattr(get_settings(), "max_attachment_bytes", 100)
+async def test_rejects_oversized_files(client: AsyncClient, customer, sessionmaker):
+    await save_setting(sessionmaker, "max_attachment_size_mb", 1)
     listing = (
         await client.post("/api/v1/listings/requests", json=REQUEST, headers=customer)
     ).json()
 
-    response = await upload(client, listing["id"], customer, PNG + b"0" * 100)
+    response = await upload(client, listing["id"], customer, PNG + b"0" * 1024 * 1024)
 
     assert response.status_code == 413
     assert error_type(response) == "attachment_too_large"
+    assert response.json()["detail"][0]["msg"] == "A file can be at most 1 MB."
 
 
-async def test_limits_the_number_of_attachments(client: AsyncClient, customer, monkeypatch):
-    monkeypatch.setattr(get_settings(), "max_attachments", 2)
+async def test_limits_the_number_of_attachments(client: AsyncClient, customer, sessionmaker):
+    await save_setting(sessionmaker, "max_listing_attachments", 2)
     listing = (
         await client.post("/api/v1/listings/requests", json=REQUEST, headers=customer)
     ).json()
@@ -954,7 +955,7 @@ async def test_an_empty_edit_changes_nothing(client: AsyncClient, provider):
         ({"title": "Hi"}, "string_too_short"),
         ({"title": None}, "null_not_allowed"),
         ({"description": "Too short."}, "string_too_short"),
-        ({"category": "billboards"}, "enum"),
+        ({"category": "billboards"}, "category_unknown"),
         ({"category": None}, "null_not_allowed"),
         ({"price_uah": "0"}, "greater_than"),
         ({"price_uah": None}, "null_not_allowed"),

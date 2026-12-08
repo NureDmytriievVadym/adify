@@ -261,6 +261,8 @@ async def test_empty_evidence_is_rejected(client: AsyncClient, provider, started
 async def test_eicar_is_rejected_by_the_malware_scan(
     client: AsyncClient, provider, started, storage
 ):
+    before = set(storage.iterdir())  # the banner that let the work start
+
     response = await evidence(
         client, started, provider, files=[("files", ("eicar.txt", EICAR, "text/plain"))]
     )
@@ -269,7 +271,7 @@ async def test_eicar_is_rejected_by_the_malware_scan(
     assert error_type(response) == "malware_detected"
     assert "Eicar-Test-Signature" in response.json()["detail"][0]["msg"]
     assert (await get_order(client, started, provider))["evidence"] == []
-    assert list(storage.iterdir()) == []
+    assert set(storage.iterdir()) == before
 
 
 async def test_evidence_file_limits(client: AsyncClient, provider, started, monkeypatch):

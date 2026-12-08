@@ -12,36 +12,36 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
-from adify_api.orders.models import ChangeRequest, ChangeRequestStatus, Order, OrderStatus
-from adify_api.orders.service import OrderError
+from adify_api.orders.creatives import pending_replacement
+from adify_api.orders.errors import OrderError
+from adify_api.orders.models import (
+    ChangeRequest,
+    ChangeRequestStatus,
+    Order,
+    OrderStatus,
+    ReplacementStatus,
+)
+from adify_api.orders.price_changes import close_pending_price_change
+from adify_api.orders.state_machine import OrderAction, check_transition
 
 
 def pending_change_request(order: Order) -> ChangeRequest | None:
     return next((r for r in order.change_requests if r.status == ChangeRequestStatus.PENDING), None)
 
 
-async def _lock(session: AsyncSession, order: Order, expected: OrderStatus, msg: str) -> None:
+async def _lock(
+    session: AsyncSession, order: Order, action: OrderAction, account: Account
+) -> OrderStatus:
+    """Lock the order and ask the FR-053 state machine for the next status."""
     # Both participants act on the same order; the row lock serializes their clicks.
     await session.refresh(order, with_for_update=True)
-    if order.status != expected:
-        raise OrderError(409, f"order_not_{expected.value}", msg)
-
-
-def _provider_only(order: Order, account: Account, action: str) -> None:
-    if account.id != order.provider_id:
-        raise OrderError(403, "not_order_provider", f"Only the provider can {action}.")
-
-
-def _customer_only(order: Order, account: Account, action: str) -> None:
-    if account.id != order.customer_id:
-        raise OrderError(403, "not_order_customer", f"Only the customer can {action}.")
+    return check_transition(order, action, account)
 
 
 async def submit_for_review(session: AsyncSession, order: Order, account: Account) -> Order:
     """FR-040: the provider hands the work to the customer."""
-    _provider_only(order, account, "submit the work")
-    await _lock(session, order, OrderStatus.IN_PROGRESS, "Only work in progress can be submitted.")
-    order.status = OrderStatus.IN_REVIEW
+    target = await _lock(session, order, OrderAction.SUBMIT_REVIEW, account)
+    order.status = target
     order.review_started_at = datetime.now(UTC)
     await session.commit()
     return order
@@ -49,24 +49,32 @@ async def submit_for_review(session: AsyncSession, order: Order, account: Accoun
 
 async def accept_work(session: AsyncSession, order: Order, account: Account) -> Order:
     """FR-043: the customer accepts the submitted work and the order is done."""
-    _customer_only(order, account, "accept the work")
-    await _lock(session, order, OrderStatus.IN_REVIEW, "Only submitted work can be accepted.")
-    now = datetime.now(UTC)
+    target = await _lock(session, order, OrderAction.ACCEPT_WORK, account)
+    finish_review(order, target, datetime.now(UTC))
+    await session.commit()
+    return order
+
+
+def finish_review(order: Order, target: OrderStatus, now: datetime) -> None:
+    """Record completion and close requests the participants can no longer answer."""
     if pending := pending_change_request(order):
         pending.status = ChangeRequestStatus.WITHDRAWN
         pending.answered_at = now
-    order.status = OrderStatus.DONE
+    # ADY-064: a done order takes no more replacements; an unanswered one is closed.
+    if replacement := pending_replacement(order):
+        replacement.status = ReplacementStatus.WITHDRAWN
+        replacement.answered_at = now
+    close_pending_price_change(order, now)
+    order.status = target
     order.completed_at = now
-    await session.commit()
-    return order
 
 
 async def request_changes(
     session: AsyncSession, order: Order, account: Account, message: str
 ) -> Order:
     """FR-042: the customer explains what to change; the provider answers it."""
-    _customer_only(order, account, "request changes")
-    await _lock(session, order, OrderStatus.IN_REVIEW, "Changes can be requested only in review.")
+    target = await _lock(session, order, OrderAction.REQUEST_CHANGES, account)
+    order.status = target
     if pending_change_request(order):
         raise OrderError(
             409,
@@ -91,8 +99,8 @@ async def answer_change_request(
     agree: bool,
 ) -> Order:
     """FR-044: the provider agrees to make the changes or declines them."""
-    _provider_only(order, account, "answer a change request")
-    await _lock(session, order, OrderStatus.IN_REVIEW, "This order is not in review.")
+    action = OrderAction.AGREE_CHANGES if agree else OrderAction.DECLINE_CHANGES
+    target = await _lock(session, order, action, account)
     request = next((r for r in order.change_requests if r.id == request_id), None)
     if request is None:
         raise OrderError(404, "change_request_not_found", "This change request does not exist.")
@@ -101,9 +109,9 @@ async def answer_change_request(
     request.answered_at = datetime.now(UTC)
     if agree:
         request.status = ChangeRequestStatus.AGREED
-        order.status = OrderStatus.IN_PROGRESS
         order.review_started_at = None
     else:
         request.status = ChangeRequestStatus.DECLINED
+    order.status = target
     await session.commit()
     return order

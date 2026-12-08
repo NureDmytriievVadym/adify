@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from email.message import EmailMessage
 
 import pytest
@@ -9,9 +10,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from adify_api.accounts.models import Account
+from adify_api.categories.defaults import default_categories
 from adify_api.core import mail
+from adify_api.core.config import get_settings
 from adify_api.core.db import Base, get_session
 from adify_api.main import create_app
+from adify_api.platform_settings.models import StoredSetting
+
+
+@pytest.fixture(autouse=True)
+def attachment_storage(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uploads made by tests never reach the developer's storage directory."""
+    monkeypatch.setattr(get_settings(), "storage_dir", str(tmp_path / "attachments"))
 
 
 @pytest.fixture
@@ -24,7 +34,12 @@ async def sessionmaker() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, expire_on_commit=False)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    # Migration 0018 creates the six default categories; the test schema needs them too.
+    async with maker() as session:
+        session.add_all(default_categories())
+        await session.commit()
+    yield maker
     await engine.dispose()
 
 
@@ -61,4 +76,13 @@ async def verify_contacts(sessionmaker: async_sessionmaker[AsyncSession], email:
             .where(Account.email == email)
             .values(email_verified=True, phone_verified=True)
         )
+        await session.commit()
+
+
+async def save_setting(
+    sessionmaker: async_sessionmaker[AsyncSession], key: str, value: int | str
+) -> None:
+    """Stores a platform setting directly, as if an administrator had saved it (FR-113)."""
+    async with sessionmaker() as session:
+        session.add(StoredSetting(key=key, value=Decimal(value)))
         await session.commit()

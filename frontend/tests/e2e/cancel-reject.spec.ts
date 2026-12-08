@@ -6,7 +6,7 @@ const ORDER_ID = '9f4a4a31-8f6d-4d86-8c6a-4a5e8ebe2d39';
 const customer = { id: '1', display_name: 'Olena Koval', role: 'customer' as const };
 const provider = { id: '2', display_name: 'Digital Daily', role: 'provider' as const };
 
-type Status = 'awaiting_payment' | 'paid' | 'in_progress' | 'rejected';
+type Status = 'awaiting_payment' | 'paid' | 'in_progress' | 'rejected' | 'canceled';
 
 // The preview runs without the API; this mock applies cancel and reject (ADY-025, ADY-026).
 async function mockApi(page: Page, viewer: 'customer' | 'provider', status: Status) {
@@ -38,8 +38,13 @@ async function mockApi(page: Page, viewer: 'customer' | 'provider', status: Stat
     start_deadline: status === 'paid' ? '2026-11-17T10:06:00Z' : null,
     work_started_at: status === 'in_progress' ? '2026-11-11T09:00:00Z' : null,
     work_start_blocker: null,
-    canceled_at: status === 'rejected' ? '2026-11-12T08:00:00Z' : (null as string | null),
-    cancel_reason: status === 'rejected' ? 'provider_rejected' : (null as string | null),
+    canceled_at: status === 'rejected' || status === 'canceled' ? '2026-11-12T08:00:00Z' : null,
+    cancel_reason:
+      status === 'rejected'
+        ? 'provider_rejected'
+        : status === 'canceled'
+          ? 'unpaid_timeout'
+          : (null as string | null),
     review_started_at: null,
     completed_at: null,
     change_requests: [],
@@ -158,6 +163,16 @@ test('the provider rejects a paid order and the funds are released', async ({ pa
 
   await expect(page.locator('.order-state')).toHaveText('Rejected');
   await expect(page.getByRole('status')).toContainText('Funds released');
+});
+
+test('an unpaid timeout says nothing was charged', async ({ page }) => {
+  await mockApi(page, 'customer', 'canceled');
+  await page.goto(`/orders/${ORDER_ID}`);
+
+  await expect(page.locator('.order-state')).toHaveText('Canceled');
+  await expect(page.getByRole('status')).toContainText(
+    'the customer did not pay in time. Nothing was charged.',
+  );
 });
 
 test('the customer sees that a rejected order released the funds', async ({ page }) => {

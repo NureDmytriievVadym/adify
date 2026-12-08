@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from sqlalchemy import DateTime, Enum, ForeignKey, String, UniqueConstraint, func
@@ -51,6 +51,28 @@ class Account(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # FR-022: three months without a successful sign-in expires the owner's listings.
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-111: when an administrator deactivated this staff account. A moderation
+    # suspension leaves it empty, so the staff panel never reactivates a suspended user.
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-067 (ADY-038): when a moderation suspension ends. Empty for a ban and for a staff
+    # deactivation, neither of which ends by itself.
+    suspended_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    def suspension_served(self, now: datetime) -> bool:
+        """A moderation suspension whose time is up; the account is active again."""
+        if self.status != AccountStatus.SUSPENDED or self.suspended_until is None:
+            return False
+        until = self.suspended_until
+        # SQLite, used by the tests, returns naive datetimes; every stored time is UTC.
+        return (until if until.tzinfo else until.replace(tzinfo=UTC)) <= now
+
+    def end_served_suspension(self, now: datetime) -> bool:
+        """Lift a suspension whose time is up; true if the account was restored."""
+        if not self.suspension_served(now):
+            return False
+        self.status = AccountStatus.ACTIVE
+        self.suspended_until = None
+        return True
 
 
 class AccountBan(Base):
