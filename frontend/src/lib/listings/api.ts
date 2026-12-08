@@ -420,6 +420,8 @@ export interface ListQuery {
   sort?: string;
   limit?: number;
   offset?: number;
+  /** Aborts a request that a newer one replaces; the caller discards its result. */
+  signal?: AbortSignal;
 }
 
 // `mine` lists the signed-in account's own listings; otherwise all public ones.
@@ -448,6 +450,7 @@ export async function fetchListings(
   try {
     const response = await request(`${PUBLIC_API_BASE_URL}/api/v1/${path}?${query}`, {
       headers: options.mine ? authorization() : undefined,
+      signal: options.signal,
     });
     if (response.ok) {
       const body = (await response.json()) as { items: ApiListing[]; total: number };
