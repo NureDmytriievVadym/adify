@@ -87,6 +87,7 @@ class AccountResponse(BaseModel):
 
     id: uuid.UUID
     display_name: str
+    public_slug: str | None
     email: str
     phone: str
     role: AccountRole
@@ -102,6 +103,13 @@ class PayoutIbanUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     iban: Annotated[str, AfterValidator(normalize_iban)]
+
+
+class PublicAccountResponse(BaseModel):
+    id: uuid.UUID
+    display_name: str
+    public_slug: str | None
+    role: Literal["customer", "provider"]
 
 
 class FieldError(BaseModel):

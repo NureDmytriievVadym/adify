@@ -9,9 +9,9 @@ Sprint 3, priority High, estimate 8 (ADY-027). Requirements: **FR-048–FR-053**
 > so their status is consistent and predictable.
 
 This story has two backend parts: the FR-053 state machine and the three scheduled order
-timeouts. The price-change proposal and acceptance flow itself is **ADY-024**; this story
-adds the payment-context fields and transition rules ADY-024 uses, and the additional
-payment confirmation path. Dispute endpoints (ADY-030), payouts (ADY-028), and moderator
+timeouts. The price-change proposal and acceptance flow itself is **ADY-024**
+([story #24](story-24.md)); this story adds the payment-context fields and transition rules
+ADY-024 uses, and the additional payment confirmation path. Dispute endpoints (ADY-030), payouts (ADY-028), and moderator
 resolution (ADY-032) remain their own stories, but their transitions are part of the table.
 
 ## State machine
@@ -62,11 +62,11 @@ so the same rules apply whether Mono calls the webhook or the page asks for the 
 
 ## Timeouts
 
-| Timeout                                   | Requirement    | Applies to                                                 | Result                                                                              |
-| ----------------------------------------- | -------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Unpaid order, 30 days after creation      | FR-048         | awaiting payment, **initial** context only                 | canceled, `cancel_reason = unpaid_timeout`; open Mono invoices invalidated          |
-| Review, 14 days after submission          | FR-049, FR-050 | in review, no outstanding increase                         | done, `completed_at` set; disputed orders are not in review and never auto-complete |
-| Start work, 7 days after the initial hold | FR-132         | paid, or awaiting an additional payment before work starts | canceled, `cancel_reason = start_timeout`; every hold is released/refunded          |
+| Timeout                                   | Requirement    | Applies to                                                 | Result                                                                                                |
+| ----------------------------------------- | -------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Unpaid order, 30 days after creation      | FR-048         | awaiting payment, **initial** context only                 | canceled, `cancel_reason = unpaid_timeout`; open Mono invoices invalidated                            |
+| Review, 14 days after submission          | FR-049, FR-050 | in review, no outstanding increase                         | done, `completed_at` set; disputed orders are not in review and never auto-complete                   |
+| Start work, 7 days after the initial hold | FR-132         | paid, or awaiting an additional payment before work starts | canceled, `cancel_reason = start_timeout` or `no_validated_creative`; every hold is released/refunded |
 
 The timeout values are the platform settings changed by an administrator (FR-113):
 `unpaid_order_timeout_days`, `review_auto_complete_days`, and
@@ -103,7 +103,7 @@ not-started counts and the auto-completed count.
 
 ## Persistence
 
-Migration `0022` adds to `orders`:
+Migration `0028` adds the following columns to `orders`.
 
 - `payment_context` (`initial` or `additional`, default `initial`);
 - `payment_return_status` (nullable; the state to return to after the difference is paid);
@@ -117,7 +117,8 @@ before this story.
 Order responses now include `payment_context`, `payment_return_status`, and
 `additional_amount_due`. `start_deadline` is also returned while an additional payment is
 due before work starts, because FR-132 still counts from the initial hold. A timeout
-records `cancel_reason = unpaid_timeout` or `start_timeout`.
+records `unpaid_timeout`, `start_timeout`, or `no_validated_creative` as the cancellation
+reason.
 
 The state machine changes the error types of the existing actions only where the rules
 become stricter:
@@ -133,15 +134,14 @@ become stricter:
 
 ## Open TBDs
 
-- The price-change proposal/acceptance API is ADY-024; until it lands, only the payment
-  context fields, the additional-payment confirmation, and the state-machine rules exist.
-  The ADY-027 manual acceptance step that accepts a price increase therefore needs ADY-024.
+- The price-change proposal/acceptance API landed with ADY-024 ([story #24](story-24.md)),
+  which also covers the ADY-027 manual acceptance step that accepts a price increase.
 - Additional-payment deadlines and non-payment outcomes remain TBD in the SRS. This story
   deliberately does not apply the unpaid-order timeout to an additional payment.
 - Review-timer behaviour around an additional payment is TBD; this story keeps it running.
 - A payout after automatic completion is ADY-028; this story only sets the state and time.
 - The order page labels `unpaid_timeout` as a canceled order with nothing charged; the
-  richer payment/price-change UI remains ADY-024.
+  payment and price-change UI for an additional payment is in [story #24](story-24.md).
 
 ## Automated acceptance
 

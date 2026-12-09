@@ -10,6 +10,7 @@ export type FieldErrors = Partial<Record<RegistrationField, string>>;
 export interface Account {
   id: string;
   display_name: string;
+  public_slug?: string | null;
   email: string;
   phone: string;
   role: AccountRole | StaffRole;

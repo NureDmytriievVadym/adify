@@ -70,7 +70,12 @@ export interface ApiListing {
   delivery_days: number | null;
   specs: Spec[];
   audience: ApiAudience | null;
-  owner: { id: string; display_name: string; role: 'customer' | 'provider' };
+  owner: {
+    id: string;
+    display_name: string;
+    public_slug?: string | null;
+    role: 'customer' | 'provider';
+  };
   attachments: Attachment[];
   created_at: string;
   status: ListingStatus;
@@ -399,6 +404,7 @@ export type ListResult =
 
 export interface ListQuery {
   mine?: boolean;
+  ownerId?: string;
   type?: ListingType;
   category?: string;
   /** FR-016 search term; the API matches title, description, and category. */
@@ -414,11 +420,17 @@ export interface ListQuery {
   sort?: string;
   limit?: number;
   offset?: number;
+  /** Aborts a request that a newer one replaces; the caller discards its result. */
+  signal?: AbortSignal;
 }
 
 // `mine` lists the signed-in account's own listings; otherwise all public ones.
-export async function fetchListings(options: ListQuery = {}): Promise<ListResult> {
+export async function fetchListings(
+  options: ListQuery = {},
+  request: typeof fetch = fetch,
+): Promise<ListResult> {
   const query = new URLSearchParams({ limit: String(options.limit ?? 50) });
+  if (options.ownerId) query.set('owner_id', options.ownerId);
   if (options.type) query.set('type', options.type);
   if (options.category) query.set('category', options.category);
   if (options.search?.trim()) query.set('q', options.search.trim());
@@ -436,8 +448,9 @@ export async function fetchListings(options: ListQuery = {}): Promise<ListResult
   if (options.offset) query.set('offset', String(options.offset));
   const path = options.mine ? 'listings/mine' : 'listings';
   try {
-    const response = await fetch(`${PUBLIC_API_BASE_URL}/api/v1/${path}?${query}`, {
+    const response = await request(`${PUBLIC_API_BASE_URL}/api/v1/${path}?${query}`, {
       headers: options.mine ? authorization() : undefined,
+      signal: options.signal,
     });
     if (response.ok) {
       const body = (await response.json()) as { items: ApiListing[]; total: number };
@@ -452,9 +465,12 @@ export async function fetchListings(options: ListQuery = {}): Promise<ListResult
 export type FetchResult =
   { ok: true; listing: ApiListing } | { ok: false; notFound: boolean; message: string };
 
-export async function fetchListing(id: string): Promise<FetchResult> {
+export async function fetchListing(
+  id: string,
+  request: typeof fetch = fetch,
+): Promise<FetchResult> {
   try {
-    const response = await fetch(`${PUBLIC_API_BASE_URL}/api/v1/listings/${id}`);
+    const response = await request(`${PUBLIC_API_BASE_URL}/api/v1/listings/${id}`);
     if (response.ok) return { ok: true, listing: (await response.json()) as ApiListing };
     if (response.status === 404)
       return { ok: false, notFound: true, message: 'This listing could not be found.' };

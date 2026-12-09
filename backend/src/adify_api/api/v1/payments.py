@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.schemas import ErrorResponse
 from adify_api.api.v1.orders import http_error as order_http_error
-from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount
+from adify_api.auth.dependencies import ParticipantAccount, VerifiedAccount
 from adify_api.core.db import get_session
 from adify_api.orders import service as orders
 from adify_api.orders import workflow
@@ -69,7 +69,7 @@ async def start_payment(
 
 @router.get("/orders/{order_id}/payment", response_model=PaymentResponse, responses=ERRORS)
 async def get_payment(
-    order_id: uuid.UUID, account: CurrentAccount, session: SessionDep, mono: MonoDep
+    order_id: uuid.UUID, account: ParticipantAccount, session: SessionDep, mono: MonoDep
 ) -> PaymentResponse:
     """The order's latest payment for its participants, synced from Mono while it is open."""
     try:

@@ -9,12 +9,20 @@ import adify_api.accounts.models  # noqa: F401
 import adify_api.audit.models  # noqa: F401
 import adify_api.auth.models  # noqa: F401
 import adify_api.categories.models  # noqa: F401
+import adify_api.chats.messages  # noqa: F401
 import adify_api.chats.models  # noqa: F401
 import adify_api.listings.models  # noqa: F401
+import adify_api.moderation.audit  # noqa: F401
+import adify_api.moderation.models  # noqa: F401
+import adify_api.moderation.report_notifications  # noqa: F401
+import adify_api.notifications.models  # noqa: F401
+import adify_api.orders.dispute_models  # noqa: F401
 import adify_api.orders.models  # noqa: F401
 import adify_api.payments.models  # noqa: F401
 import adify_api.payouts.models  # noqa: F401
 import adify_api.platform_settings.models  # noqa: F401
+import adify_api.reviews.models  # noqa: F401
+import adify_api.sanctions.models  # noqa: F401
 import adify_api.validation_rules.models  # noqa: F401
 import adify_api.verification.models  # noqa: F401
 from adify_api.core.config import get_settings

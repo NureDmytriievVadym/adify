@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { chatHref } from '#lib/routing/record-paths.ts';
+  import { profileHref } from '#lib/accounts/public.ts';
   import { PUBLIC_API_BASE_URL } from '$app/env/public';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -18,13 +20,15 @@
     formatSize,
     type ApiAudience,
     type Attachment,
-    type FetchResult,
     type ListingStatus,
     type ListingType,
     type Spec,
   } from '#lib/listings/api.ts';
   import ListingArtwork from '#lib/components/ListingArtwork.svelte';
   import PreviewNotice from '#lib/components/PreviewNotice.svelte';
+  import ReportButton from '#lib/reports/ReportButton.svelte';
+  import ListingModeration from '#lib/moderation/ListingModeration.svelte';
+  import { canModerate } from '#lib/moderation/api.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
   import { presetLines, type PlacementPreset } from '#lib/catalog/categories.svelte.ts';
@@ -34,6 +38,7 @@
   interface View {
     id: string | null;
     ownerId: string | null;
+    ownerHref: string | null;
     sample: boolean;
     categoryId: string;
     type: ListingType;
@@ -52,16 +57,8 @@
     expiryDate: string | null;
   }
 
-  let live: FetchResult | null = $state(null);
-
-  $effect(() => {
-    const id = data.listingId;
-    if (!id) return;
-    live = null;
-    fetchListing(id).then((result) => {
-      if (data.listingId === id) live = result;
-    });
-  });
+  let live = $derived(data.listingResult);
+  const moderating = $derived(canModerate(session.account?.role));
 
   const initials = (name: string) =>
     name
@@ -77,6 +74,7 @@
       return {
         id: null,
         ownerId: null,
+        ownerHref: null,
         sample: true,
         categoryId,
         type,
@@ -99,6 +97,7 @@
     return {
       id: listing.id,
       ownerId: listing.owner.id,
+      ownerHref: profileHref(listing.owner, 'listings'),
       sample: false,
       categoryId: listing.category,
       type: listing.type,
@@ -143,20 +142,25 @@
 
   async function toggleState() {
     if (!view?.id) return;
+    const { id, status } = view;
+    const initialResult = data.listingResult;
     changing = true;
     stateError = null;
-    const result =
-      view.status === 'paused' ? await resumeListing(view.id) : await pauseListing(view.id);
-    if (result.ok) live = { ok: true, listing: result.listing };
-    else {
-      stateError = result.message;
-      // The listing expired while the page was open: show its current state.
-      if (result.type === 'listing_expired') {
-        const fresh = await fetchListing(view.id);
-        if (fresh.ok) live = fresh;
+    try {
+      const result = status === 'paused' ? await resumeListing(id) : await pauseListing(id);
+      if (data.listingResult !== initialResult) return;
+      if (result.ok) live = { ok: true, listing: result.listing };
+      else {
+        stateError = result.message;
+        // The listing expired while the page was open: show its current state.
+        if (result.type === 'listing_expired') {
+          const fresh = await fetchListing(id);
+          if (data.listingResult === initialResult && fresh.ok) live = fresh;
+        }
       }
+    } finally {
+      changing = false;
     }
-    changing = false;
   }
 
   let copied = $state(false);
@@ -215,7 +219,7 @@
     contacting = true;
     const result = await startChat(view.id);
     contacting = false;
-    if (result.ok && result.chatId) return goto(`/chats/${result.chatId}`);
+    if (result.ok && result.chatId) return goto(chatHref(result.chatId));
     contactResult = result.ok ? null : result;
   }
 
@@ -252,12 +256,12 @@
     />{/if}</svelte:head
 >
 
-<div class="container page-content">
+<div class="container page-content" class:listing-loading={!view && !live}>
   <nav class="breadcrumbs" aria-label="Breadcrumb">
     <a href="/">Home</a><Icon name="chevron" size={13} /><a href="/listings">Marketplace</a><Icon
       name="chevron"
       size={13}
-    /><span aria-current="page">{view?.sample === false ? 'Listing' : 'Sample listing'}</span>
+    /><span aria-current="page">{data.demo ? 'Sample listing' : 'Listing'}</span>
   </nav>
   {#if view}
     {#if view.sample}<PreviewNotice />{/if}
@@ -356,7 +360,12 @@
           <div class="provider-heading">
             <span class="avatar avatar-large">{initials(view.owner)}</span>
             <div>
-              <strong>{view.owner}</strong><span>{view.ownerRole}</span>
+              {#if view.ownerHref}
+                <a class="text-link" href={view.ownerHref}><strong>{view.owner}</strong></a>
+              {:else}
+                <strong>{view.owner}</strong>
+              {/if}
+              <span>{view.ownerRole}</span>
             </div>
           </div>
           <div class="detail-price">
@@ -367,7 +376,16 @@
           <div class="delivery-info">
             <Icon name="clock" size={18} /><span>Estimated delivery: {view.delivery}</span>
           </div>
-          {#if !view.sample && session.account && view.ownerId === session.account.id && view.status === 'soft_deleted'}
+          {#if moderating}
+            {#if view.id}
+              {#key view.id}
+                <ListingModeration
+                  listingId={view.id}
+                  alreadyRemoved={view.status === 'soft_deleted'}
+                />
+              {/key}
+            {/if}
+          {:else if !view.sample && session.account && view.ownerId === session.account.id && view.status === 'soft_deleted'}
             <p class="listing-state-note closed-note">
               You deleted this listing. It is hidden from the marketplace and kept only because
               orders refer to it.
@@ -426,7 +444,7 @@
                 >
               {/if}
             </div>
-          {:else}
+          {:else if session.restored || view.sample}
             <div class="preview-actions" aria-describedby="contact-note">
               {#if view.sample}
                 <button class="button button-dark" type="button" disabled
@@ -509,6 +527,11 @@
                   : 'Revealing the phone number and starting a chat need a verified email address and phone number. Email addresses are never shown to other users.'}
             </p>
           {/if}
+          {#if view.id && session.restored && !moderating && view.ownerId !== session.account?.id}
+            {#key view.id}
+              <ReportButton targetType="listing" targetId={view.id} />
+            {/key}
+          {/if}
         </div>
         <div class="sidebar-note">
           <Icon name="shield" size={22} />
@@ -517,9 +540,11 @@
             specification before agreeing on an order.
           </p>
         </div>
-        <a class="text-link" href="/orders/demo"
-          >View an example order <Icon name="arrow" size={17} /></a
-        >
+        {#if !moderating}
+          <a class="text-link" href="/orders/demo"
+            >View an example order <Icon name="arrow" size={17} /></a
+          >
+        {/if}
       </aside>
     </div>
   {:else if live && !live.ok}
@@ -532,3 +557,9 @@
     <p class="field-hint" role="status">Loading the listing…</p>
   {/if}
 </div>
+
+<style>
+  .listing-loading {
+    min-height: 100vh;
+  }
+</style>

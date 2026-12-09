@@ -41,7 +41,10 @@ class ChatResponse(BaseModel):
             if listing
             else None,
             counterpart=OwnerResponse(
-                id=other.id, display_name=other.display_name, role=other.role
+                id=other.id,
+                display_name=other.display_name,
+                public_slug=other.public_slug,
+                role=other.role,
             ),
             created_at=chat.created_at,
         )

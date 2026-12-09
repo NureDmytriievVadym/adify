@@ -6,18 +6,27 @@
   import VerificationStep from '#lib/components/VerificationStep.svelte';
   import { fetchStatus, type VerificationStatus } from '#lib/accounts/verification.ts';
   import { formatIban, savePayoutIban, validateIban } from '#lib/accounts/payout.ts';
+  import { canModerate } from '#lib/moderation/api.ts';
+  import { fetchMyWarnings, formatMoment, type Warning } from '#lib/sanctions/api.ts';
 
+  const moderating = $derived(canModerate(session.account?.role));
   const status = (verified: boolean) => (verified ? 'Verified' : 'Not verified');
   // The verification email links here with its code so it can be entered with one click.
   const emailCode = $derived(page.url.searchParams.get('email_code') ?? '');
 
   let verification: VerificationStatus | null = $state(null);
+  let warnings: Warning[] = $state([]);
   let statusFor: string | null = null;
   $effect(() => {
     const id = session.account?.id ?? null;
     if (!id || id === statusFor) return;
     statusFor = id;
     fetchStatus().then((result) => (verification = result));
+    // FR-067: warnings from moderators, shown to customers and providers.
+    warnings = [];
+    if (session.account?.role === 'customer' || session.account?.role === 'provider') {
+      fetchMyWarnings().then((result) => (warnings = result.ok ? result.value : []));
+    }
   });
 
   // FR-093 (ADY-028): where the provider's payouts go.
@@ -63,6 +72,24 @@
   </div>
 
   {#if session.account}
+    {#if warnings.length}
+      <section class="register-card account-warnings" aria-labelledby="warnings-title">
+        <h2 id="warnings-title" class="account-title">
+          {warnings.length === 1 ? 'A warning from moderators' : 'Warnings from moderators'}
+        </h2>
+        <ul>
+          {#each warnings as warning (warning.id)}
+            <li>
+              <p>{warning.reason}</p>
+              <span class="field-hint">{formatMoment(warning.created_at)}</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="field-hint">
+          Breaking the marketplace rules again can lead to a suspension or a permanent ban.
+        </p>
+      </section>
+    {/if}
     <div class="account-columns">
       <section class="register-card" aria-labelledby="profile-title">
         <h2 id="profile-title" class="account-title">Profile</h2>
@@ -88,8 +115,8 @@
               : 'Create an ad offering'}
             <Icon name="arrow" /></a
           >
-        {/if}
-        {#if session.account.role === 'administrator'}
+          <a class="button button-outline register-submit" href="/listings/mine">My listings</a>
+        {:else if session.account.role === 'administrator'}
           <a class="button button-dark register-submit" href="/admin/staff"
             >Staff accounts <Icon name="arrow" /></a
           >
@@ -98,8 +125,6 @@
           <a class="button button-dark register-submit" href="/staff"
             >Moderation panel <Icon name="arrow" /></a
           >
-        {:else}
-          <a class="button button-outline register-submit" href="/listings/mine">My listings</a>
         {/if}
         <button class="button button-outline register-submit" type="button" onclick={leave}
           >Sign out</button
@@ -112,9 +137,11 @@
       >
         <h2 id="verify-title" class="account-title">Verification</h2>
         <p class="field-hint">
-          {session.account.email_verified && session.account.phone_verified
-            ? 'Your email address and phone number are verified. You can reveal phone numbers, start chats, create listings, and place orders.'
-            : 'Verify your email address and phone number to reveal phone numbers, start chats, create listings, and place orders.'}
+          {moderating
+            ? 'Manage the verified contact details for your account.'
+            : session.account.email_verified && session.account.phone_verified
+              ? 'Your email address and phone number are verified. You can reveal phone numbers, start chats, create listings, and place orders.'
+              : 'Verify your email address and phone number to reveal phone numbers, start chats, create listings, and place orders.'}
         </p>
         <VerificationStep
           channel="email"

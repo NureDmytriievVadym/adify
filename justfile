@@ -39,7 +39,7 @@ format:
 e2e *args:
     docker compose run --rm --build e2e npm run test:e2e --workspace @adify/web -- {{args}}
 
-# Demo data: 3 customers, 3 providers, 1 administrator, 13 listings (1 expired), 1 order.
+# Demo data: 3 customers, 3 providers, 1 moderator, 1 administrator, 13 listings, and 3 orders.
 # Safe to re-run; `just seed --reset` recreates the demo rows.
 seed *args:
     docker compose exec -T -e ADIFY_ALLOW_SEED=true backend python -m adify_api.seed {{args}}
@@ -53,6 +53,11 @@ bootstrap-admin *args:
 # job daily with cron; `--now 2026-12-04T12:00:00+00:00` replays a later date.
 order-timeouts *args:
     docker compose exec -T backend python -m adify_api.jobs --job orders {{args}}
+
+# ADY-066: send failed notification emails again once their retry time has come
+# (after 5, 15, 60, and 240 minutes, then give up). A deployment runs it every few minutes.
+notification-emails *args:
+    docker compose exec -T backend python -m adify_api.jobs --job notifications {{args}}
 
 # All scheduled jobs; extra args go to the CLI. Use `--job unpaid`, `--job review`, or
 # `--job start` for one order timeout, and `--job date`, `--job inactivity`, or
