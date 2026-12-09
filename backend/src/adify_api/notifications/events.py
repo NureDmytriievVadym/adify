@@ -1,0 +1,90 @@
+"""ADY-065: tell the other participant what just happened to their order or chat.
+
+FR-128 lists these events for Android push; these are their in-app and email copies
+(COM-003 leaves other notifications TBD). Each call runs after the change is committed,
+and a delivery failure is recorded on the notification, never raised to the caller.
+"""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from adify_api.accounts.models import Account
+from adify_api.notifications.service import notify
+
+
+def _day(moment: datetime) -> str:
+    return f"{moment:%B} {moment.day}, {moment.year}"
+
+
+def _uah(amount: Decimal) -> str:
+    return f"{amount:,.0f} UAH" if amount == amount.to_integral() else f"{amount:,.2f} UAH"
+
+
+async def _send(
+    session: AsyncSession, account_id: uuid.UUID, kind: str, title: str, body: str, link: str
+) -> None:
+    account = await session.get(Account, account_id)
+    if account is not None:
+        await notify(session, account, kind, title, body, link)
+
+
+async def chat_started(
+    session: AsyncSession,
+    *,
+    chat_id: uuid.UUID,
+    owner_id: uuid.UUID,
+    listing: str,
+    starter: Account,
+) -> None:
+    await _send(
+        session,
+        owner_id,
+        "chat_started",
+        "New chat about your listing",
+        f"{starter.display_name} started a chat about “{listing}”. Reply to agree on the details.",
+        f"/chats/{chat_id}",
+    )
+
+
+async def order_created(session: AsyncSession, *, order, listing: str, owner: Account) -> None:
+    customer_pays = order.customer_id != owner.id
+    await _send(
+        session,
+        order.customer_id if customer_pays else order.provider_id,
+        "order_created",
+        "New order for you",
+        f"{owner.display_name} created an order for “{listing}” at {_uah(order.price)}. "
+        + (
+            "Pay it so the provider can start work."
+            if customer_pays
+            else "The customer pays next; you start work once it is paid."
+        ),
+        f"/orders/{order.id}",
+    )
+
+
+async def order_paid(session: AsyncSession, *, order, listing: str, start_by: datetime) -> None:
+    await _send(
+        session,
+        order.provider_id,
+        "order_paid",
+        "Your order was paid",
+        f"The customer paid {_uah(order.price)} for “{listing}”. Mono holds the funds until "
+        f"you start work. Start by {_day(start_by)}, or the order is canceled.",
+        f"/orders/{order.id}",
+    )
+
+
+async def to_customer(session: AsyncSession, order, kind: str, title: str, body: str) -> None:
+    await _send(session, order.customer_id, kind, title, body, f"/orders/{order.id}")
+
+
+async def to_provider(session: AsyncSession, order, kind: str, title: str, body: str) -> None:
+    await _send(session, order.provider_id, kind, title, body, f"/orders/{order.id}")
+
+
+def title_of(order) -> str:
+    return order.listing.title if order.listing is not None else "your order"
