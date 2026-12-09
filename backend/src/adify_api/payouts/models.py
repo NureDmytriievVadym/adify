@@ -20,6 +20,8 @@ class PayoutStatus(StrEnum):
     # The order is done but the provider has not saved a payout IBAN.
     AWAITING_IBAN = "awaiting_iban"
     SCHEDULED = "scheduled"
+    # FR-099 (ADY-033): blocked while a monobank chargeback on the order is open.
+    FROZEN = "frozen"
 
 
 class Payout(Base):

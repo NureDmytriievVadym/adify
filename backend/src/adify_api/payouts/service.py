@@ -45,22 +45,43 @@ def payout_date(moment: datetime) -> date:
     return add_business_days(moment.astimezone(KYIV).date(), PAYOUT_BUSINESS_DAYS)
 
 
+def _release(payout: Payout, now: datetime) -> None:
+    """Due two business days from ``now`` if the IBAN is known; otherwise waiting for it."""
+    payout.status = PayoutStatus.SCHEDULED if payout.iban else PayoutStatus.AWAITING_IBAN
+    payout.scheduled_for = payout_date(now) if payout.iban else None
+
+
 def schedule_payout(order: Order, now: datetime) -> Payout:
     """Create the order's payout in the transaction that marks it done."""
-    iban = order.provider.payout_iban
     payout = Payout(
         order_id=order.id,
         provider_id=order.provider_id,
         amount=provider_payout(order),
         platform_fee=platform_fee(order),
         commission_percent=order.commission_percent,
-        iban=iban,
-        status=PayoutStatus.SCHEDULED if iban else PayoutStatus.AWAITING_IBAN,
-        scheduled_for=payout_date(now) if iban else None,
+        iban=order.provider.payout_iban,
         created_at=now,
     )
+    if order.funds_frozen:
+        # FR-099: an open chargeback blocks the payout until it is resolved.
+        payout.status = PayoutStatus.FROZEN
+    else:
+        _release(payout, now)
     order.payout = payout
     return payout
+
+
+def freeze_payout(order: Order) -> None:
+    """FR-099: an open chargeback blocks a payout that has not been sent."""
+    if order.payout and order.payout.status != PayoutStatus.FROZEN:
+        order.payout.status = PayoutStatus.FROZEN
+        order.payout.scheduled_for = None
+
+
+def unfreeze_payout(order: Order, now: datetime) -> None:
+    """FR-099: once the chargeback is resolved, the payout is due two business days later."""
+    if order.payout and order.payout.status == PayoutStatus.FROZEN and not order.funds_frozen:
+        _release(order.payout, now)
 
 
 async def set_payout_iban(
@@ -74,7 +95,9 @@ async def set_payout_iban(
         select(Payout)
         .where(
             Payout.provider_id == account.id,
-            Payout.status.in_([PayoutStatus.AWAITING_IBAN, PayoutStatus.SCHEDULED]),
+            Payout.status.in_(
+                [PayoutStatus.AWAITING_IBAN, PayoutStatus.SCHEDULED, PayoutStatus.FROZEN]
+            ),
         )
         .with_for_update()
     )

@@ -193,6 +193,8 @@ export interface Order {
   completed_at: string | null;
   // FR-094: the payout of a done order, sent to its provider only.
   payout: Payout | null;
+  // FR-099 (ADY-033): a monobank chargeback is open; the funds are frozen, the payout on hold.
+  funds_frozen: boolean;
   change_requests: ChangeRequest[];
   // FR-054 (ADY-029 implements the full refund only): a moderator's decision on the dispute.
   dispute_outcome: 'full_refund' | null;
@@ -217,7 +219,7 @@ export interface Refund {
 
 // FR-057, FR-094 (ADY-028): the price less the platform fee, due 1–2 business days after done.
 export interface Payout {
-  status: 'awaiting_iban' | 'scheduled';
+  status: 'awaiting_iban' | 'scheduled' | 'frozen';
   amount_uah: string;
   platform_fee_uah: string;
   commission_percent: string;
