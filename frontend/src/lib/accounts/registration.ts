@@ -1,7 +1,7 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 
 export type AccountRole = 'customer' | 'provider';
-// Staff accounts cannot register; administrators change the platform settings (FR-113).
+// Staff accounts cannot register; administrators create them through the staff panel (FR-109).
 export type StaffRole = 'moderator' | 'administrator';
 export type RegistrationField = 'display_name' | 'email' | 'phone' | 'role' | 'password';
 export type RegistrationInput = Record<RegistrationField, string>;

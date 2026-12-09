@@ -63,7 +63,8 @@ http://localhost:5173/sign-in.
 | administrator | `admin@demo.adify.app`              | Adify Admin        |
 
 Sign in as Demo Moderator to remove listings from the listing details page or reviews
-from a public profile's **Rating** tab.
+from a public profile's **Rating** tab. Sign in as Adify Admin to change platform
+settings or open **Audit log**.
 
 Demo data is development-only. The CLI refuses to run unless
 `ADIFY_ALLOW_SEED=true`; the `just seed` recipe sets it only for the local backend

@@ -54,10 +54,11 @@ commission, rounded half up to kopiykas) and `provider_payout_uah` (price − fe
 ## Audit log
 
 Migration `0017` adds a generic `audit_log` table (`actor_id`, `action`, `target_type`,
-`target_id`, `details` JSON, `created_at`) for later administration stories such as
-ADY-039. A setting change is recorded as `platform_setting.changed` with target
-`platform_setting/<key>` and details `{"old": "10.00", "new": "12.00"}`. A save that
-leaves a value unchanged records nothing.
+`target_id`, `details` JSON, `created_at`). A setting change is recorded as
+`platform_setting.changed` with target `platform_setting/<key>` and details
+`{"old": "10.00", "new": "12.00"}`. A save that leaves a value unchanged records nothing.
+The same table now holds the moderation actions, and `/admin/audit` shows all of them
+([story #39](story-039.md)).
 
 ## API
 

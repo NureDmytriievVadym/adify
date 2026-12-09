@@ -1,12 +1,13 @@
 import uuid
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from test_chats import sign_up
 from test_moderation_removals import submit_report
 
 from adify_api import jobs
 from adify_api.accounts.models import Account, AccountRole
+from adify_api.audit.models import AuditEntry
 from adify_api.core import mail
 
 pytestmark = pytest.mark.anyio
@@ -47,7 +48,7 @@ async def report(client, accounts):
     ],
 )
 async def test_only_the_reporter_receives_both_notifications_on_a_final_decision(
-    client, accounts, report, outbox, final_status, field, label, decision
+    client, accounts, report, outbox, sessionmaker, final_status, field, label, decision
 ):
     reporter, other, moderator = accounts
     status_url = f"/api/v1/moderation/reports/{report}/status"
@@ -77,6 +78,21 @@ async def test_only_the_reporter_receives_both_notifications_on_a_final_decision
     assert notice["message"] in email.get_content()
     assert report in email.get_content()
     assert f"{label}: {decision}" in notice["message"]
+    async with sessionmaker() as session:
+        entries = list(
+            await session.scalars(
+                select(AuditEntry)
+                .where(
+                    AuditEntry.target_id == str(report),
+                    AuditEntry.action == "moderation.report_status_changed",
+                )
+                .order_by(AuditEntry.created_at, AuditEntry.id)
+            )
+        )
+    assert [entry.details for entry in entries] == [
+        {"old": "open", "new": "in_review"},
+        {"old": "in_review", "new": final_status, field: decision},
+    ]
     assert (await client.get(f"{NOTIFICATIONS}/unread-count", headers=reporter)).json() == {
         "count": 1
     }

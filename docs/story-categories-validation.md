@@ -22,8 +22,8 @@ Acceptance:
 5. With a prohibited character such as the zero-width space (U+200B), a creative that
    contains it is rejected.
 
-Not in scope: the audit log page (ADY-039), staff account management (ADY-052), and
-creative uploads themselves (ADY-055). This story provides the checks that ADY-055 calls;
+Not in scope: staff account management (ADY-052) and creative uploads themselves
+(ADY-055). The audit entries are shown on `/admin/audit` ([story #39](story-039.md)). This story provides the checks that ADY-055 calls;
 see [Creative hook](#creative-hook-for-ady-055).
 
 ## Categories

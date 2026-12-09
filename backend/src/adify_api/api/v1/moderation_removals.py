@@ -26,7 +26,7 @@ class ReviewRemovalResult(BaseModel):
 
 @router.delete("/listings/{listing_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_listing(listing_id: uuid.UUID, actor: Moderator, session: SessionDep) -> Response:
-    if not await removals.remove_listing(session, actor.id, listing_id):
+    if not await removals.remove_listing(session, actor, listing_id):
         raise HTTPException(status_code=404, detail="This listing could not be found.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -36,7 +36,7 @@ async def remove_reviews(
     data: ReviewRemovalRequest, actor: Moderator, session: SessionDep
 ) -> ReviewRemovalResult:
     review_ids = list(dict.fromkeys(data.review_ids))
-    removed_ids = set(await removals.remove_reviews(session, actor.id, review_ids))
+    removed_ids = set(await removals.remove_reviews(session, actor, review_ids))
     return ReviewRemovalResult(
         removed_ids=[review_id for review_id in review_ids if review_id in removed_ids],
         skipped_ids=[review_id for review_id in review_ids if review_id not in removed_ids],

@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from adify_api.api.v1.accounts import router as accounts_router
+from adify_api.api.v1.audit_log import router as audit_log_router
 from adify_api.api.v1.auth import router as auth_router
 from adify_api.api.v1.categories import router as categories_router
 from adify_api.api.v1.chargebacks import router as chargebacks_router
@@ -48,3 +49,4 @@ router.include_router(chargebacks_router)
 router.include_router(reviews_router)
 router.include_router(sanctions_router)
 router.include_router(notifications_router)
+router.include_router(audit_log_router)

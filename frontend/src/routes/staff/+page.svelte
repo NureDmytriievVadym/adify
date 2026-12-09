@@ -32,6 +32,11 @@
       text: 'Maintain the prohibited words and characters used by listing and creative checks.',
     },
     {
+      href: '/admin/audit',
+      title: 'Audit log',
+      text: 'Every moderation decision, setting change, and staff action, kept for administrators.',
+    },
+    {
       href: '/admin/chargebacks',
       title: 'Chargebacks',
       text: 'Record monobank chargebacks to freeze an order’s funds, and resolve them to release the payout.',

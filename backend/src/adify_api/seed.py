@@ -8,14 +8,14 @@ Run inside the backend container while the development stack is up:
 Re-running is safe: accounts are matched by email and listings by a deterministic
 UUID, so existing demo rows are left untouched. ``--reset`` removes only rows this
 script created (accounts with ``@demo.adify.app`` emails, their listings and orders,
-their participant reviews and moderation reports, and the audit entries of the demo
-administrator).
+their participant reviews and moderation reports, and audit entries of demo accounts).
 
 The administrator account opens the platform settings at /admin/settings (FR-113), the ad
 categories and placement presets at /admin/categories (FR-114, FR-115), the prohibited
-words and characters at /admin/validation (FR-121, FR-122), and staff accounts at
-/admin/staff (ADY-052). The demo administrator is a local shortcut; a real deployment
-creates its first administrator with `python -m adify_api.bootstrap_admin`.
+words and characters at /admin/validation (FR-121, FR-122), staff accounts at
+/admin/staff (ADY-052), and the audit log at /admin/audit (ADY-039). The demo
+administrator is a local shortcut; a real deployment creates its first administrator
+with `python -m adify_api.bootstrap_admin`.
 
 Includes a chat with an in-progress order (FR-017) and two completed review orders
 (ADY-034), one with a published review.
