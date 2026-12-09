@@ -48,7 +48,27 @@ async def get_current_account(
 CurrentAccount = Annotated[Account, Depends(get_current_account)]
 
 
-def get_verified_account(account: CurrentAccount) -> Account:
+def require_participant_account(account: CurrentAccount) -> Account:
+    if account.role not in (AccountRole.CUSTOMER, AccountRole.PROVIDER):
+        raise auth_error(
+            403, "role_not_allowed", "This action requires a customer or provider account."
+        )
+    return account
+
+
+ParticipantAccount = Annotated[Account, Depends(require_participant_account)]
+
+
+def require_moderation(account: CurrentAccount) -> Account:
+    if account.role not in (AccountRole.MODERATOR, AccountRole.ADMINISTRATOR):
+        raise HTTPException(status_code=403, detail="Moderation access required.")
+    return account
+
+
+Moderator = Annotated[Account, Depends(require_moderation)]
+
+
+def get_verified_account(account: ParticipantAccount) -> Account:
     """FR-008: phone reveals, chats, listings, and orders need both contacts verified."""
     missing = [
         name

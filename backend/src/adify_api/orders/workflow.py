@@ -7,6 +7,7 @@ and retries it on the next run."""
 
 import logging
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +22,7 @@ from adify_api.orders.models import (
     OrderStatus,
     PaymentContext,
 )
+from adify_api.orders.price_changes import close_pending_price_change
 from adify_api.orders.review import finish_review
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.payments import refunds
@@ -75,17 +77,33 @@ async def start_work(
     payments = await refunds.order_payments(session, order, MONEY_AT_MONO)
     if not payments:
         raise OrderError(409, "hold_not_found", "Mono holds no funds for this order.")
-    for payment in payments:
+    # FR-045 (ADY-024): charge the agreed price and no more. After an accepted lower price
+    # the holds are finalized for less, oldest first, and a hold no longer needed is
+    # released. A charge left by an interrupted Start work already counts.
+    remaining = order.price - sum(
+        (refunds.refundable(order, p) for p in payments if p.status == PaymentStatus.SUCCESS),
+        Decimal("0"),
+    )
+    for payment in reversed(payments):
         if payment.status != PaymentStatus.HOLD:
             continue
+        amount = min(payment.amount, max(remaining, Decimal("0")))
         try:
-            await mono.finalize_hold(payment.invoice_id, payment.amount)
+            if amount > 0:
+                await mono.finalize_hold(payment.invoice_id, amount)
+            else:
+                # Recorded as a hold release the order page shows (ADY-029).
+                await refunds.return_payment(order, payment, mono, RefundReason.PRICE_CHANGE)
         except MonoError as error:
+            await session.commit()  # keep what Mono already did; the order stays paid
             logger.error("Finalizing invoice %s failed: %s", payment.invoice_id, error)
             raise OrderError(
                 502, "payment_provider_error", "Mono could not charge the payment. Try again."
             ) from None
-        payment.status = PaymentStatus.SUCCESS
+        if amount > 0:
+            payment.status = PaymentStatus.SUCCESS
+            payment.charged_amount = amount
+            remaining -= amount
     order.status = target
     order.work_started_at = datetime.now(UTC)
     await session.commit()
@@ -125,6 +143,7 @@ async def _end_before_work(
     order.status = target
     order.canceled_at = datetime.now(UTC)
     order.cancel_reason = reason
+    close_pending_price_change(order, order.canceled_at)
     await session.commit()
     return order
 
@@ -229,6 +248,7 @@ async def _timeout_cancel(
     order.status = target
     order.canceled_at = now
     order.cancel_reason = reason
+    close_pending_price_change(order, now)
     await session.commit()
     logger.info("Canceled order %s: %s", order.id, reason.value)
     return order

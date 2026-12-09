@@ -34,13 +34,14 @@ Compose network; the backend applies database migrations on start.
 
 ## Demo data
 
-With the development stack running, fill PostgreSQL with seven verified demo accounts
-(three customers, three providers, one administrator), thirteen listings covering all
+With the development stack running, fill PostgreSQL with eight verified demo accounts
+(three customers, three providers, one moderator, and one administrator), thirteen listings covering all
 six categories, and one active order that locks the category of Digital Daily's banner
 offering (FR-017).
 The seed also adds two completed orders for ADY-034, one for practicing review submission
 and one with a published review, plus a private chat with messages.
-Digital Daily's newsletter offering is expired, so it cannot be resumed (FR-019):
+Digital Daily's newsletter offering is expired (FR-019). To find the three demo orders,
+sign in as Olena Marchenko or Digital Daily and open their chat for the banner offering.
 
 ```sh
 just seed          # safe to re-run; existing demo rows are kept
@@ -58,7 +59,11 @@ http://localhost:5173/sign-in.
 | provider      | `digital.daily@demo.adify.app`      | Digital Daily      |
 | provider      | `sofiia.k@demo.adify.app`           | Sofiia K.          |
 | provider      | `pocket.studio@demo.adify.app`      | Pocket Studio      |
+| moderator     | `moderator@demo.adify.app`          | Demo Moderator     |
 | administrator | `admin@demo.adify.app`              | Adify Admin        |
+
+Sign in as Demo Moderator to remove listings from the listing details page or reviews
+from a public profile's **Rating** tab.
 
 Demo data is development-only. The CLI refuses to run unless
 `ADIFY_ALLOW_SEED=true`; the `just seed` recipe sets it only for the local backend
@@ -77,9 +82,9 @@ ADIFY_BOOTSTRAP_PASSWORD='choose-a-strong-one' just bootstrap-admin \
 ```
 
 The command refuses when an active administrator already exists, so the seeded demo
-database uses its demo administrator instead. Staff sign in on the web only: a moderator
-opens `/staff`, and an administrator also gets the administration pages. See
-[story #52](docs/story-052.md).
+database uses its demo administrator instead. Staff sign in on the web and land on
+**Reports**. Moderators can open the staff panel at `/staff`, and administrators can
+also open the administration pages. See [story #52](docs/story-052.md).
 
 ## Scheduled jobs
 
@@ -94,6 +99,7 @@ just jobs --job start                     # paid but not started
 just jobs --job listings                  # both listing rules at the current time
 just jobs --job date                      # owner-selected dates, run at 23:59 Europe/Kyiv
 just jobs --job inactivity                # three-month inactivity and email notices
+just jobs --job report-notifications      # retry pending report outcome emails
 just jobs --now 2026-12-04T12:00:00+00:00 # replay a moment for a demo
 ```
 
@@ -151,7 +157,7 @@ justfile         Developer commands
 Start with [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md),
 [story #1](docs/story-01.md), [story #3](docs/story-03.md),
 [story #4](docs/story-04.md), [story #7](docs/story-07.md),
-[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #65](docs/story-65.md), [story #66](docs/story-66.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md), [story #29](docs/story-29.md),
+[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #65](docs/story-65.md), [story #66](docs/story-66.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md), [story #24](docs/story-24.md), [story #29](docs/story-29.md),
 [listings ADY-008–010](docs/story-08-10.md),
 [editing listings](docs/story-edit-listing.md),
 [password reset](docs/story-password-reset.md),

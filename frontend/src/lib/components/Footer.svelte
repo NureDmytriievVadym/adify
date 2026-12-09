@@ -1,19 +1,27 @@
 <script lang="ts">
   import Brand from './Brand.svelte';
+  import { session } from '#lib/accounts/session.svelte.ts';
+  import { canModerate } from '#lib/moderation/api.ts';
+
+  const moderating = $derived(canModerate(session.account?.role));
 </script>
 
 <footer class="site-footer">
   <div class="container">
     <div class="footer-main">
       <div>
-        <Brand inverse />
+        <Brand inverse href={moderating ? '/listings' : '/'} />
         <p>A better place to find your<br />next advertising partnership.</p>
       </div>
       <div class="footer-links">
         <h2>Explore</h2>
-        <a href="/listings">Marketplace</a><a href="/how-it-works">How it works</a><a href="/orders"
-          >Orders preview</a
-        >
+        <a href="/listings">Marketplace</a>
+        {#if moderating}
+          <a href="/reports">Reports</a>
+        {:else}
+          <a href="/how-it-works">How it works</a>
+          <a href="/orders">Orders preview</a>
+        {/if}
       </div>
       <div class="footer-note">
         <span class="eyebrow">Built for connections</span>

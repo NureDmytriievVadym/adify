@@ -22,6 +22,7 @@ from adify_api.orders.models import (
     OrderStatus,
     ReplacementStatus,
 )
+from adify_api.orders.price_changes import close_pending_price_change
 from adify_api.orders.state_machine import OrderAction, check_transition
 
 
@@ -79,6 +80,7 @@ def finish_review(order: Order, target: OrderStatus, now: datetime) -> None:
     if replacement := pending_replacement(order):
         replacement.status = ReplacementStatus.WITHDRAWN
         replacement.answered_at = now
+    close_pending_price_change(order, now)
     order.status = target
     order.completed_at = now
 

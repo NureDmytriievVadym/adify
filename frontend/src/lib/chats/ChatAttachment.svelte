@@ -1,9 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from '#lib/components/Icon.svelte';
-  import { fetchAttachment, type MessageAttachment } from './messages.ts';
+  import type { MessageAttachment } from './messages.ts';
 
-  let { chatId, attachment }: { chatId: string; attachment: MessageAttachment } = $props();
+  let {
+    attachment,
+    fetchFile,
+  }: {
+    attachment: MessageAttachment;
+    fetchFile: (id: string, signal?: AbortSignal) => Promise<Blob | null>;
+  } = $props();
   const isImage = $derived(attachment.content_type.startsWith('image/'));
   let button: HTMLButtonElement;
   let preview = $state<string | null>(null);
@@ -16,7 +22,7 @@
     const observer = new IntersectionObserver(async ([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      const blob = await fetchAttachment(chatId, attachment.id, controller.signal);
+      const blob = await fetchFile(attachment.id, controller.signal);
       if (blob && !controller.signal.aborted) preview = URL.createObjectURL(blob);
     });
     observer.observe(button);
@@ -30,7 +36,7 @@
   async function download() {
     downloading = true;
     error = false;
-    const blob = await fetchAttachment(chatId, attachment.id);
+    const blob = await fetchFile(attachment.id);
     downloading = false;
     if (!blob) {
       error = true;

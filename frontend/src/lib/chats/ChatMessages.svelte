@@ -5,7 +5,13 @@
   import type { Chat } from './api.ts';
   import ChatAttachment from './ChatAttachment.svelte';
   import ChatComposer from './ChatComposer.svelte';
-  import { fetchMessages, markMessagesRead, messagesReadEvent, sendMessage } from './messages.ts';
+  import {
+    fetchAttachment,
+    fetchMessages,
+    markMessagesRead,
+    messagesReadEvent,
+    sendMessage,
+  } from './messages.ts';
 
   let { chat }: { chat: Chat } = $props();
   let sending = false;
@@ -128,7 +134,10 @@
                   >
                   {#if message.text}<p>{message.text}</p>{/if}
                   {#each message.attachments ?? [] as attachment (attachment.id)}
-                    <ChatAttachment chatId={chat.id} {attachment} />
+                    <ChatAttachment
+                      {attachment}
+                      fetchFile={(id, signal) => fetchAttachment(chat.id, id, signal)}
+                    />
                   {/each}
                 </div>
                 {#if !isOwn}

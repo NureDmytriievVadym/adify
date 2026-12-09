@@ -74,12 +74,16 @@ class MonoClient:
         destination: str,
         redirect_url: str,
         webhook_url: str | None,
+        debit: bool = False,
     ) -> dict[str, Any]:
-        """FR-038: funds are held, not charged; an unfinalized hold is canceled after 9 days."""
+        """FR-038: funds are held, not charged; an unfinalized hold is canceled after 9 days.
+
+        ``debit`` charges at once instead: an additional payment after work started (FR-045).
+        """
         body: dict[str, Any] = {
             "amount": kopiyky(amount),
             "ccy": UAH,
-            "paymentType": "hold",
+            "paymentType": "debit" if debit else "hold",
             "merchantPaymInfo": {"reference": reference, "destination": destination},
             "redirectUrl": redirect_url,
         }

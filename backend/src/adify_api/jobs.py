@@ -15,7 +15,8 @@ Use ``--job orders`` for all three order timeouts, or ``unpaid``, ``review``, an
 for one of them. ``--job date`` runs at 23:59 Europe/Kyiv for owner-selected listing dates;
 ``--job inactivity`` runs the three-month rule and notices. ``--job listings`` runs both
 listing rules without touching orders, and ``--job notifications`` retries failed
-notification emails (run it every few minutes); the default ``all`` runs every job.
+notification emails (run it every few minutes). ``--job report-notifications`` retries
+pending report emails, and the default ``all`` runs every job.
 ``--now`` replays a later moment for demos and checks.
 """
 
@@ -32,6 +33,7 @@ from adify_api.listings.expiry import (
     expire_inactive_listings,
     notify_inactive_owners,
 )
+from adify_api.moderation.report_notifications import retry_pending_emails
 from adify_api.notifications.service import retry_due_emails
 from adify_api.orders.models import CancelReason
 from adify_api.orders.workflow import (
@@ -54,6 +56,7 @@ class JobResult:
     listings_expired_by_date: int = 0
     listings_expired_by_inactivity: int = 0
     notices_sent: int = 0
+    report_emails_sent: int = 0
     emails_retried: int = 0
 
 
@@ -126,6 +129,9 @@ async def run(now: datetime | None = None, job: str = "all") -> JobResult:
         result.listings_expired_by_inactivity = len(inactive)
         result.notices_sent = notices
 
+    if job in ("all", "report-notifications"):
+        async with get_sessionmaker()() as session:
+            result.report_emails_sent = await retry_pending_emails(session)
     if job in ("all", "notifications"):
         async with get_sessionmaker()() as session:
             result.emails_retried = await retry_due_emails(session, moment)
@@ -138,6 +144,7 @@ async def run(now: datetime | None = None, job: str = "all") -> JobResult:
         f"{result.listings_expired_by_date} listing(s) expired by date, "
         f"{result.listings_expired_by_inactivity} by inactivity, "
         f"{result.notices_sent} expiry notice(s) sent, "
+        f"{result.report_emails_sent} report email(s) sent, "
         f"{result.emails_retried} notification email(s) delivered on retry."
     )
     return result
@@ -170,12 +177,13 @@ def main() -> None:
             "date",
             "inactivity",
             "notifications",
+            "report-notifications",
         ),
         default="all",
         help=(
             "all (default), every order timeout, the unpaid, review, or start timeout "
             "alone, both listing rules, owner-selected dates only, inactivity plus "
-            "notices only, or notification email retries"
+            "notices only, or retry general notification emails or pending report emails"
         ),
     )
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")

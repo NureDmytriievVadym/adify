@@ -8,6 +8,7 @@
   import OrderDispute from '#lib/components/OrderDispute.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
+  import OrderPriceChange from '#lib/components/OrderPriceChange.svelte';
   import OrderRefunds from '#lib/components/OrderRefunds.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
   import OrderStages from '#lib/components/OrderStages.svelte';
@@ -138,11 +139,27 @@
           {#if order.status === 'awaiting_payment'}
             <section class="order-panel" aria-label="Payment">
               <h2 class="account-title">Payment</h2>
-              {#if order.customer.id === session.account?.id}
-                <p class="field-hint">
-                  Pay by card in UAH through Mono. The funds are held, not charged, until the
-                  provider starts work.
+              {#if order.payment_context === 'additional' && order.amount_due_uah}
+                <p class="field-hint" id="difference-due">
+                  The agreed price changed to {formatUah(Number(order.price_uah))}. {order.customer
+                    .id === session.account?.id
+                    ? 'Pay'
+                    : 'The customer pays'} only the difference of
+                  <strong>{formatUah(Number(order.amount_due_uah))}</strong>; then the order returns
+                  to “{statusLabel[order.payment_return_status ?? 'paid'].toLowerCase()}”.
+                  {order.work_started_at
+                    ? 'Mono charges it at once, because work has already started.'
+                    : 'Mono holds it with the rest until the provider starts work.'} The order cannot
+                  be completed before it is paid.
                 </p>
+              {/if}
+              {#if order.customer.id === session.account?.id}
+                {#if order.payment_context !== 'additional'}
+                  <p class="field-hint">
+                    Pay by card in UAH through Mono. The funds are held, not charged, until the
+                    provider starts work.
+                  </p>
+                {/if}
                 {#if paymentNote}<p class="form-alert" role="alert">{paymentNote}</p>{/if}
                 {#if paymentError}<p class="form-alert" role="alert">{paymentError}</p>{/if}
                 <OrderEnd
@@ -156,13 +173,19 @@
                       class="button button-dark"
                       disabled={paying || canceling}
                       onclick={() => pay(order)}
-                      >{paying ? 'Opening Mono…' : `Pay ${formatUah(Number(order.price_uah))}`}
+                      >{paying
+                        ? 'Opening Mono…'
+                        : `Pay ${formatUah(Number(order.amount_due_uah ?? order.price_uah))}`}
                       <Icon name="arrow" /></button
                     >
                   {/snippet}
                 </OrderEnd>
               {:else}
-                <p class="field-hint">Waiting for the customer to pay through Mono.</p>
+                <p class="field-hint">
+                  Waiting for the customer to pay {formatUah(
+                    Number(order.amount_due_uah ?? order.price_uah),
+                  )} through Mono.
+                </p>
                 <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
               {/if}
             </section>
@@ -242,6 +265,12 @@
           {:else if order.status === 'canceled' || order.status === 'rejected'}
             <section class="order-panel" aria-label="Order outcome">
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
+            </section>
+          {/if}
+
+          {#if order.price_changes?.length || !['canceled', 'rejected', 'done'].includes(order.status)}
+            <section class="order-panel" aria-labelledby="price-title">
+              <OrderPriceChange {order} onchange={(next) => (result = { ok: true, value: next })} />
             </section>
           {/if}
 

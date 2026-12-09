@@ -7,14 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.api.v1.chats import ERRORS, http_error
-from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount
+from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount, require_participant_account
 from adify_api.chats import messages
-from adify_api.chats.attachments import prepare_attachments
+from adify_api.chats.attachments import ChatAttachment, prepare_attachments
 from adify_api.chats.messages import MessageCreate, MessageResponse, MessagesRead, MessageText
 from adify_api.chats.service import ChatError, get_chat
 from adify_api.core.db import get_session
 
-router = APIRouter(tags=["Chats"])
+router = APIRouter(tags=["Chats"], dependencies=[Depends(require_participant_account)])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
@@ -81,6 +81,10 @@ async def download_attachment(
     attachment = await messages.find_attachment(session, chat_id, attachment_id)
     if attachment is None:
         raise http_error(ChatError(404, "attachment_not_found", "This file could not be found."))
+    return attachment_response(attachment)
+
+
+def attachment_response(attachment: ChatAttachment) -> Response:
     filename = quote(attachment.filename, safe="")
     return Response(
         attachment.payload,

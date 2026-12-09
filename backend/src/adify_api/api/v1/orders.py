@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adify_api.accounts.models import Account
 from adify_api.accounts.schemas import ErrorResponse
 from adify_api.api.v1.chats import http_error as chat_http_error
-from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount
+from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount, require_participant_account
 from adify_api.chats import service as chats
 from adify_api.chats.service import ChatError
 from adify_api.core import storage
@@ -38,7 +38,7 @@ from adify_api.payments import service as payments
 from adify_api.payments.mono import MonoClient, get_mono
 from adify_api.platform_settings.service import current_settings
 
-router = APIRouter(tags=["Orders"])
+router = APIRouter(tags=["Orders"], dependencies=[Depends(require_participant_account)])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 MonoDep = Annotated[MonoClient | None, Depends(get_mono)]

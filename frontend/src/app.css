@@ -2559,7 +2559,7 @@ main:focus {
   background: #fff1ed;
   color: var(--accent);
 }
-.notification-text h2 {
+.notification-text h3 {
   margin: 0 0 6px;
   font-size: 16px;
   line-height: 1.35;

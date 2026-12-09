@@ -23,6 +23,7 @@ from adify_api.core import storage
 from adify_api.orders.dispute_models import OrderDispute
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import DisputeOutcome, Order, OrderEvidence
+from adify_api.orders.price_changes import close_pending_price_change
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.orders.work import prepare_evidence_files
 from adify_api.payments import refunds
@@ -152,6 +153,8 @@ async def resolve_with_full_refund(
         dispute.resolution_note = note
     order.status = target
     order.dispute_outcome = DisputeOutcome.FULL_REFUND
+    # ADY-024: a done order takes no more price changes; an unanswered one is closed.
+    close_pending_price_change(order, now)
     refunded = sum(
         (r.amount for r in order.refunds if r.reason == RefundReason.DISPUTE_REFUND),
         start=Decimal("0.00"),
