@@ -25,9 +25,11 @@
   <div>
     <dt>Status</dt>
     <dd>
-      {payout.status === 'scheduled' && payout.scheduled_for
-        ? `Scheduled for ${formatDay(payout.scheduled_for)}`
-        : 'Waiting for your payout IBAN'}
+      {payout.status === 'frozen'
+        ? 'On hold: chargeback open'
+        : payout.status === 'scheduled' && payout.scheduled_for
+          ? `Scheduled for ${formatDay(payout.scheduled_for)}`
+          : 'Waiting for your payout IBAN'}
     </dd>
   </div>
 </dl>
@@ -36,6 +38,8 @@
     Add your payout IBAN on <a class="text-link" href="/account#payouts">your account page</a>. The
     payout is then scheduled for the second business day.
   </p>
+{:else if payout.status === 'frozen'}
+  <p class="field-hint">The payout is scheduled again once monobank resolves the chargeback.</p>
 {:else}
   <p class="field-hint">Payouts go out 1–2 business days after the customer accepts the work.</p>
 {/if}

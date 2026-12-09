@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from adify_api.accounts.models import Account, _enum
+from adify_api.chargebacks.models import Chargeback, ChargebackStatus
 from adify_api.core.db import Base
 from adify_api.listings.models import Listing
 from adify_api.payments.models import Refund
@@ -202,6 +203,15 @@ class Order(Base):
         order_by="CreativeReplacement.requested_at",
         cascade="all, delete-orphan",
     )
+    # FR-099 (ADY-033): chargebacks monobank reported for the order's charge, oldest first.
+    chargebacks: Mapped[list[Chargeback]] = relationship(
+        lazy="selectin", order_by="Chargeback.opened_at", cascade="all, delete-orphan"
+    )
+
+    @property
+    def funds_frozen(self) -> bool:
+        """An open chargeback freezes the order's funds and blocks its payout."""
+        return any(c.status == ChargebackStatus.OPEN for c in self.chargebacks)
 
 
 class OrderStage(Base):

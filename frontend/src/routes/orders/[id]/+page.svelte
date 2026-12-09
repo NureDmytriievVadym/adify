@@ -135,6 +135,13 @@
         </dl>
       </header>
 
+      {#if order.funds_frozen}
+        <p class="form-alert" role="status">
+          A chargeback for this payment is open at monobank. The funds are frozen and the payout is
+          on hold until it is resolved.
+        </p>
+      {/if}
+
       <div class="order-columns">
         <div class="order-column">
           {#if order.status === 'awaiting_payment'}
