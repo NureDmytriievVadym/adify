@@ -5,6 +5,7 @@
   import { session, signOut } from '#lib/accounts/session.svelte.ts';
   import VerificationStep from '#lib/components/VerificationStep.svelte';
   import { fetchStatus, type VerificationStatus } from '#lib/accounts/verification.ts';
+  import { formatIban, savePayoutIban, validateIban } from '#lib/accounts/payout.ts';
   import { canModerate } from '#lib/moderation/api.ts';
   import { fetchMyWarnings, formatMoment, type Warning } from '#lib/sanctions/api.ts';
 
@@ -27,6 +28,29 @@
       fetchMyWarnings().then((result) => (warnings = result.ok ? result.value : []));
     }
   });
+
+  // FR-093 (ADY-028): where the provider's payouts go.
+  let iban = $state('');
+  let ibanError: string | null = $state(null);
+  let ibanSaved = $state(false);
+  let savingIban = $state(false);
+
+  async function saveIban(event: SubmitEvent) {
+    event.preventDefault();
+    ibanSaved = false;
+    ibanError = validateIban(iban);
+    if (ibanError) return;
+    savingIban = true;
+    const result = await savePayoutIban(iban);
+    savingIban = false;
+    if (!result.ok) {
+      ibanError = result.message;
+      return;
+    }
+    session.account = result.account;
+    iban = '';
+    ibanSaved = true;
+  }
 
   async function leave() {
     await signOut();
@@ -133,6 +157,45 @@
           status={verification?.phone}
         />
       </section>
+      {#if session.account.role === 'provider'}
+        <section class="register-card payout-card" id="payouts" aria-labelledby="payout-title">
+          <h2 id="payout-title" class="account-title">Payouts</h2>
+          <p class="field-hint">
+            When a customer accepts your work, Adify pays the order price less the platform fee to
+            this account within 1–2 business days.
+          </p>
+          {#if session.account.payout_iban}
+            <p class="payout-iban" data-testid="payout-iban">
+              {formatIban(session.account.payout_iban)}
+            </p>
+          {/if}
+          <form novalidate onsubmit={saveIban}>
+            <div class="form-field">
+              <label for="payout-iban"
+                >{session.account.payout_iban ? 'Change the payout IBAN' : 'Payout IBAN'}</label
+              >
+              <input
+                id="payout-iban"
+                name="iban"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="UA00 0000 0000 0000 0000 0000 0000 0"
+                aria-invalid={ibanError ? 'true' : undefined}
+                aria-describedby={ibanError ? 'payout-iban-error' : 'payout-iban-hint'}
+                bind:value={iban}
+              />
+              <p class="field-hint" id="payout-iban-hint">
+                A Ukrainian IBAN: UA and 27 digits. Spaces are fine.
+              </p>
+              {#if ibanError}<p class="field-error" id="payout-iban-error">{ibanError}</p>{/if}
+            </div>
+            {#if ibanSaved}<p class="field-hint" role="status">The payout IBAN is saved.</p>{/if}
+            <button class="button button-dark register-submit" type="submit" disabled={savingIban}
+              >{savingIban ? 'Saving…' : 'Save the IBAN'} <Icon name="arrow" /></button
+            >
+          </form>
+        </section>
+      {/if}
     </div>
   {:else if session.restored}
     <section class="register-card">

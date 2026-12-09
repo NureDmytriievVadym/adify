@@ -2081,8 +2081,18 @@ main:focus {
   max-width: none;
 }
 
-.verification-card {
+.verification-card,
+.payout-card {
   scroll-margin-top: 24px;
+}
+
+/* ADY-028: the saved payout IBAN, grouped in fours like a bank prints it. */
+.payout-iban {
+  margin: 0 0 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
 }
 .verification-step {
   display: grid;

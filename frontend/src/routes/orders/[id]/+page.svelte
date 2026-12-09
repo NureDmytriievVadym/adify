@@ -7,6 +7,7 @@
   import OrderDestination from '#lib/components/OrderDestination.svelte';
   import OrderDispute from '#lib/components/OrderDispute.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
+  import OrderPayout from '#lib/components/OrderPayout.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderPriceChange from '#lib/components/OrderPriceChange.svelte';
   import OrderRefunds from '#lib/components/OrderRefunds.svelte';
@@ -265,6 +266,12 @@
           {:else if order.status === 'canceled' || order.status === 'rejected'}
             <section class="order-panel" aria-label="Order outcome">
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
+            </section>
+          {/if}
+
+          {#if order.payout}
+            <section class="order-panel" aria-label="Payout">
+              <OrderPayout payout={order.payout} />
             </section>
           {/if}
 

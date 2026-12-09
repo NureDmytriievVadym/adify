@@ -24,6 +24,7 @@ from adify_api.orders.models import (
 )
 from adify_api.orders.price_changes import close_pending_price_change
 from adify_api.orders.state_machine import OrderAction, check_transition
+from adify_api.payouts.service import schedule_payout
 
 
 def pending_change_request(order: Order) -> ChangeRequest | None:
@@ -83,6 +84,8 @@ def finish_review(order: Order, target: OrderStatus, now: datetime) -> None:
     close_pending_price_change(order, now)
     order.status = target
     order.completed_at = now
+    # FR-057 (ADY-028): the provider's payout is due once the work is accepted.
+    schedule_payout(order, now)
 
 
 async def request_changes(
