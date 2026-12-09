@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adify_api.accounts.models import Account, AccountRole
 from adify_api.chats.models import Chat
 from adify_api.listings.models import Listing
+from adify_api.notifications import events
 
 
 class ChatError(Exception):
@@ -60,6 +61,9 @@ async def start_chat(
         await session.rollback()
         return await _find(session, listing, account), False
     await session.refresh(chat)
+    await events.chat_started(
+        session, chat_id=chat.id, owner_id=listing.owner_id, listing=listing.title, starter=account
+    )
     return chat, True
 
 
