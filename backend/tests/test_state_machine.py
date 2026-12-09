@@ -10,11 +10,14 @@ from adify_api.accounts.models import Account, AccountRole
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import Order, OrderStatus, PaymentContext
 from adify_api.orders.state_machine import (
+    PRICE_CHANGEABLE,
     TRANSITIONS,
     ActorRole,
     OrderAction,
+    PriceOutcome,
     check_transition,
     has_outstanding_additional_payment,
+    price_change_outcome,
     review_deadline,
 )
 from adify_api.platform_settings.service import DEFAULTS
@@ -381,3 +384,121 @@ def test_a_disputed_order_cannot_be_completed_by_the_timer():
         )
 
     assert error(raised.value) == "order_not_in_review"
+
+
+# ADY-024: price changes (FR-045, FR-051).
+
+
+@pytest.mark.parametrize("status", sorted(PRICE_CHANGEABLE))
+@pytest.mark.parametrize("action", [OrderAction.PROPOSE_PRICE, OrderAction.ACCEPT_PRICE])
+def test_either_participant_changes_the_price_of_an_active_order(status, action):
+    for account in (customer(), provider()):
+        assert check_transition(order(status=status), action, account) is status
+
+
+@pytest.mark.parametrize("action", [OrderAction.PROPOSE_PRICE, OrderAction.ACCEPT_PRICE])
+def test_a_disputed_order_keeps_its_price(action):
+    with pytest.raises(OrderError) as raised:
+        check_transition(order(status=OrderStatus.DISPUTED), action, customer())
+
+    assert [raised.value.status_code, error(raised.value)] == [409, "order_disputed"]
+    assert (
+        check_transition(order(status=OrderStatus.DISPUTED), OrderAction.CLOSE_PRICE, provider())
+        is OrderStatus.DISPUTED
+    )
+
+
+def test_staff_cannot_change_the_price():
+    with pytest.raises(OrderError) as raised:
+        check_transition(order(status=OrderStatus.PAID), OrderAction.PROPOSE_PRICE, staff())
+
+    assert error(raised.value) == "not_order_participant"
+
+
+def test_accepting_work_says_an_increase_is_unpaid():
+    seen = order(
+        status=OrderStatus.AWAITING_PAYMENT,
+        payment_context=PaymentContext.ADDITIONAL,
+        payment_return_status=OrderStatus.IN_REVIEW,
+        additional_amount_due=Decimal("500.00"),
+    )
+
+    with pytest.raises(OrderError) as raised:
+        check_transition(seen, OrderAction.ACCEPT_WORK, customer())
+
+    assert error(raised.value) == "additional_payment_unpaid"
+
+
+def test_before_the_initial_payment_the_new_price_is_simply_due():
+    outcome = price_change_outcome(order(), Decimal("3500.00"), Decimal("0"))
+
+    assert outcome == PriceOutcome(
+        OrderStatus.AWAITING_PAYMENT, PaymentContext.INITIAL, None, None, Decimal("0")
+    )
+
+
+@pytest.mark.parametrize(
+    "status", [OrderStatus.PAID, OrderStatus.IN_PROGRESS, OrderStatus.IN_REVIEW]
+)
+def test_a_higher_price_asks_for_the_difference_and_records_the_return_state(status):
+    outcome = price_change_outcome(
+        order(status=status), Decimal("3500.00"), secured=Decimal("3000.00")
+    )
+
+    assert outcome == PriceOutcome(
+        OrderStatus.AWAITING_PAYMENT,
+        PaymentContext.ADDITIONAL,
+        status,
+        Decimal("500.00"),
+        Decimal("0"),
+    )
+
+
+def test_a_second_increase_keeps_the_recorded_return_state():
+    seen = order(
+        status=OrderStatus.AWAITING_PAYMENT,
+        payment_context=PaymentContext.ADDITIONAL,
+        payment_return_status=OrderStatus.IN_PROGRESS,
+        additional_amount_due=Decimal("500.00"),
+        work_started_at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+
+    outcome = price_change_outcome(seen, Decimal("4000.00"), secured=Decimal("3000.00"))
+
+    assert outcome.payment_return_status is OrderStatus.IN_PROGRESS
+    assert outcome.additional_amount_due == Decimal("1000.00")
+
+
+def test_a_lower_price_on_held_funds_waits_for_start_work():
+    outcome = price_change_outcome(
+        order(status=OrderStatus.PAID), Decimal("2500.00"), secured=Decimal("3000.00")
+    )
+
+    assert outcome == PriceOutcome(
+        OrderStatus.PAID, PaymentContext.INITIAL, None, None, Decimal("0")
+    )
+
+
+def test_a_lower_price_after_the_charge_is_refunded():
+    seen = order(status=OrderStatus.IN_PROGRESS, work_started_at=datetime(2026, 12, 1, tzinfo=UTC))
+
+    outcome = price_change_outcome(seen, Decimal("2500.00"), secured=Decimal("3000.00"))
+
+    assert outcome.status is OrderStatus.IN_PROGRESS
+    assert outcome.refund == Decimal("500.00")
+
+
+def test_a_price_covered_while_the_difference_is_due_returns_the_order():
+    seen = order(
+        status=OrderStatus.AWAITING_PAYMENT,
+        payment_context=PaymentContext.ADDITIONAL,
+        payment_return_status=OrderStatus.IN_REVIEW,
+        additional_amount_due=Decimal("500.00"),
+        work_started_at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+
+    outcome = price_change_outcome(seen, Decimal("3000.00"), secured=Decimal("3000.00"))
+
+    assert outcome == PriceOutcome(
+        OrderStatus.IN_REVIEW, PaymentContext.INITIAL, None, None, Decimal("0")
+    )

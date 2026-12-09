@@ -2,21 +2,29 @@
   import Icon from '#lib/components/Icon.svelte';
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
   import { page } from '$app/state';
+  import { invalidate } from '$app/navigation';
   import { session } from '#lib/accounts/session.svelte.ts';
-  import { fetchListings, type ListResult } from '#lib/listings/api.ts';
+  import type { PageProps } from './$types';
 
-  let result: ListResult | null = $state(null);
+  let { data }: PageProps = $props();
 
-  $effect(() => {
-    if (!session.account) return;
-    result = null;
-    fetchListings({ mine: true }).then((next) => (result = next));
-  });
+  const result = $derived(data.accountId === session.account?.id ? data.result : null);
+  const loading = $derived(!session.restored || (!!session.account && !result));
+  let retrying = $state(false);
+
+  async function retry() {
+    retrying = true;
+    try {
+      await invalidate('app:my-listings');
+    } finally {
+      retrying = false;
+    }
+  }
 </script>
 
 <svelte:head><title>My listings — Adify</title></svelte:head>
 
-<div class="container page-content">
+<div class="container page-content" class:listings-loading={loading}>
   <div class="page-intro">
     <span class="eyebrow">YOUR LISTINGS</span>
     <h1>My <span>listings.</span></h1>
@@ -40,7 +48,12 @@
   {:else if !session.account || !result}
     <p class="field-hint" role="status">Loading your listings…</p>
   {:else if !result.ok}
-    <p class="form-alert" role="alert">{result.message}</p>
+    <div class="load-error">
+      <p class="form-alert" role="alert">{result.message}</p>
+      <button class="button button-outline" type="button" disabled={retrying} onclick={retry}
+        >{retrying ? 'Trying again…' : 'Try again'}</button
+      >
+    </div>
   {:else if result.items.length === 0}
     <p class="field-hint">You have not published anything yet.</p>
     <a class="button button-dark" href="/listings/new">Create a listing <Icon name="arrow" /></a>
@@ -50,3 +63,9 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .listings-loading {
+    min-height: 100vh;
+  }
+</style>

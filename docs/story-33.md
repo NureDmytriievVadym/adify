@@ -51,7 +51,7 @@ charged payment's amount. How the money flows back if monobank decides for the c
 
 Audit actions: `chargeback.opened` (`order_id`, `amount`, `reason`) and
 `chargeback.resolved` (`order_id`, `note`), with the administrator and the time. Migration
-`0024` adds the `chargebacks` table and the `frozen` payout status; it follows `0023` of
+`0042` adds the `chargebacks` table and the `frozen` payout status; it follows `0041` of
 ADY-028.
 
 ## Web

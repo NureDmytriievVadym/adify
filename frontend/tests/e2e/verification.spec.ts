@@ -1,3 +1,4 @@
+import { chatHref } from '#lib/routing/record-paths.ts';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -201,7 +202,7 @@ test('after verification the same actions are allowed', async ({ page }) => {
   await page.getByRole('button', { name: 'Reveal phone number' }).click();
   await expect(page.getByText('+380 50 111 01 01')).toBeVisible();
   await page.getByRole('button', { name: 'Start chat' }).click();
-  await expect(page).toHaveURL(`/chats/${chat.id}`);
+  await expect(page).toHaveURL(chatHref(chat.id));
   await expect(page.getByRole('heading', { name: 'Chat with Digital Daily' })).toBeVisible();
 
   await page.goto('/listings/new');

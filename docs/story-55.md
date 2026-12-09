@@ -38,7 +38,7 @@ posts, stream ads, or in-app mobile ads** records `requires_creatives: true`: th
 customer's own banner, post, or overlay is published. Sponsored articles, video
 integrations, ad requests, and categories added by an administrator do not require one, and
 orders created earlier are unchanged. A required order cannot be started until it has a
-validated creative.
+validated creative ([story #56](story-56.md)).
 
 ## API
 
@@ -77,7 +77,8 @@ see accepted creatives, their reports, and download links.
   and video limits) are not in the snapshot and are not checked.
 - MP4 is read from its own boxes instead of ffprobe; only the first video track is checked.
 - Text inside images and PDFs is not read.
-- Rejected versions and their reports are not kept; version history belongs to ADY-064.
+- Rejected versions and their reports are not kept. Replacing a creative after work starts
+  keeps every request and the superseded version ([story #64](story-64.md)).
 
 ## Automated acceptance
 

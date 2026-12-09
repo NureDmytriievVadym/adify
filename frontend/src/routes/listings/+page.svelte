@@ -15,18 +15,29 @@
     type ListingFilters,
   } from '#lib/listings/filters.ts';
   import { categoryName } from '#lib/listings/catalog.ts';
+  import { session } from '#lib/accounts/session.svelte.ts';
+  import { canModerate } from '#lib/moderation/api.ts';
 
   const initial = untrack(() => filtersFromParams(page.url.searchParams));
   let filters = $state<ListingFilters>(initial);
+  // What is typed in the search box; it becomes `filters.q` after the debounce or on submit,
+  // so a keystroke does not start a request of its own.
+  let searchText = $state(initial.q);
   let live: ListResult | null = $state(null);
+  // Bumped by "Try again" to repeat the request for the same filters.
+  let attempt = $state(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let panel = $state(false);
 
+  // Only the newest request may set the results: a superseded one is aborted, and its
+  // failure (or a late success) is discarded instead of replacing what the newer one shows.
   $effect(() => {
     const query = { ...filters, traits: [...filters.traits] };
-    let active = true;
+    void attempt;
+    const controller = new AbortController();
     live = null;
     fetchListings({
+      signal: controller.signal,
       search: query.q,
       type: query.type,
       category: query.category,
@@ -40,16 +51,16 @@
       traits: query.traits,
       sort: query.sort,
     }).then((result) => {
-      if (active) live = result;
+      if (!controller.signal.aborted) live = result;
     });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   });
 
   onDestroy(() => clearTimeout(timer));
 
   function sync(next: ListingFilters) {
+    // Show a term set elsewhere (clear, chips); keep text still being typed as it is.
+    if (next.q !== filters.q && next.q !== searchText.trim()) searchText = next.q;
     filters = next;
     const search = paramsFromFilters(next);
     goto(`${page.url.pathname}${search ? `?${search}` : ''}`, { replace: true, reset: false });
@@ -66,13 +77,18 @@
 
   function searchLater() {
     clearTimeout(timer);
-    timer = setTimeout(() => update({ q: filters.q.trim() }), 300);
+    timer = setTimeout(() => update({ q: searchText.trim() }), 300);
   }
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
     clearTimeout(timer);
-    update({ q: filters.q.trim() });
+    update({ q: searchText.trim() });
+  }
+
+  function clearSearch() {
+    clearTimeout(timer);
+    update({ q: '' });
   }
 
   function clearAll() {
@@ -116,15 +132,15 @@
         maxlength="100"
         autocomplete="off"
         placeholder="Try “banner”, “article”, or “video”"
-        bind:value={filters.q}
+        bind:value={searchText}
         oninput={searchLater}
       />
-      {#if filters.q}
+      {#if searchText}
         <button
           class="search-clear"
           type="button"
           aria-label="Clear search field"
-          onclick={() => update({ q: '' })}><Icon name="close" size={16} /></button
+          onclick={clearSearch}><Icon name="close" size={16} /></button
         >
       {/if}
     </span>
@@ -232,7 +248,12 @@
       {#if !live}
         <p class="field-hint" role="status">Loading listings…</p>
       {:else if !live.ok}
-        <p class="form-alert" role="alert">{live.message}</p>
+        <div class="load-error">
+          <p class="form-alert" role="alert">{live.message}</p>
+          <button class="button button-outline" type="button" onclick={() => (attempt += 1)}
+            >Try again</button
+          >
+        </div>
       {:else if live.items.length === 0}
         <div class="empty-state listings-empty">
           <span class="empty-icon"><Icon name="search" size={30} /></span>
@@ -246,19 +267,19 @@
                 >
               {/if}
               {#if filters.q}
-                <button class="text-link" type="button" onclick={() => update({ q: '' })}
-                  >Clear search</button
-                >
+                <button class="text-link" type="button" onclick={clearSearch}>Clear search</button>
               {:else}
                 <a class="text-link" href="/listings">Browse all listings</a>
               {/if}
             </div>
           {:else}
             <h2>No listings yet.</h2>
-            <p>Be the first to publish an advertising offer or request.</p>
-            <a class="button button-dark" href="/listings/new"
-              >Create a listing <Icon name="arrow" /></a
-            >
+            {#if !canModerate(session.account?.role)}
+              <p>Be the first to publish an advertising offer or request.</p>
+              <a class="button button-dark" href="/listings/new"
+                >Create a listing <Icon name="arrow" /></a
+              >
+            {/if}
           {/if}
         </div>
       {:else}

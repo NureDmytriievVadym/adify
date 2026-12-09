@@ -1,6 +1,7 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { ListingStatus, ListingType } from '#lib/listings/api.ts';
+import type { ChatMessage } from './messages.ts';
 
 export interface Chat {
   id: string;
@@ -11,15 +12,21 @@ export interface Chat {
     type: ListingType;
     status: ListingStatus;
   } | null;
-  counterpart: { id: string; display_name: string; role: 'customer' | 'provider' };
+  counterpart: {
+    id: string;
+    display_name: string;
+    public_slug?: string | null;
+    role: 'customer' | 'provider';
+  };
   created_at: string;
+  messages?: ChatMessage[];
 }
 
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
-async function get<T>(path: string): Promise<ChatResult<T>> {
+async function get<T>(path: string, request: typeof fetch): Promise<ChatResult<T>> {
   try {
-    const response = await fetch(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
+    const response = await request(`${PUBLIC_API_BASE_URL}/api/v1${path}`, {
       headers: { Authorization: `Bearer ${session.accessToken}` },
     });
     if (response.ok) return { ok: true, value: (await response.json()) as T };
@@ -32,8 +39,9 @@ async function get<T>(path: string): Promise<ChatResult<T>> {
   }
 }
 
-export const fetchChats = () => get<Chat[]>('/chats');
-export const fetchChat = (id: string) => get<Chat>(`/chats/${id}`);
+export const fetchChats = (request: typeof fetch = fetch) => get<Chat[]>('/chats', request);
+export const fetchChat = (id: string, request: typeof fetch = fetch) =>
+  get<Chat>(`/chats/${id}`, request);
 
 export const roleName = (role: Chat['counterpart']['role']) =>
   role === 'provider' ? 'Provider' : 'Customer';

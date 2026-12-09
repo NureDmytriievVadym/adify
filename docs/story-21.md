@@ -41,17 +41,18 @@ state cannot disagree. The order row is locked while starting, so two clicks cha
 New order fields: `start_deadline` (`paid_at` + the start timeout, 7 days by default;
 also shown while an additional payment is due before work starts), `work_started_at`,
 `work_start_blocker` (paid orders only: why Start work is unavailable, today only
-`No validated creative`), `canceled_at`, `cancel_reason` (`start_timeout`; ADY-027 also
-uses `unpaid_timeout` for the initial-payment job), and `requirements.requires_creatives`.
+`No validated creative`), `canceled_at`, `cancel_reason` (`start_timeout`,
+`no_validated_creative`, or `unpaid_timeout` for the initial-payment job), and
+`requirements.requires_creatives`.
 
 ## Start timeout job
 
 `python -m adify_api.jobs --job start` runs once and cancels every paid order whose
 `paid_at` is more than the paid-order start timeout (default 7 days, an administrator
 setting since ADY-053) ago, including an order waiting for an additional payment before
-work starts: Mono releases every hold (`reversed`), and the order records `canceled_at` and
-`cancel_reason = start_timeout`. A deployment schedules it at least daily with cron.
-Locally:
+work starts. Mono releases every hold (`reversed`), and the order records `canceled_at`
+with `start_timeout` or `no_validated_creative` when a required creative was missing.
+A deployment schedules the job at least daily with cron. Run it locally as follows.
 
 ```sh
 just order-timeouts                         # all order timeouts, as of now
@@ -67,13 +68,12 @@ hold limit); see [platform settings](story-platform-settings.md).
 
 ## Creatives (FR-124, ADY-056)
 
-The rule is in place: when the order's requirements snapshot says it needs customer creatives
-and the order has no creative that passed validation, the API refuses Start work and the page
-disables the button with the hint “No validated creative”. Its data is not there yet:
-uploading and validating creatives is ADY-055. Until then `requires_creatives` is false for
-every snapshot and `has_validated_creative` in `orders/creatives.py` is a stub, so no order is
-blocked. ADY-055 sets the flag when it builds the snapshot and replaces the stub with a check
-of the order's creatives; the API, the page, and the tests already cover the blocked case.
+When the order's requirements snapshot says it needs customer creatives and the order has no
+creative that passed validation, the API refuses Start work and the page disables the button
+with the hint “No validated creative”. ADY-055 sets `requires_creatives` when it builds the
+snapshot and stores only creatives that pass validation; ADY-056 completes the rule, explains
+it to the customer, and gives the timeout its own reason, `no_validated_creative`. See
+[story #56](story-56.md).
 
 ## Persistence
 
@@ -111,4 +111,4 @@ creative hint, a Mono failure, and the timeout explanation.
    `POST /api/v1/orders/{id}/start` with the customer's token answers `403`.
 4. Pay a second order and leave it. Run `just order-timeouts --now <a date 8 days ahead>`:
    the order is **Canceled** and its invoice status is `reversed`.
-5. Creatives: see the section above; the blocked case runs in the automated tests.
+5. Creatives: see [story #56](story-56.md).

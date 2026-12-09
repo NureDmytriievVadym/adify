@@ -1,20 +1,33 @@
 <script lang="ts">
+  import { invalidate } from '$app/navigation';
+  import { untrack } from 'svelte';
+  import { chatHref } from '#lib/routing/record-paths.ts';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
-  import { fetchChats, roleName, type Chat, type ChatResult } from '#lib/chats/api.ts';
+  import { roleName } from '#lib/chats/api.ts';
+  import { unreadChats } from '#lib/chats/unread.svelte.ts';
+  import UnreadBadge from '#lib/chats/UnreadBadge.svelte';
+  import type { PageProps } from './$types';
 
-  let result: ChatResult<Chat[]> | null = $state(null);
+  let { data }: PageProps = $props();
+  const result = $derived(
+    data.loaded?.accountId === session.account?.id ? data.loaded?.value : null,
+  );
+  const unreadByChat = $derived(unreadChats.summary?.by_chat);
 
   $effect(() => {
-    if (!session.account) return;
-    result = null;
-    fetchChats().then((next) => (result = next));
+    const unreadIds = Object.keys(unreadByChat ?? {});
+    const loaded = untrack(() => result);
+    if (loaded?.ok && unreadIds.length) {
+      const visibleIds = new Set(loaded.value.map((chat) => chat.id));
+      if (unreadIds.some((id) => !visibleIds.has(id))) void invalidate('app:chats');
+    }
   });
 </script>
 
 <svelte:head><title>Chats — Adify</title></svelte:head>
 
-<div class="container page-content">
+<div class="container page-content" class:is-loading={!session.restored}>
   <div class="page-intro">
     <span class="eyebrow">YOUR CHATS</span>
     <h1>Your <span>chats.</span></h1>
@@ -34,8 +47,9 @@
   {:else}
     <ul class="chat-list">
       {#each result.value as chat (chat.id)}
+        {@const unread = unreadByChat?.[chat.id] ?? 0}
         <li>
-          <a class="chat-row" href={`/chats/${chat.id}`}>
+          <a class="chat-row" href={chatHref(chat.id)}>
             <span class="avatar">{chat.counterpart.display_name.slice(0, 2).toUpperCase()}</span>
             <span class="chat-row-text">
               <strong>{chat.counterpart.display_name}</strong>
@@ -44,6 +58,12 @@
                   'Deleted listing'}</span
               >
             </span>
+            {#if unread > 0}
+              <span class="visually-hidden">
+                {unread} unread {unread === 1 ? 'message' : 'messages'}
+              </span>
+              <UnreadBadge count={unread} />
+            {/if}
             <Icon name="chevron" size={18} />
           </a>
         </li>

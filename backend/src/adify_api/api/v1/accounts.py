@@ -1,15 +1,19 @@
 import logging
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from adify_api.accounts.models import Account
 from adify_api.accounts.schemas import (
     AccountResponse,
     ErrorResponse,
     PayoutIbanUpdate,
+    PublicAccountResponse,
     RegistrationRequest,
 )
 from adify_api.accounts.service import RegistrationError, register_account
@@ -96,3 +100,33 @@ async def set_payout_iban(
         detail = [{"loc": ["body", "iban"], "msg": error.msg, "type": error.type}]
         raise HTTPException(status_code=error.status_code, detail=detail) from None
     return AccountResponse.model_validate(account)
+
+
+@router.get("/{identifier}/public", response_model=PublicAccountResponse)
+async def public_profile(
+    identifier: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PublicAccountResponse:
+    try:
+        account_id = uuid.UUID(identifier)
+    except ValueError:
+        account = await session.scalar(select(Account).where(Account.public_slug == identifier))
+    else:
+        account = await session.get(Account, account_id)
+    if account is None or account.role.value not in {"customer", "provider"}:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=[
+                {
+                    "loc": ["path", "identifier"],
+                    "msg": "Profile not found.",
+                    "type": "not_found",
+                }
+            ],
+        )
+    return PublicAccountResponse(
+        id=account.id,
+        display_name=account.display_name,
+        public_slug=account.public_slug,
+        role=account.role,
+    )

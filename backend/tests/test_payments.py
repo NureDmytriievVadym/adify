@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 from decimal import Decimal
+from uuid import UUID
 
 import httpx
 import pytest
@@ -28,6 +29,9 @@ class FakeMono:
         self.statuses: dict[str, dict] = {}
         self.finalized: list[tuple[str, Decimal]] = []
         self.canceled: list[str] = []
+        # ADY-029: every cancel request with its amount and extRef, and Mono's answer to it.
+        self.cancel_requests: list[dict] = []
+        self.cancel_answer = "success"
         self.removed: list[str] = []
         self.down = False
 
@@ -44,11 +48,19 @@ class FakeMono:
         self.finalized.append((invoice_id, amount))
         return {"status": "success"}
 
-    async def cancel_invoice(self, invoice_id: str) -> dict:
+    async def cancel_invoice(
+        self, invoice_id: str, amount: Decimal | None = None, *, ext_ref: str | None = None
+    ) -> dict:
         if self.down:
             raise MonoError("Mono answered 500")
         self.canceled.append(invoice_id)
-        return {"status": "success"}
+        self.cancel_requests.append({"invoice": invoice_id, "amount": amount, "ext_ref": ext_ref})
+        return {"status": self.cancel_answer}
+
+    @property
+    def refunds(self) -> list[tuple[str, Decimal]]:
+        """Refunds of a charge by an amount (ADY-024, ADY-029); hold releases have none."""
+        return [(r["invoice"], r["amount"]) for r in self.cancel_requests if r["amount"]]
 
     async def remove_invoice(self, invoice_id: str) -> dict:
         if self.down:
@@ -138,7 +150,8 @@ async def test_customer_starts_a_hold_payment(client: AsyncClient, mono, custome
     [sent] = mono.invoices
     assert sent["amount"] == Decimal("3000.00")
     assert sent["reference"] == order
-    assert sent["redirect_url"] == f"http://localhost:5173/orders/{order}?payment=return"
+    short_id = base64.urlsafe_b64encode(UUID(order).bytes).decode("ascii").rstrip("=")
+    assert sent["redirect_url"] == f"http://localhost:5173/orders/{short_id}?payment=return"
     # Locally no public API URL is set, so Mono is not asked to call a webhook.
     assert sent["webhook_url"] is None
 

@@ -59,7 +59,7 @@ decision will pass the provider's share instead of the full amount.
 | `PUT /api/v1/accounts/me/payout-iban` | Provider | `{"iban": "…"}` → the account with the IBAN |
 | `GET /api/v1/orders/{id}`             | Provider | `payout` of a done order; `null` otherwise  |
 
-The customer always gets `payout: null`. Migration `0023` adds `accounts.payout_iban` and
+The customer always gets `payout: null`. Migration `0041` adds `accounts.payout_iban` and
 the `payouts` table (one row per order). It follows `0022` of ADY-027, which this story is
 built on, so ADY-027 is merged first.
 

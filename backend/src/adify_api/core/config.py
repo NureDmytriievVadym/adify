@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # FR-081: validity and resend wait are TBD in the SRS; these are the working defaults.
     password_reset_minutes: int = 30
     password_reset_resend_seconds: int = 60
+    # FR-068: where a banned user sends an appeal; another moderator or an administrator
+    # reviews it.
+    support_email: str = "support@adify.local"
     # FR-038, SW-001: Mono acquiring. Empty token means payments are unavailable; a test
     # token from api.monobank.ua works with test cards. Never commit a real token.
     mono_token: str = ""

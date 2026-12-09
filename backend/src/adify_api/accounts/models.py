@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, func
+from sqlalchemy import DateTime, Enum, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from adify_api.core.db import Base
@@ -34,9 +34,11 @@ def _enum(enum: type[StrEnum], name: str) -> Enum:
 
 class Account(Base):
     __tablename__ = "accounts"
+    __table_args__ = (UniqueConstraint("public_slug", name="uq_accounts_public_slug"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     display_name: Mapped[str] = mapped_column(String(100))
+    public_slug: Mapped[str | None] = mapped_column(String(100))
     email: Mapped[str] = mapped_column(String(254), unique=True)
     phone: Mapped[str] = mapped_column(String(13), unique=True)
     password_hash: Mapped[str] = mapped_column(String(60))
@@ -54,6 +56,25 @@ class Account(Base):
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # FR-093: where a provider's payouts go, a checked Ukrainian IBAN without spaces.
     payout_iban: Mapped[str | None] = mapped_column(String(34))
+    # FR-067 (ADY-038): when a moderation suspension ends. Empty for a ban and for a staff
+    # deactivation, neither of which ends by itself.
+    suspended_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    def suspension_served(self, now: datetime) -> bool:
+        """A moderation suspension whose time is up; the account is active again."""
+        if self.status != AccountStatus.SUSPENDED or self.suspended_until is None:
+            return False
+        until = self.suspended_until
+        # SQLite, used by the tests, returns naive datetimes; every stored time is UTC.
+        return (until if until.tzinfo else until.replace(tzinfo=UTC)) <= now
+
+    def end_served_suspension(self, now: datetime) -> bool:
+        """Lift a suspension whose time is up; true if the account was restored."""
+        if not self.suspension_served(now):
+            return False
+        self.status = AccountStatus.ACTIVE
+        self.suspended_until = None
+        return True
 
 
 class AccountBan(Base):
