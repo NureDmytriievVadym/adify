@@ -10,6 +10,7 @@
   const action = $derived(`Remove ${report.target_type}`);
 
   function confirm() {
+    if (report.status !== 'in_review') return;
     const { target_type: type, target_id: id } = report;
     confirmation = {
       title: `Remove ${type}?`,
@@ -36,14 +37,11 @@
   }
 </script>
 
-{#if report.target_type === 'listing' || report.target_type === 'review'}
+{#if report.status !== 'open' && (report.target_type === 'listing' || report.target_type === 'review')}
   <button
     class="button button-small delete-confirm"
     type="button"
-    disabled={pending ||
-      report.target_removed ||
-      report.status === 'resolved' ||
-      report.status === 'dismissed'}
+    disabled={pending || report.target_removed || report.status !== 'in_review'}
     onclick={confirm}>{action}</button
   >
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}

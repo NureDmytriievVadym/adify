@@ -71,6 +71,8 @@ async function mockApi(page: Page, items: object[], signedIn = true) {
     }
     if (path.endsWith('/notifications'))
       return route.fulfill({ status: 200, headers, json: items });
+    if (path.endsWith('/notifications/reports'))
+      return route.fulfill({ status: 200, headers, json: [] });
     return route.fulfill({ status: 404, headers, json: { detail: [] } });
   });
 }
@@ -81,7 +83,7 @@ test('notifications are listed newest first with their email outcome', async ({ 
 
   const items = page.locator('.notification');
   await expect(items).toHaveCount(3);
-  await expect(items.locator('h2')).toHaveText([
+  await expect(items.getByRole('heading')).toHaveText([
     'A dispute was opened on your order',
     'Your report was dismissed',
     '2 of your listings have expired',
@@ -104,13 +106,12 @@ test('the header links to the notifications page', async ({ page }) => {
   await mockApi(page, notifications);
   await page.goto('/listings');
 
-  await page.getByRole('link', { name: 'Notifications' }).first().click();
+  const link = page.getByRole('link', { name: 'Notifications', exact: true });
+  await expect(link).toHaveCount(1);
+  await link.click();
 
   await expect(page).toHaveURL('/notifications');
-  await expect(page.getByRole('link', { name: 'Notifications' }).first()).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(link).toHaveAttribute('aria-current', 'page');
 });
 
 test('an empty list says nothing has happened yet', async ({ page }) => {

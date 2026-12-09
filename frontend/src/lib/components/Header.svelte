@@ -10,6 +10,7 @@
   import { unreadChats } from '#lib/chats/unread.svelte.ts';
   import UnreadBadge from '#lib/chats/UnreadBadge.svelte';
   import { canModerate } from '#lib/moderation/api.ts';
+  import NotificationsLink from '#lib/notifications/NotificationsLink.svelte';
 
   let open = $state(false);
   const moderating = $derived(canModerate(session.account?.role));
@@ -129,12 +130,16 @@
             <a class="sign-in-link" href="/listings/new">New listing</a>
             <a class="sign-in-link" href={profileHref(session.account)}>Rating</a>
           {/if}
-          <a
-            class="sign-in-link"
-            href="/notifications"
-            aria-current={page.url.pathname.startsWith('/notifications') ? 'page' : undefined}
-            >Notifications</a
-          >
+          {#if moderating}
+            <a
+              class="sign-in-link"
+              href="/notifications"
+              aria-current={page.url.pathname.startsWith('/notifications') ? 'page' : undefined}
+              >Notifications</a
+            >
+          {:else}
+            {#key session.account.id}<NotificationsLink />{/key}
+          {/if}
           <a class="button button-dark button-small" href="/account"
             >My account <Icon name="arrow" size={16} /></a
           >

@@ -32,18 +32,20 @@ in COM-003; [story #66](story-66.md) retries failed emails of every kind on a sc
 | -------------------------------------------------- | ----------- | -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------- |
 | Listings expire after 3 months of owner inactivity | FR-023      | The owner, one notice for all their listings | `notify_listings_expired` (from `notify_inactive_owners`)        | The listing, or **My listings** for several |
 | An order is disputed                               | FR-089      | The other participant                        | `notify_dispute_opened(order_id, order_title, opened_by, other)` | The order                                   |
-| A report is resolved or dismissed                  | FR-102      | The reporting user                           | `notify_report_outcome(reporter, outcome, subject)`              | None                                        |
+| A report is resolved or dismissed                  | FR-102      | The reporting user                           | ADY-036 report workflow                                          | None                                        |
 
 The dispute notice tells the other participant they have 3 business days for
 counter-evidence (FR-090). ADY-030 calls `notify_dispute_opened` right after the order
-becomes `disputed`; ADY-036 calls `notify_report_outcome` when a report's status changes to
-`resolved` or `dismissed`.
+becomes `disputed`. ADY-036 records report outcomes separately so the reporter can read the
+moderator's decision and mark it as read. Its pending emails are retried with
+`just jobs --job report-notifications`.
 
 ## API
 
-| Endpoint                    | Result                                                                                                                             |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/notifications` | The signed-in account's latest 50 notifications, newest first: `id`, `kind`, `title`, `body`, `link`, `created_at`, `email_status` |
+| Endpoint                            | Result                                                                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/notifications`         | The signed-in account's latest 50 notifications, newest first: `id`, `kind`, `title`, `body`, `link`, `created_at`, `email_status` |
+| `GET /api/v1/notifications/reports` | The reporting user's paginated report updates, with the report ID, decision message, and read time.                                |
 
 ## Persistence
 
@@ -53,8 +55,9 @@ kinds without a migration. `just seed --reset` removes the demo accounts' notifi
 
 ## Web
 
-The header shows **Notifications** to every signed-in user. `/notifications` lists each
-notification with its time, whether the email copy arrived, and **Open** when it has a link.
+The header shows **Notifications** to every signed-in user. The page shows report updates
+alongside other notifications. Other notifications show their time, email delivery status,
+and **Open** when they include a link.
 
 ## Automated acceptance
 

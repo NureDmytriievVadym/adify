@@ -99,6 +99,7 @@ just jobs --job start                     # paid but not started
 just jobs --job listings                  # both listing rules at the current time
 just jobs --job date                      # owner-selected dates, run at 23:59 Europe/Kyiv
 just jobs --job inactivity                # three-month inactivity and email notices
+just jobs --job report-notifications      # retry pending report outcome emails
 just jobs --now 2026-12-04T12:00:00+00:00 # replay a moment for a demo
 ```
 

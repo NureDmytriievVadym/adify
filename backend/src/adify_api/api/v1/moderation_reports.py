@@ -8,7 +8,7 @@ from adify_api.api.v1.messages import attachment_response
 from adify_api.auth.dependencies import Moderator
 from adify_api.chats.messages import find_attachment
 from adify_api.core.db import get_session
-from adify_api.moderation import report_queue, report_workflow
+from adify_api.moderation import report_notifications, report_queue, report_workflow
 from adify_api.moderation.models import ModerationReport, ReportReason, ReportStatus, ReportTarget
 from adify_api.moderation.schemas import ReportedChat, ReportEntry, ReportPage, ReportStatusChange
 
@@ -56,6 +56,8 @@ async def change_report_status(
         if await session.get(ModerationReport, report_id) is None:
             raise HTTPException(status_code=404, detail="This report could not be found.")
         raise HTTPException(status_code=409, detail="This report cannot move to that status.")
+    if data.status in report_notifications.FINAL_STATUSES:
+        await report_notifications.deliver_email(session, report_id)
     return Response(status_code=204)
 
 

@@ -49,4 +49,5 @@ class ModerationReport(Base):
     description: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), server_default="open")
     dismissal_reason: Mapped[str | None] = mapped_column(Text)
+    resolution_details: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
