@@ -36,6 +36,11 @@
       title: 'Audit log',
       text: 'Every moderation decision, setting change, and staff action, kept for administrators.',
     },
+    {
+      href: '/admin/chargebacks',
+      title: 'Chargebacks',
+      text: 'Record monobank chargebacks to freeze an order’s funds, and resolve them to release the payout.',
+    },
   ];
 
   const moderation: { title: string; text: string; href?: string }[] = [

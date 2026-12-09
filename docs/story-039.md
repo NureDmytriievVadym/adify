@@ -93,7 +93,7 @@ paginate without guessing.
 
 ## Persistence
 
-Migration `0041` follows the existing revisions through `0040` and copies historical
+Migration `0043` follows the existing revisions through `0042` and copies historical
 ADY-037 removal records into the shared log with their original IDs, actors, targets and
 timestamps. The legacy `moderation_actions` table is retained as an archive, including
 rows whose actor account is no longer present. New removals write to `audit_log`.

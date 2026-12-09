@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -9,12 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adify_api.accounts.models import Account
 from adify_api.core.config import get_settings
 from adify_api.core.public_ids import compact_uuid
+from adify_api.notifications import events
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import Order, OrderStatus, PaymentContext
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus, RefundStatus
 from adify_api.payments.mono import MonoClient, MonoError
 from adify_api.payments.refunds import apply_refund_updates, secured_amount
+from adify_api.platform_settings.service import current_settings
 
 logger = logging.getLogger(__name__)
 
@@ -154,10 +156,22 @@ async def apply_invoice_update(session: AsyncSession, data: dict[str, Any]) -> P
     if status == PaymentStatus.SUCCESS and payment.charged_amount is None:
         # A debit (FR-045, after work started) is charged in full when paid.
         payment.charged_amount = payment.amount
+    paid: Order | None = None
     if status in (PaymentStatus.HOLD, PaymentStatus.SUCCESS):
         if order is not None and order.status == OrderStatus.AWAITING_PAYMENT:
             await _apply_payment(session, order)
+            # ADY-065: the provider hears once the money is held and the start clock runs.
+            if order.status == OrderStatus.PAID:
+                paid = order
     await session.commit()
+    if paid is not None:
+        timeout = (await current_settings(session)).paid_order_start_timeout_days
+        await events.order_paid(
+            session,
+            order=paid,
+            listing=events.title_of(paid),
+            start_by=paid.paid_at + timedelta(days=timeout),
+        )
     return payment
 
 

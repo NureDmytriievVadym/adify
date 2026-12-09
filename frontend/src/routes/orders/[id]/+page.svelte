@@ -7,6 +7,7 @@
   import OrderDestination from '#lib/components/OrderDestination.svelte';
   import OrderDispute from '#lib/components/OrderDispute.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
+  import OrderPayout from '#lib/components/OrderPayout.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderPriceChange from '#lib/components/OrderPriceChange.svelte';
   import OrderRefunds from '#lib/components/OrderRefunds.svelte';
@@ -133,6 +134,13 @@
           </div>
         </dl>
       </header>
+
+      {#if order.funds_frozen}
+        <p class="form-alert" role="status">
+          A chargeback for this payment is open at monobank. The funds are frozen and the payout is
+          on hold until it is resolved.
+        </p>
+      {/if}
 
       <div class="order-columns">
         <div class="order-column">
@@ -265,6 +273,12 @@
           {:else if order.status === 'canceled' || order.status === 'rejected'}
             <section class="order-panel" aria-label="Order outcome">
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
+            </section>
+          {/if}
+
+          {#if order.payout}
+            <section class="order-panel" aria-label="Payout">
+              <OrderPayout payout={order.payout} />
             </section>
           {/if}
 

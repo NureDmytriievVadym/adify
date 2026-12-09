@@ -66,6 +66,7 @@
     { href: '/admin/categories', label: 'Categories' },
     { href: '/admin/validation', label: 'Validation rules' },
     { href: '/admin/audit', label: 'Audit log' },
+    { href: '/admin/chargebacks', label: 'Chargebacks' },
   ];
 </script>
 
