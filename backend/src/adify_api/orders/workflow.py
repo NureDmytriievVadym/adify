@@ -1,28 +1,44 @@
-"""Order transitions that move money through Mono: Start work, canceling or rejecting an
-order before work starts, and the start timeout."""
+"""Order transitions that move money through Mono and the scheduled order timeouts.
+
+Start work charges the hold; canceling and rejecting before work starts release the money
+first; the unpaid, review, and start timeouts run from the order job (FR-048–FR-050,
+FR-132). Interactive actions raise ``OrderError``; the job skips an order it cannot finish
+and retries it on the next run."""
 
 import logging
-from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.orders.creatives import work_start_blocker
-from adify_api.orders.models import CancelReason, Order, OrderStatus
-from adify_api.orders.service import OrderError
-from adify_api.payments.models import OPEN_PAYMENT_STATUSES, Payment, PaymentStatus
+from adify_api.orders.errors import OrderError
+from adify_api.orders.models import (
+    CancelReason,
+    Order,
+    OrderStatus,
+    PaymentContext,
+)
+from adify_api.orders.price_changes import close_pending_price_change
+from adify_api.orders.review import finish_review
+from adify_api.orders.state_machine import OrderAction, check_transition
+from adify_api.payments import refunds
+from adify_api.payments.models import (
+    ACTIVE_REFUND_STATUSES,
+    Payment,
+    PaymentStatus,
+    RefundReason,
+)
 from adify_api.payments.mono import MonoClient, MonoError
+from adify_api.payments.refunds import MONEY_AT_MONO
 from adify_api.platform_settings.service import current_settings
 
 logger = logging.getLogger(__name__)
 
-# FR-046, FR-047: before work starts either participant can end the order.
-ENDABLE_STATUSES = frozenset({OrderStatus.AWAITING_PAYMENT, OrderStatus.PAID})
+# FR-046, FR-047: an ended order must not receive money.
 ENDED_STATUSES = frozenset({OrderStatus.CANCELED, OrderStatus.REJECTED})
-# Held, or charged by a Start work that did not finish.
-MONEY_AT_MONO = (PaymentStatus.HOLD, PaymentStatus.SUCCESS)
 
 
 def _payments_unavailable() -> OrderError:
@@ -31,38 +47,15 @@ def _payments_unavailable() -> OrderError:
     )
 
 
-async def _payments(
-    session: AsyncSession, order: Order, statuses: Iterable[PaymentStatus]
-) -> list[Payment]:
-    return list(
-        await session.scalars(
-            select(Payment)
-            .where(Payment.order_id == order.id, Payment.status.in_(statuses))
-            .order_by(Payment.created_at.desc(), Payment.id)
-        )
-    )
-
-
-async def _held_payment(session: AsyncSession, order: Order) -> Payment | None:
-    """The invoice holding (or, after a retry, already charging) the order's funds."""
-    held = await _payments(session, order, MONEY_AT_MONO)
-    return held[0] if held else None
-
-
 async def _release_funds(session: AsyncSession, order: Order, mono: MonoClient) -> None:
     """FR-096: leave nothing at Mono for an order that ends before work starts.
 
-    An unpaid invoice is invalidated, so its payment page can no longer take money, and a
-    hold is released (a charge left by an interrupted Start work is refunded the same way).
-    Raises ``MonoError`` and changes nothing it has not finished when Mono refuses.
+    An unpaid invoice is invalidated and every hold released (a charge left by an
+    interrupted Start work is refunded); each release is recorded as a refund the order page
+    shows (ADY-029). Raises ``MonoError`` and changes nothing it has not finished when Mono
+    refuses.
     """
-    for payment in await _payments(session, order, OPEN_PAYMENT_STATUSES):
-        await mono.remove_invoice(payment.invoice_id)
-        payment.status = PaymentStatus.EXPIRED
-        payment.failure_reason = "Removed when the order ended"
-    if (payment := await _held_payment(session, order)) is not None:
-        await mono.cancel_invoice(payment.invoice_id)
-        payment.status = PaymentStatus.REVERSED
+    await refunds.return_funds(session, order, mono, RefundReason.ORDER_ENDED)
 
 
 async def start_work(
@@ -73,29 +66,44 @@ async def start_work(
     The order moves to in progress only after Mono finalizes the hold, so a failure at
     Mono leaves it paid and the provider can try again.
     """
-    if account.id != order.provider_id:
-        raise OrderError(403, "not_order_provider", "Only the provider can start work.")
     # Two clicks at once must not finalize twice; the second waits and then sees the change.
     await session.refresh(order, with_for_update=True)
-    if order.status != OrderStatus.PAID:
-        raise OrderError(409, "order_not_paid", "Work can start only on a paid order.")
+    target = check_transition(order, OrderAction.START_WORK, account)
     if blocker := work_start_blocker(order):
         raise OrderError(409, "no_validated_creative", f"{blocker}: the customer must attach one.")
     if mono is None:
         raise _payments_unavailable()
-    payment = await _held_payment(session, order)
-    if payment is None:
+    payments = await refunds.order_payments(session, order, MONEY_AT_MONO)
+    if not payments:
         raise OrderError(409, "hold_not_found", "Mono holds no funds for this order.")
-    if payment.status == PaymentStatus.HOLD:
+    # FR-045 (ADY-024): charge the agreed price and no more. After an accepted lower price
+    # the holds are finalized for less, oldest first, and a hold no longer needed is
+    # released. A charge left by an interrupted Start work already counts.
+    remaining = order.price - sum(
+        (refunds.refundable(order, p) for p in payments if p.status == PaymentStatus.SUCCESS),
+        Decimal("0"),
+    )
+    for payment in reversed(payments):
+        if payment.status != PaymentStatus.HOLD:
+            continue
+        amount = min(payment.amount, max(remaining, Decimal("0")))
         try:
-            await mono.finalize_hold(payment.invoice_id, payment.amount)
+            if amount > 0:
+                await mono.finalize_hold(payment.invoice_id, amount)
+            else:
+                # Recorded as a hold release the order page shows (ADY-029).
+                await refunds.return_payment(order, payment, mono, RefundReason.PRICE_CHANGE)
         except MonoError as error:
+            await session.commit()  # keep what Mono already did; the order stays paid
             logger.error("Finalizing invoice %s failed: %s", payment.invoice_id, error)
             raise OrderError(
                 502, "payment_provider_error", "Mono could not charge the payment. Try again."
             ) from None
-        payment.status = PaymentStatus.SUCCESS
-    order.status = OrderStatus.IN_PROGRESS
+        if amount > 0:
+            payment.status = PaymentStatus.SUCCESS
+            payment.charged_amount = amount
+            remaining -= amount
+    order.status = target
     order.work_started_at = datetime.now(UTC)
     await session.commit()
     return order
@@ -104,24 +112,15 @@ async def start_work(
 async def _end_before_work(
     session: AsyncSession,
     order: Order,
+    account: Account,
     mono: MonoClient | None,
     *,
-    status: OrderStatus,
+    action: OrderAction,
     reason: CancelReason,
-    verb: str,
 ) -> Order:
     await session.refresh(order, with_for_update=True)
-    # After Start work the order can never be canceled or rejected, even if a price change
-    # (ADY-024) brings it back to awaiting payment; a dispute is the way out then.
-    if order.work_started_at is not None:
-        raise OrderError(
-            409,
-            "work_started",
-            f"Work has started, so the order can no longer be {verb}. Open a dispute instead.",
-        )
-    if order.status not in ENDABLE_STATUSES:
-        raise OrderError(409, "order_not_endable", f"This order can no longer be {verb}.")
-    if await _payments(session, order, [*OPEN_PAYMENT_STATUSES, *MONEY_AT_MONO]):
+    target = check_transition(order, action, account)
+    if await refunds.money_to_return(session, order):
         if mono is None:
             raise _payments_unavailable()
         try:
@@ -132,9 +131,10 @@ async def _end_before_work(
             raise OrderError(
                 502, "payment_provider_error", "Mono could not release the payment. Try again."
             ) from None
-    order.status = status
+    order.status = target
     order.canceled_at = datetime.now(UTC)
     order.cancel_reason = reason
+    close_pending_price_change(order, order.canceled_at)
     await session.commit()
     return order
 
@@ -143,15 +143,13 @@ async def cancel_order(
     session: AsyncSession, order: Order, account: Account, mono: MonoClient | None
 ) -> Order:
     """FR-046 (ADY-025): the customer cancels an order awaiting payment or paid."""
-    if account.id != order.customer_id:
-        raise OrderError(403, "not_order_customer", "Only the customer can cancel an order.")
     return await _end_before_work(
         session,
         order,
+        account,
         mono,
-        status=OrderStatus.CANCELED,
+        action=OrderAction.CANCEL,
         reason=CancelReason.CUSTOMER_CANCELED,
-        verb="canceled",
     )
 
 
@@ -159,15 +157,13 @@ async def reject_order(
     session: AsyncSession, order: Order, account: Account, mono: MonoClient | None
 ) -> Order:
     """FR-047 (ADY-026): the provider rejects an order awaiting payment or paid."""
-    if account.id != order.provider_id:
-        raise OrderError(403, "not_order_provider", "Only the provider can reject an order.")
     return await _end_before_work(
         session,
         order,
+        account,
         mono,
-        status=OrderStatus.REJECTED,
+        action=OrderAction.REJECT,
         reason=CancelReason.PROVIDER_REJECTED,
-        verb="rejected",
     )
 
 
@@ -181,45 +177,174 @@ async def release_stray_hold(session: AsyncSession, payment: Payment, mono: Mono
     order = await session.get(Order, payment.order_id)
     if order is None or order.status not in ENDED_STATUSES:
         return
+    if any(
+        r.payment_id == payment.id and r.status in ACTIVE_REFUND_STATUSES for r in order.refunds
+    ):
+        return
     logger.warning("Order %s ended before its payment arrived; releasing the hold", order.id)
     try:
-        await mono.cancel_invoice(payment.invoice_id)
+        await refunds.return_payment(order, payment, mono, RefundReason.LATE_PAYMENT)
     except MonoError as error:
         logger.error("Releasing the stray hold %s failed: %s", payment.invoice_id, error)
         return
-    payment.status = PaymentStatus.REVERSED
     await session.commit()
 
 
-async def cancel_unstarted_orders(
-    session: AsyncSession, mono: MonoClient, now: datetime | None = None
-) -> list[Order]:
-    """FR-132: cancel paid orders not started within the timeout and release their holds.
+async def _timeout_cancel(
+    session: AsyncSession,
+    order: Order,
+    mono: MonoClient | None,
+    now: datetime,
+    *,
+    action: OrderAction,
+    reason: CancelReason,
+) -> Order | None:
+    """Apply one scheduled cancellation, or leave the order for the next run."""
+    try:
+        target = check_transition(order, action)
+    except OrderError as error:
+        # A participant or a webhook changed the order after the job selected it.
+        logger.info("Skipping order %s: %s", order.id, error.msg)
+        return None
 
-    The timeout is the administrator's setting in effect at this run (FR-113). An order
-    whose hold Mono does not release is left paid, logged, and retried on the next run;
-    Mono itself cancels a hold after 9 days.
-    """
-    now = now or datetime.now(UTC)
-    timeout = (await current_settings(session)).paid_order_start_timeout_days
-    cutoff = now - timedelta(days=timeout)
-    due = await session.scalars(
-        select(Order)
-        .where(Order.status == OrderStatus.PAID, Order.paid_at <= cutoff)
-        .order_by(Order.paid_at, Order.id)
-    )
-    canceled = []
-    for order in list(due):
+    if await refunds.money_to_return(session, order):
+        if mono is None:
+            logger.error("Cannot release order %s: Mono is not configured", order.id)
+            return None
         try:
             await _release_funds(session, order, mono)
         except MonoError as error:
             await session.commit()  # keep what Mono already did; the order is unchanged
             logger.error("Releasing the hold of order %s failed: %s", order.id, error)
+            return None
+
+    order.status = target
+    order.canceled_at = now
+    order.cancel_reason = reason
+    close_pending_price_change(order, now)
+    await session.commit()
+    logger.info("Canceled order %s: %s", order.id, reason.value)
+    return order
+
+
+async def cancel_unpaid_orders(
+    session: AsyncSession, mono: MonoClient | None, now: datetime | None = None
+) -> list[Order]:
+    """FR-048: cancel an order whose initial payment is overdue.
+
+    The timeout is the administrator's setting in effect at this run (FR-113). The rule
+    never applies to an additional payment; FR-045 still owns that TBD. An open Mono
+    invoice is invalidated before the order changes, and a failed release leaves the order
+    awaiting payment for the next run.
+    """
+    now = now or datetime.now(UTC)
+    timeout = (await current_settings(session)).unpaid_order_timeout_days
+    cutoff = now - timedelta(days=timeout)
+    due = await session.scalars(
+        select(Order)
+        .where(
+            Order.status == OrderStatus.AWAITING_PAYMENT,
+            Order.payment_context == PaymentContext.INITIAL,
+            Order.created_at <= cutoff,
+        )
+        .order_by(Order.created_at, Order.id)
+        .with_for_update()
+    )
+    canceled = []
+    for order in list(due):
+        changed = await _timeout_cancel(
+            session,
+            order,
+            mono,
+            now,
+            action=OrderAction.UNPAID_TIMEOUT,
+            reason=CancelReason.UNPAID_TIMEOUT,
+        )
+        if changed is not None:
+            canceled.append(changed)
+    return canceled
+
+
+async def complete_reviewed_orders(
+    session: AsyncSession, now: datetime | None = None
+) -> list[Order]:
+    """FR-049, FR-050: complete an order that sat in review for the full window.
+
+    A disputed order is no longer in review, and an accepted unpaid increase blocks the
+    transition, so neither can be completed here. The review timer is the administrator's
+    setting in effect at this run (FR-113).
+    """
+    now = now or datetime.now(UTC)
+    settings = await current_settings(session)
+    cutoff = now - timedelta(days=settings.review_auto_complete_days)
+    due = await session.scalars(
+        select(Order)
+        .where(
+            Order.status == OrderStatus.IN_REVIEW,
+            Order.payment_context == PaymentContext.INITIAL,
+            Order.review_started_at <= cutoff,
+        )
+        .order_by(Order.review_started_at, Order.id)
+        .with_for_update()
+    )
+    completed = []
+    for order in list(due):
+        try:
+            target = check_transition(order, OrderAction.AUTO_COMPLETE, now=now, settings=settings)
+        except OrderError as error:
+            logger.info("Skipping automatic completion of order %s: %s", order.id, error.msg)
             continue
-        order.status = OrderStatus.CANCELED
-        order.canceled_at = now
-        order.cancel_reason = CancelReason.START_TIMEOUT
+        finish_review(order, target, now)
         await session.commit()
-        logger.info("Canceled order %s: work did not start in time", order.id)
-        canceled.append(order)
+        logger.info("Completed order %s automatically after the review window", order.id)
+        completed.append(order)
+    return completed
+
+
+async def cancel_unstarted_orders(
+    session: AsyncSession, mono: MonoClient | None, now: datetime | None = None
+) -> list[Order]:
+    """FR-132: cancel paid orders not started within the timeout and release their holds.
+
+    The timeout counts from the initial hold confirmation and never restarts after a price
+    change or additional payment. The timeout is the administrator's setting in effect at
+    this run (FR-113). An order whose hold Mono does not release is left in place, logged,
+    and retried on the next run; Mono itself cancels a hold after 9 days.
+
+    If a required creative is missing (FR-124), record ``no_validated_creative``.
+    """
+    now = now or datetime.now(UTC)
+    timeout = (await current_settings(session)).paid_order_start_timeout_days
+    cutoff = now - timedelta(days=timeout)
+    additional_before_work = and_(
+        Order.status == OrderStatus.AWAITING_PAYMENT,
+        Order.payment_context == PaymentContext.ADDITIONAL,
+        Order.work_started_at.is_(None),
+    )
+    due = await session.scalars(
+        select(Order)
+        .where(
+            or_(Order.status == OrderStatus.PAID, additional_before_work),
+            Order.paid_at <= cutoff,
+        )
+        .order_by(Order.paid_at, Order.id)
+        .with_for_update()
+    )
+    canceled = []
+    for order in list(due):
+        reason = (
+            CancelReason.NO_VALIDATED_CREATIVE
+            if work_start_blocker(order)
+            else CancelReason.START_TIMEOUT
+        )
+        changed = await _timeout_cancel(
+            session,
+            order,
+            mono,
+            now,
+            action=OrderAction.START_TIMEOUT,
+            reason=reason,
+        )
+        if changed is not None:
+            canceled.append(changed)
     return canceled

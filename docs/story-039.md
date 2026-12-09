@@ -16,18 +16,15 @@ the administrator-only log that displays every recorded action:
 - the platform-setting, category, validation-rule, and staff-account changes already
   audited by ADY-052–ADY-054.
 
-Out of scope: warn, suspend, and ban (ADY-038) and dispute decisions (ADY-031/ADY-032)
-are not implemented on any branch, so their actions cannot be logged yet. They already
-have the shared audit helper and the page; their stories only need to call
-`audit.record` with their own action names. The audit table keeps the generic
-`action`, `target_type`, `target_id`, and `details` columns, so no schema change is needed
-when they arrive.
+The log also shows the account sanctions from ADY-038 and full-refund dispute
+decisions from ADY-029. The administrator can filter those entries by **Account** and
+**Order**.
 
 ## One audit table
 
-Before this story, content removals were written to a separate `moderation_actions`
-table and report decisions were not recorded at all. ADY-039 removes the separate table
-and records both in `audit_log`, the table ADY-053 introduced for platform settings:
+ADY-039 records content removals and report decisions in `audit_log`, the table ADY-053
+introduced for platform settings. Existing content removal records are copied there when
+their actor account is still available.
 
 | Column        | Content                                                      |
 | ------------- | ------------------------------------------------------------ |
@@ -45,11 +42,15 @@ a foreign key to a retained account row.
 
 The actions this story adds:
 
-| Action                             | When                            | Details                                    |
-| ---------------------------------- | ------------------------------- | ------------------------------------------ |
-| `moderation.listing_removed`       | A moderator removes a listing   | `old: active`, `new: removed`, `title`     |
-| `moderation.review_removed`        | A moderator removes one review  | `old: published`, `new: removed`, `rating` |
-| `moderation.report_status_changed` | A report moves between statuses | `old`, `new`, and the dismissal `reason`   |
+| Action                             | When                            | Details                                              |
+| ---------------------------------- | ------------------------------- | ---------------------------------------------------- |
+| `moderation.listing_removed`       | A moderator removes a listing   | `old: active`, `new: removed`, `title`               |
+| `moderation.review_removed`        | A moderator removes one review  | `old: published`, `new: removed`, `rating`           |
+| `moderation.report_status_changed` | A report moves between statuses | `old`, `new`, dismissal reason or resolution details |
+
+The report workflow still requires **In review** before dismissal or resolution. The
+final status, audit entry and in-app notification commit together. The existing
+ADY-036 mail delivery runs after that commit.
 
 Existing actions stay as they are: `platform_setting.changed`, `category.*`,
 `placement_preset.changed`, `prohibited_word.*`, `prohibited_character.*`, and
@@ -92,10 +93,10 @@ paginate without guessing.
 
 ## Persistence
 
-Migration `0027` (renumbered with the ADY-037 stack) now only adds the
-`listings.moderated_at` and `participant_reviews.deleted_at` columns. The
-`moderation_actions` table is not created; `audit_log` from migration `0017` holds those
-entries instead.
+Migration `0041` follows the existing revisions through `0040` and copies historical
+ADY-037 removal records into the shared log with their original IDs, actors, targets and
+timestamps. The legacy `moderation_actions` table is retained as an archive, including
+rows whose actor account is no longer present. New removals write to `audit_log`.
 
 ## Demo
 
@@ -130,9 +131,6 @@ With the local stack running (`just up-detached`) and seeded (`just seed`):
 
 ## Open TBDs
 
-- Warn, suspend, ban, and dispute decisions are not implemented yet (ADY-038, ADY-031–032).
-  When they arrive they should call `audit.record` with their own action names; the page
-  and the API need no change.
 - The log is retained indefinitely, as the ticket requires. There is no retention job or
   export; a future compliance story may add one.
 - The page shows the target id rather than resolving every target to a title, because a

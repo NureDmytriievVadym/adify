@@ -28,8 +28,14 @@
   $effect(() => {
     if (!accountId || !isAdministrator) return;
     const filters = { page: page, targetType: targetType || undefined };
+    let current = true;
     loaded = null;
-    void fetchAuditLog(filters).then((result) => (loaded = result));
+    void fetchAuditLog(filters).then((result) => {
+      if (current) loaded = result;
+    });
+    return () => {
+      current = false;
+    };
   });
 
   function filterBy(value: string) {

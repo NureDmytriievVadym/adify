@@ -6,6 +6,11 @@ export type AuditActionGroup =
   | 'moderation.listing_removed'
   | 'moderation.review_removed'
   | 'moderation.report_status_changed'
+  | 'account.warned'
+  | 'account.suspended'
+  | 'account.banned'
+  | 'account.reinstated'
+  | 'dispute.resolved'
   | 'platform_setting.changed'
   | 'category.created'
   | 'category.renamed'
@@ -50,6 +55,8 @@ export const targetTypes = [
   'listing',
   'review',
   'moderation_report',
+  'account',
+  'order',
   'platform_setting',
   'ad_category',
   'prohibited_word',
@@ -61,6 +68,8 @@ const targetLabels: Record<string, string> = {
   listing: 'Listing',
   review: 'Review',
   moderation_report: 'Report',
+  account: 'Account',
+  order: 'Order',
   platform_setting: 'Platform setting',
   ad_category: 'Category or preset',
   prohibited_word: 'Prohibited word',
@@ -74,6 +83,11 @@ const actionLabels: Record<string, string> = {
   'moderation.listing_removed': 'Removed a listing',
   'moderation.review_removed': 'Removed a review',
   'moderation.report_status_changed': 'Updated a report',
+  'account.warned': 'Warned an account',
+  'account.suspended': 'Suspended an account',
+  'account.banned': 'Banned an account',
+  'account.reinstated': 'Reinstated an account',
+  'dispute.resolved': 'Resolved a dispute',
   'platform_setting.changed': 'Changed a platform setting',
   'category.created': 'Created a category',
   'category.renamed': 'Renamed a category',
@@ -115,7 +129,7 @@ export function fetchAuditLog(filters: AuditFilters = {}): Promise<LoadResult<Au
 
 /** The old → new value line the page shows for a change, when the entry has one. */
 export function changeSummary(entry: AuditEntry): string {
-  const { old, new: next, reason } = entry.details;
+  const { old, new: next, reason, resolution_details: resolutionDetails } = entry.details;
   const value = (item: unknown): string => {
     if (item === null || item === undefined) return 'none';
     if (typeof item === 'string') return item;
@@ -134,5 +148,9 @@ export function changeSummary(entry: AuditEntry): string {
   } else {
     summary = value(entry.details);
   }
-  return typeof reason === 'string' && reason ? `${summary} (reason: ${reason})` : summary;
+  if (typeof reason === 'string' && reason) return `${summary} (reason: ${reason})`;
+  if (typeof resolutionDetails === 'string' && resolutionDetails) {
+    return `${summary} (resolution: ${resolutionDetails})`;
+  }
+  return summary;
 }

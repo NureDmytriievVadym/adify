@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from adify_api.accounts.models import Account, _enum
 from adify_api.core.db import Base
 from adify_api.listings.models import Listing
+from adify_api.payments.models import Refund
 
 
 class OrderStatus(StrEnum):
@@ -36,13 +37,33 @@ class OrderStatus(StrEnum):
 
 
 class CancelReason(StrEnum):
-    """Why an order ended before work started (FR-046, FR-047, FR-132)."""
+    """Why an order ended before work started (FR-046, FR-047, FR-048, FR-132)."""
 
     START_TIMEOUT = "start_timeout"
+    # ADY-027: no initial payment within the administrator's unpaid-order timeout.
+    UNPAID_TIMEOUT = "unpaid_timeout"
+    # ADY-056: the start timeout passed while the order still had no validated creative, so
+    # the provider could not start (FR-124); the customer did not supply one in time.
+    NO_VALIDATED_CREATIVE = "no_validated_creative"
     # ADY-025: the customer canceled; the order is canceled.
     CUSTOMER_CANCELED = "customer_canceled"
     # ADY-026: the provider rejected; the order is rejected.
     PROVIDER_REJECTED = "provider_rejected"
+
+
+class PaymentContext(StrEnum):
+    """SRS §3.4.4, A.1: awaiting payment for the initial amount or for a price increase."""
+
+    INITIAL = "initial"
+    ADDITIONAL = "additional"
+
+
+class DisputeOutcome(StrEnum):
+    """A moderator's decision on a disputed order (FR-054). ADY-029 implements only the full
+    refund; the other outcomes arrive with ADY-032."""
+
+    # The order is done and the customer gets every charged hryvnia back.
+    FULL_REFUND = "full_refund"
 
 
 class ChangeRequestStatus(StrEnum):
@@ -53,6 +74,30 @@ class ChangeRequestStatus(StrEnum):
     DECLINED = "declined"
     # The customer accepted the work before the provider answered.
     WITHDRAWN = "withdrawn"
+
+
+class ReplacementStatus(StrEnum):
+    """ADY-064 (FR-044): the customer's request to replace a creative after work started."""
+
+    PENDING = "pending"
+    # Both participants agreed; the proposed creative took effect as a new version.
+    AGREED = "agreed"
+    # The provider declined; the previous creative stays in effect.
+    DECLINED = "declined"
+    # The customer accepted the work before the provider answered.
+    WITHDRAWN = "withdrawn"
+
+
+class PriceChangeStatus(StrEnum):
+    """FR-045 (ADY-024): one participant proposes a new price; the other accepts or declines."""
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    # The proposer took it back before an answer.
+    WITHDRAWN = "withdrawn"
+    # The order ended (done, canceled, or rejected) before anyone answered.
+    CLOSED = "closed"
 
 
 # FR-017: an order is active in any state other than canceled, rejected, or done.
@@ -83,6 +128,17 @@ class Order(Base):
     status: Mapped[OrderStatus] = mapped_column(
         _enum(OrderStatus, "order_status"), default=OrderStatus.AWAITING_PAYMENT
     )
+    # FR-045, FR-053: whether the current awaiting-payment state is the initial payment or
+    # the difference after an accepted price increase.
+    payment_context: Mapped[PaymentContext] = mapped_column(
+        _enum(PaymentContext, "payment_context"), default=PaymentContext.INITIAL
+    )
+    # FR-045: the state to return to after the additional payment is confirmed.
+    payment_return_status: Mapped[OrderStatus | None] = mapped_column(
+        _enum(OrderStatus, "order_payment_return_status")
+    )
+    # FR-045: the part of an accepted increase still to be paid; null when nothing is due.
+    additional_amount_due: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     details: Mapped[str] = mapped_column(Text, default="")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     # FR-113: the platform commission when the order was created; later setting changes never
@@ -104,6 +160,8 @@ class Order(Base):
     review_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # FR-043: when the customer accepted the work.
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-054: how a moderator resolved the order's dispute (``DisputeOutcome``); null otherwise.
+    dispute_outcome: Mapped[str | None] = mapped_column(String(40))
 
     listing: Mapped[Listing] = relationship(lazy="selectin")
     customer: Mapped[Account] = relationship(foreign_keys=[customer_id], lazy="selectin")
@@ -123,6 +181,22 @@ class Order(Base):
     change_requests: Mapped[list["ChangeRequest"]] = relationship(
         lazy="selectin",
         order_by="ChangeRequest.created_at",
+        cascade="all, delete-orphan",
+    )
+    # ADY-024: price change proposals and their answers, oldest first.
+    price_changes: Mapped[list["PriceChange"]] = relationship(
+        lazy="selectin",
+        order_by="PriceChange.proposed_at",
+        cascade="all, delete-orphan",
+    )
+    # ADY-029: money returned to the customer's card, oldest first.
+    refunds: Mapped[list[Refund]] = relationship(
+        lazy="selectin", order_by=(Refund.created_at, Refund.id), cascade="all, delete-orphan"
+    )
+    # ADY-064: requests to replace a creative after work started, oldest first.
+    creative_replacements: Mapped[list["CreativeReplacement"]] = relationship(
+        lazy="selectin",
+        order_by="CreativeReplacement.requested_at",
         cascade="all, delete-orphan",
     )
 
@@ -182,17 +256,10 @@ class OrderEvidenceFile(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class OrderCreative(Base):
-    """FR-120, FR-121 (ADY-055): a creative that passed validation, with its report; the
-    bytes of a file live in the shared storage under ``id``."""
+class CreativeContent:
+    """A creative's text and file metadata and its validation report (FR-121, FR-123); the
+    bytes of a file live in the shared storage under the row's ``id``."""
 
-    __tablename__ = "order_creatives"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    order_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("orders.id", ondelete="CASCADE"), index=True
-    )
-    version: Mapped[int] = mapped_column(Integer)
     text: Mapped[str | None] = mapped_column(Text)
     filename: Mapped[str | None] = mapped_column(String(255))
     content_type: Mapped[str | None] = mapped_column(String(100))
@@ -203,7 +270,67 @@ class OrderCreative(Base):
     duration_seconds: Mapped[float | None] = mapped_column(Float)
     # FR-123: every check with its actual and allowed value.
     report: Mapped[list[dict]] = mapped_column(JSON)
+
+
+class OrderCreative(CreativeContent, Base):
+    """FR-120, FR-121 (ADY-055): a creative that passed validation, with its report.
+
+    A creative stays in effect until a replacement both participants agreed on supersedes
+    it (ADY-064); the superseded version is kept as history.
+    """
+
+    __tablename__ = "order_creatives"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CreativeReplacement(CreativeContent, Base):
+    """ADY-064 (FR-044, FR-120, FR-121): the customer proposes a new creative for one in
+    effect after work started; it takes effect only when the provider agrees.
+
+    The proposal passed validation against the order's snapshot before it was stored. The
+    customer's request is their agreement; ``agreed_at`` is when the provider agreed too.
+    """
+
+    __tablename__ = "order_creative_replacements"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    # The creative the customer wants to replace.
+    creative_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("order_creatives.id", ondelete="CASCADE"), index=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[ReplacementStatus] = mapped_column(
+        _enum(ReplacementStatus, "creative_replacement_status"),
+        default=ReplacementStatus.PENDING,
+    )
+    requested_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    answered_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When both participants had agreed, so the replacement took effect.
+    agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The version created from the proposal on agreement.
+    new_creative_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("order_creatives.id", ondelete="SET NULL")
+    )
+
+    requested_by: Mapped[Account] = relationship(foreign_keys=[requested_by_id], lazy="selectin")
+    # Lets the unit of work insert the new version before it points at it.
+    new_creative: Mapped[OrderCreative | None] = relationship(foreign_keys=[new_creative_id])
+    answered_by: Mapped[Account | None] = relationship(
+        foreign_keys=[answered_by_id], lazy="selectin"
+    )
 
 
 class ChangeRequest(Base):
@@ -223,3 +350,40 @@ class ChangeRequest(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PriceChange(Base):
+    """FR-045 (ADY-024): a proposal to change the agreed price and its answer.
+
+    Either participant proposes; only the other one accepts or declines it, and one proposal
+    waits for an answer at a time. An accepted row is the price history: the old and new
+    price, who proposed and who accepted, when, and what it meant for the money. A refund is
+    what Mono returned after work started; the amount due is the difference the customer had
+    to pay after the change.
+    """
+
+    __tablename__ = "order_price_changes"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    old_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    new_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    status: Mapped[PriceChangeStatus] = mapped_column(
+        _enum(PriceChangeStatus, "price_change_status"), default=PriceChangeStatus.PENDING
+    )
+    proposed_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    proposed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    answered_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set on acceptance: the difference the customer then had to pay, and what Mono refunded.
+    amount_due: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    refunded_amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+
+    proposed_by: Mapped[Account] = relationship(foreign_keys=[proposed_by_id], lazy="selectin")
+    answered_by: Mapped[Account | None] = relationship(
+        foreign_keys=[answered_by_id], lazy="selectin"
+    )

@@ -9,18 +9,11 @@ from adify_api.chats.models import Chat
 from adify_api.listings.models import Listing
 from adify_api.listings.service import ListingError, ensure_accepts_orders
 from adify_api.orders.creatives import snapshot_requires_creatives
+from adify_api.orders.errors import OrderError
 from adify_api.orders.models import Order, OrderStage, OrderStatus
 from adify_api.orders.schemas import OrderCreate
 from adify_api.orders.tracking import can_edit_destination
 from adify_api.platform_settings.service import current_settings
-
-
-class OrderError(Exception):
-    def __init__(self, status_code: int, type_: str, msg: str) -> None:
-        super().__init__(msg)
-        self.status_code = status_code
-        self.type = type_
-        self.msg = msg
 
 
 def requirements_snapshot(listing: Listing) -> dict:

@@ -17,10 +17,26 @@ from adify_api.accounts.models import Account
 from adify_api.categories.presets import PlacementPreset
 from adify_api.listings.models import ListingType
 from adify_api.listings.schemas import Amount, OwnerResponse, Spec
-from adify_api.orders.creatives import can_upload_creative, work_start_blocker
-from adify_api.orders.fees import platform_fee, provider_payout
-from adify_api.orders.models import ChangeRequestStatus, Order, OrderStatus
+from adify_api.orders.creatives import (
+    can_request_replacement,
+    can_upload_creative,
+    replacement_blocker,
+    replacements_by_creative,
+    work_start_blocker,
+)
+from adify_api.orders.fees import fee_on, platform_fee, provider_payout
+from adify_api.orders.models import (
+    ChangeRequestStatus,
+    CreativeContent,
+    Order,
+    OrderStatus,
+    PaymentContext,
+    PriceChangeStatus,
+    ReplacementStatus,
+)
+from adify_api.orders.state_machine import PRICE_CHANGEABLE
 from adify_api.orders.tracking import can_edit_destination, check_destination_url, tracking_url
+from adify_api.payments.schemas import RefundResponse
 from adify_api.platform_settings.service import PlatformSettings
 
 Details = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -45,6 +61,33 @@ class ChangeRequestResponse(BaseModel):
     status: ChangeRequestStatus
     created_at: datetime
     answered_at: datetime | None
+
+
+class PriceChangeCreate(BaseModel):
+    """FR-045 (ADY-024): the new agreed price one participant proposes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    price_uah: Amount
+
+
+class PriceChangeResponse(BaseModel):
+    """ADY-024: a proposal and its answer. An accepted one is a line of the price history:
+    the old and new price, who proposed and who accepted it, and when."""
+
+    id: uuid.UUID
+    old_price_uah: Decimal
+    new_price_uah: Decimal
+    status: PriceChangeStatus
+    proposed_by: OwnerResponse
+    proposed_at: datetime
+    answered_by: OwnerResponse | None
+    answered_at: datetime | None
+    # What the provider would receive at the new price, with the order's commission.
+    provider_payout_uah: Decimal
+    # Set on acceptance: the difference the customer then had to pay, and what Mono refunded.
+    amount_due_uah: Decimal | None
+    refunded_uah: Decimal | None
 
 
 class DestinationLinkUpdate(BaseModel):
@@ -129,11 +172,36 @@ def _utc(moment: datetime | None) -> datetime | None:
 def start_deadline(order: Order, timeout_days: int) -> datetime | None:
     """FR-132: when a paid order is canceled unless the provider starts work.
 
-    The timeout is the current administrator setting (FR-113), as the order job uses it.
+    The timeout counts from the initial hold and continues while an additional payment is
+    due before work starts; a price change or additional payment never restarts it. The
+    timeout is the current administrator setting (FR-113), as the order job uses it.
     """
-    if order.status != OrderStatus.PAID or order.paid_at is None:
+    if order.paid_at is None:
         return None
-    return _utc(order.paid_at) + timedelta(days=timeout_days)
+    waiting = order.status == OrderStatus.PAID or (
+        order.status == OrderStatus.AWAITING_PAYMENT
+        and order.payment_context == PaymentContext.ADDITIONAL
+        and order.work_started_at is None
+    )
+    return _utc(order.paid_at) + timedelta(days=timeout_days) if waiting else None
+
+
+def amount_due(order: Order) -> Decimal | None:
+    """FR-038, FR-045: what the customer pays now, if anything."""
+    if order.status != OrderStatus.AWAITING_PAYMENT:
+        return None
+    if order.payment_context == PaymentContext.ADDITIONAL:
+        return order.additional_amount_due
+    return order.price
+
+
+def price_change_blocker(order: Order) -> str | None:
+    """ADY-024: why nobody can propose or accept a price change now (FR-045, FR-051)."""
+    if order.status == OrderStatus.DISPUTED:
+        return "The price cannot change while the order is disputed; a moderator decides it."
+    if order.status not in PRICE_CHANGEABLE:
+        return "The price of an order that has ended cannot change."
+    return None
 
 
 class CheckResponse(BaseModel):
@@ -161,6 +229,36 @@ class CreativeResponse(BaseModel):
     report: list[CheckResponse]
     url: str | None
     created_at: datetime
+    # ADY-064: set once a replacement both participants agreed on superseded this version.
+    replaced_at: datetime | None = None
+    replaced_by_version: int | None = None
+
+
+class CreativeReplacementResponse(BaseModel):
+    """ADY-064: a request to replace ``creative_id`` with the proposed creative. The
+    customer agreed by requesting it; ``agreed_at`` is when the provider agreed too."""
+
+    id: uuid.UUID
+    creative_id: uuid.UUID
+    creative_version: int
+    reason: str | None
+    text: str | None
+    filename: str | None
+    content_type: str | None
+    size: int | None
+    width: int | None
+    height: int | None
+    duration_seconds: float | None
+    report: list[CheckResponse]
+    url: str | None
+    status: ReplacementStatus
+    requested_by: OwnerResponse
+    requested_at: datetime
+    answered_by: OwnerResponse | None
+    answered_at: datetime | None
+    agreed_at: datetime | None
+    # The version created from the proposal when it took effect.
+    new_version: int | None
 
 
 class StageResponse(BaseModel):
@@ -201,6 +299,19 @@ class OrderResponse(BaseModel):
     status: OrderStatus
     details: str
     price_uah: Decimal
+    # FR-045: awaiting the initial amount or the accepted difference; the return state is
+    # set only while an additional payment is due.
+    payment_context: PaymentContext
+    payment_return_status: OrderStatus | None
+    additional_amount_due: Decimal | None
+    # What the customer pays now: the price before the initial payment, the difference
+    # after an accepted increase, otherwise nothing.
+    amount_due_uah: Decimal | None
+    # ADY-024: price change proposals, oldest first; whether the viewer may propose one now,
+    # and why nobody can (a dispute or an ended order).
+    price_changes: list[PriceChangeResponse]
+    price_change_allowed: bool
+    price_change_blocker: str | None
     # FR-113: the commission fixed when the order was created, and what it means in UAH.
     commission_percent: Decimal
     platform_fee_uah: Decimal
@@ -216,6 +327,11 @@ class OrderResponse(BaseModel):
     # FR-120: creatives that passed validation, and whether the viewer may add more.
     creatives: list[CreativeResponse]
     creative_upload_allowed: bool
+    # ADY-064: replacement requests, oldest first; whether the viewer may request one now,
+    # and why nobody can (a dispute).
+    creative_replacements: list[CreativeReplacementResponse]
+    creative_replacement_allowed: bool
+    creative_replacement_blocker: str | None
     listing: OrderListing
     chat_id: uuid.UUID | None
     is_listing_owner: bool
@@ -236,6 +352,10 @@ class OrderResponse(BaseModel):
     change_requests: list[ChangeRequestResponse]
     # FR-041: evidence from both participants, oldest first.
     evidence: list[EvidenceResponse]
+    # FR-054 (ADY-029 implements ``full_refund`` only): a moderator's decision on the dispute.
+    dispute_outcome: str | None
+    # FR-096–FR-098 (ADY-029): money returned to the customer's card, oldest first.
+    refunds: list[RefundResponse]
 
     @classmethod
     def for_viewer(
@@ -249,11 +369,59 @@ class OrderResponse(BaseModel):
                 role=account.role,
             )
 
+        versions = {c.id: c.version for c in order.creatives}
+        superseded = replacements_by_creative(order)
+
+        def replaced(creative_id: uuid.UUID) -> dict:
+            replacement = superseded.get(creative_id)
+            if replacement is None:
+                return {"replaced_at": None, "replaced_by_version": None}
+            return {
+                "replaced_at": replacement.agreed_at,
+                "replaced_by_version": versions.get(replacement.new_creative_id),
+            }
+
+        def content(item: CreativeContent, url: str) -> dict:
+            return {
+                "text": item.text,
+                "filename": item.filename,
+                "content_type": item.content_type,
+                "size": item.size,
+                "width": item.width,
+                "height": item.height,
+                "duration_seconds": item.duration_seconds,
+                "report": item.report,
+                "url": url if item.filename else None,
+            }
+
         return cls(
             id=order.id,
             status=order.status,
             details=order.details,
             price_uah=order.price,
+            payment_context=order.payment_context,
+            payment_return_status=order.payment_return_status,
+            additional_amount_due=order.additional_amount_due,
+            amount_due_uah=amount_due(order),
+            price_changes=[
+                PriceChangeResponse(
+                    id=c.id,
+                    old_price_uah=c.old_price,
+                    new_price_uah=c.new_price,
+                    status=c.status,
+                    proposed_by=public(c.proposed_by),
+                    proposed_at=c.proposed_at,
+                    answered_by=public(c.answered_by) if c.answered_by else None,
+                    answered_at=c.answered_at,
+                    provider_payout_uah=c.new_price - fee_on(c.new_price, order.commission_percent),
+                    amount_due_uah=c.amount_due,
+                    refunded_uah=c.refunded_amount,
+                )
+                for c in order.price_changes
+            ],
+            price_change_allowed=price_change_blocker(order) is None
+            and not any(c.status == PriceChangeStatus.PENDING for c in order.price_changes),
+            price_change_blocker=price_change_blocker(order),
             commission_percent=order.commission_percent,
             platform_fee_uah=platform_fee(order),
             provider_payout_uah=provider_payout(order),
@@ -280,22 +448,32 @@ class OrderResponse(BaseModel):
                 CreativeResponse(
                     id=c.id,
                     version=c.version,
-                    text=c.text,
-                    filename=c.filename,
-                    content_type=c.content_type,
-                    size=c.size,
-                    width=c.width,
-                    height=c.height,
-                    duration_seconds=c.duration_seconds,
-                    report=c.report,
-                    url=(
-                        f"/api/v1/orders/{order.id}/creatives/{c.id}/file" if c.filename else None
-                    ),
                     created_at=c.created_at,
+                    **replaced(c.id),
+                    **content(c, f"/api/v1/orders/{order.id}/creatives/{c.id}/file"),
                 )
                 for c in order.creatives
             ],
             creative_upload_allowed=can_upload_creative(order, viewer.id),
+            creative_replacements=[
+                CreativeReplacementResponse(
+                    id=r.id,
+                    creative_id=r.creative_id,
+                    creative_version=versions[r.creative_id],
+                    reason=r.reason,
+                    status=r.status,
+                    requested_by=public(r.requested_by),
+                    requested_at=r.requested_at,
+                    answered_by=public(r.answered_by) if r.answered_by else None,
+                    answered_at=r.answered_at,
+                    agreed_at=r.agreed_at,
+                    new_version=versions.get(r.new_creative_id) if r.new_creative_id else None,
+                    **content(r, f"/api/v1/orders/{order.id}/creative-replacements/{r.id}/file"),
+                )
+                for r in order.creative_replacements
+            ],
+            creative_replacement_allowed=can_request_replacement(order, viewer.id),
+            creative_replacement_blocker=replacement_blocker(order),
             listing=OrderListing(
                 id=order.listing.id, title=order.listing.title, type=order.listing.type
             ),
@@ -337,6 +515,8 @@ class OrderResponse(BaseModel):
                 )
                 for e in order.evidence
             ],
+            dispute_outcome=order.dispute_outcome,
+            refunds=[RefundResponse.for_viewer(r, order, viewer) for r in order.refunds],
         )
 
 

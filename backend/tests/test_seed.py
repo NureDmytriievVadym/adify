@@ -179,7 +179,7 @@ async def test_an_active_demo_order_locks_one_listing_category(sessionmaker):
     assert again.orders_created == 0
     assert again.orders_existing == 3
     async with sessionmaker() as session:
-        order = await session.scalar(select(Order))
+        order = await session.scalar(select(Order).where(Order.status == OrderStatus.IN_PROGRESS))
         locked = await session.get(Listing, _listing_id("banners-journal"))
         open_ = await session.get(Listing, _listing_id("app-discovery"))
         assert order is not None and locked is not None and open_ is not None

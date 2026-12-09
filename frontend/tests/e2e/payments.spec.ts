@@ -1,3 +1,4 @@
+import { orderHref } from '#lib/routing/record-paths.ts';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -127,7 +128,9 @@ test('the provider waits for the payment', async ({ page }) => {
   await mockApi(page, { viewer: 'provider' });
   await page.goto(`/orders/${ORDER_ID}`);
 
-  await expect(page.getByText('Waiting for the customer to pay through Mono.')).toBeVisible();
+  await expect(
+    page.getByText('Waiting for the customer to pay 3,000 UAH through Mono.'),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: /^Pay/ })).toHaveCount(0);
 });
 
@@ -137,7 +140,7 @@ test('returning from Mono after a hold shows the order paid', async ({ page }) =
     status: 'paid',
     payment: { status: 'hold' },
   });
-  await page.goto(`/orders/${ORDER_ID}?payment=return`);
+  await page.goto(`${orderHref(ORDER_ID)}?payment=return`);
 
   await expect(page.locator('.order-state')).toHaveText('Paid');
   await expect(

@@ -66,8 +66,8 @@ const entries: Entry[] = [
   },
 ];
 
-async function mockApi(page: Page, options: { role?: Role | null } = {}) {
-  const { role = 'administrator' } = options;
+async function mockApi(page: Page, options: { role?: Role | null; records?: Entry[] } = {}) {
+  const { role = 'administrator', records = entries } = options;
   const api = { filters: [] as URLSearchParams[] };
 
   await page.route('**/api/v1/**', async (route) => {
@@ -115,11 +115,13 @@ async function mockApi(page: Page, options: { role?: Role | null } = {}) {
       }
       api.filters.push(url.searchParams);
       const target = url.searchParams.get('target_type');
-      const matching = target ? entries.filter((entry) => entry.target_type === target) : entries;
+      const matching = target ? records.filter((entry) => entry.target_type === target) : records;
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 50);
       return route.fulfill({
         status: 200,
         headers,
-        json: { items: matching, total: matching.length },
+        json: { items: matching.slice(offset, offset + limit), total: matching.length },
       });
     }
     return route.fulfill({ status: 404, headers, json: { detail: [] } });
@@ -167,6 +169,47 @@ test('a moderator is refused the audit log in the API and on the page', async ({
   await expect(page.locator('.audit-card')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
   expect(api.filters).toEqual([]);
+});
+
+test('an administrator can page through sanctions and filter dispute decisions', async ({
+  page,
+}) => {
+  const accountActions: Entry[] = Array.from({ length: 51 }, (_, index) => ({
+    ...entries[0],
+    id: `sanction-${index}`,
+    action: 'account.warned',
+    target_type: 'account',
+    target_id: `account-${index}`,
+    details: { reason: 'Repeated violations', status: 'active' },
+  }));
+  await mockApi(page, {
+    records: [
+      ...accountActions,
+      {
+        ...entries[0],
+        id: 'dispute-1',
+        action: 'dispute.resolved',
+        target_type: 'order',
+        target_id: 'order-1',
+        details: { outcome: 'full_refund' },
+      },
+    ],
+  });
+  await page.goto('/admin/audit');
+
+  const rows = page.locator('.audit-card tbody tr');
+  await page.getByLabel('Target').selectOption('account');
+  await expect(rows).toHaveCount(50);
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('account-50');
+  await expect(rows.first()).toContainText('Warned an account');
+  await page.getByRole('button', { name: 'Previous' }).click();
+  await expect(rows).toHaveCount(50);
+
+  await page.getByLabel('Target').selectOption('order');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Resolved a dispute');
 });
 
 test('the audit log has no accessibility violations', async ({ page }) => {

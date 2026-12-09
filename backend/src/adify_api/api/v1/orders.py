@@ -15,7 +15,14 @@ from adify_api.chats.service import ChatError
 from adify_api.core import storage
 from adify_api.core.config import get_settings
 from adify_api.core.db import get_session
-from adify_api.orders import creative_upload, review, service, work, workflow
+from adify_api.orders import (
+    creative_replacement,
+    creative_upload,
+    review,
+    service,
+    work,
+    workflow,
+)
 from adify_api.orders.models import Order
 from adify_api.orders.schemas import (
     ChangeRequestCreate,
@@ -27,6 +34,7 @@ from adify_api.orders.schemas import (
     StageInput,
 )
 from adify_api.orders.service import OrderError
+from adify_api.payments import service as payments
 from adify_api.payments.mono import MonoClient, get_mono
 from adify_api.platform_settings.service import current_settings
 
@@ -102,13 +110,17 @@ async def my_orders(account: CurrentAccount, session: SessionDep) -> list[OrderR
 
 @router.get("/orders/{order_id}", response_model=OrderResponse, responses=ERRORS)
 async def get_order(
-    order_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+    order_id: uuid.UUID, account: CurrentAccount, session: SessionDep, mono: MonoDep
 ) -> OrderResponse:
-    """One order for its customer and provider only."""
+    """One order for its customer and provider only.
+
+    Pending refunds are refreshed from Mono first (ADY-029).
+    """
     try:
         order = await service.get_order(session, order_id, account)
     except OrderError as error:
         raise http_error(error) from None
+    await payments.sync_refunds(session, order, mono)
     return await _view(session, order, account)
 
 
@@ -490,6 +502,121 @@ async def download_creative_file(
         path,
         media_type=creative.content_type,
         filename=creative.filename,
+        content_disposition_type="attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+REPLACEMENT_ERRORS = ERRORS | {
+    status.HTTP_409_CONFLICT: {
+        "model": ErrorResponse,
+        "description": "The order is disputed or not in progress or review, a request waits for "
+        "an answer, or the creative was already replaced",
+    },
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "model": ErrorResponse,
+        "description": "The malware scanner is unavailable",
+    },
+}
+
+
+@router.post(
+    "/orders/{order_id}/creative-replacements",
+    response_model=CreativeUploadResponse,
+    responses=REPLACEMENT_ERRORS,
+)
+async def request_creative_replacement(
+    order_id: uuid.UUID,
+    account: VerifiedAccount,
+    session: SessionDep,
+    creative_id: Annotated[uuid.UUID, Form()],
+    file: Annotated[UploadFile | None, File()] = None,
+    text: Annotated[str | None, Form()] = None,
+    reason: Annotated[str | None, Form()] = None,
+) -> CreativeUploadResponse:
+    """ADY-064 (FR-044, FR-121): the customer proposes a new creative for ``creative_id``.
+
+    The proposal is checked against the order's snapshot; only a passing one is kept, as a
+    request the provider must agree to before anything is replaced."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        upload = None
+        if file is not None:
+            limit = creative_upload.size_limit(order)
+            upload = (file.filename or "creative", await file.read(limit + 1))
+        inspection = await creative_replacement.request_replacement(
+            session, order, account, creative_id, upload, text, reason
+        )
+    except OrderError as error:
+        raise http_error(error) from None
+    return CreativeUploadResponse(
+        accepted=inspection.passed,
+        report=[CheckResponse.model_validate(check) for check in inspection.checks],
+        order=await _view(session, order, account),
+    )
+
+
+@router.post(
+    "/orders/{order_id}/creative-replacements/{replacement_id}/agree",
+    response_model=OrderResponse,
+    responses=REPLACEMENT_ERRORS,
+)
+async def agree_to_creative_replacement(
+    order_id: uuid.UUID, replacement_id: uuid.UUID, account: VerifiedAccount, session: SessionDep
+) -> OrderResponse:
+    """ADY-064: the provider agrees; the proposal takes effect as a new creative version."""
+    return await _act(
+        session,
+        order_id,
+        account,
+        lambda o: creative_replacement.answer_replacement(
+            session, o, account, replacement_id, agree=True
+        ),
+    )
+
+
+@router.post(
+    "/orders/{order_id}/creative-replacements/{replacement_id}/decline",
+    response_model=OrderResponse,
+    responses=REPLACEMENT_ERRORS,
+)
+async def decline_creative_replacement(
+    order_id: uuid.UUID, replacement_id: uuid.UUID, account: VerifiedAccount, session: SessionDep
+) -> OrderResponse:
+    """ADY-064: the provider declines; the previous creative stays in effect."""
+    return await _act(
+        session,
+        order_id,
+        account,
+        lambda o: creative_replacement.answer_replacement(
+            session, o, account, replacement_id, agree=False
+        ),
+    )
+
+
+@router.get(
+    "/orders/{order_id}/creative-replacements/{replacement_id}/file",
+    response_class=FileResponse,
+    responses=ERRORS,
+)
+async def download_creative_replacement_file(
+    order_id: uuid.UUID, replacement_id: uuid.UUID, account: CurrentAccount, session: SessionDep
+) -> FileResponse:
+    """The proposed file of a replacement request, for the two order participants only."""
+    try:
+        order = await service.get_order(session, order_id, account)
+        replacement = creative_replacement.replacement_file(order, replacement_id)
+    except OrderError as error:
+        raise http_error(error) from None
+    path = storage.path_of(replacement.id)
+    if not path.is_file():
+        raise http_error(
+            OrderError(404, "creative_file_missing", "This file is no longer available.")
+        )
+    return FileResponse(
+        path,
+        media_type=replacement.content_type,
+        filename=replacement.filename,
         content_disposition_type="attachment",
         headers={"X-Content-Type-Options": "nosniff"},
     )

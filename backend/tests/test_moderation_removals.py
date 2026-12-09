@@ -307,9 +307,12 @@ async def test_report_workflow_closes_reports_and_preserves_dismissal_reason(
     assert (
         await client.patch(action, headers=customer, json={"status": "in_review"})
     ).status_code == 403
-    assert (
-        await client.patch(action, headers=first, json={"status": "resolved"})
-    ).status_code == 409
+    details = "The listing was removed for violating the rules."
+    for decision in (
+        {"status": "resolved", "resolution_details": details},
+        {"status": "dismissed", "reason": reason},
+    ):
+        assert (await client.patch(action, headers=first, json=decision)).status_code == 409
     for invalid in (
         {"status": "dismissed"},
         {"status": "dismissed", "reason": "   "},
@@ -348,6 +351,7 @@ async def test_report_workflow_closes_reports_and_preserves_dismissal_reason(
     dismissed = (await client.get(detail, headers=second)).json()
     assert dismissed["status"] == "dismissed"
     assert dismissed["dismissal_reason"] == reason
+    assert dismissed["resolution_details"] is None
     assert dismissed["target_removed"] is False
 
     assert (
@@ -356,8 +360,20 @@ async def test_report_workflow_closes_reports_and_preserves_dismissal_reason(
     assert (
         await client.delete(f"{MODERATION}/listings/{listing_id}", headers=second)
     ).status_code == 204
+    for invalid in (
+        {"status": "resolved"},
+        {"status": "resolved", "resolution_details": ""},
+        {"status": "resolved", "resolution_details": "   "},
+        {"status": "resolved", "resolution_details": "x" * 2001},
+        {"status": "dismissed", "reason": reason, "resolution_details": details},
+    ):
+        assert (await client.patch(other_action, headers=second, json=invalid)).status_code == 422
     assert (
-        await client.patch(other_action, headers=second, json={"status": "resolved"})
+        await client.patch(
+            other_action,
+            headers=second,
+            json={"status": "resolved", "resolution_details": f"  {details}  "},
+        )
     ).status_code == 204
     assert (
         await client.patch(other_action, headers=first, json={"status": "in_review"})
@@ -368,6 +384,9 @@ async def test_report_workflow_closes_reports_and_preserves_dismissal_reason(
     assert dismissed["target_removed"] is True
     response = await client.get(queue, headers=first, params={"status": "resolved"})
     assert [report["id"] for report in response.json()["items"]] == [other_id]
+    resolved = (await client.get(f"{MODERATION}/reports/{other_id}", headers=first)).json()
+    assert resolved["resolution_details"] == details
+    assert resolved["dismissal_reason"] is None
 
 
 async def test_reported_chat_access_is_scoped_and_read_only(

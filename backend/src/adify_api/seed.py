@@ -7,8 +7,8 @@ Run inside the backend container while the development stack is up:
 
 Re-running is safe: accounts are matched by email and listings by a deterministic
 UUID, so existing demo rows are left untouched. ``--reset`` removes only rows this
-script created (accounts with ``@demo.adify.app`` emails, their listings, orders,
-reviews, moderation reports, and the audit entries they authored).
+script created (accounts with ``@demo.adify.app`` emails, their listings and orders,
+their participant reviews and moderation reports, and audit entries of demo accounts).
 
 The administrator account opens the platform settings at /admin/settings (FR-113), the ad
 categories and placement presets at /admin/categories (FR-114, FR-115), the prohibited
@@ -17,13 +17,8 @@ words and characters at /admin/validation (FR-121, FR-122), staff accounts at
 administrator is a local shortcut; a real deployment creates its first administrator
 with `python -m adify_api.bootstrap_admin`.
 
-The moderator account can remove listings and reviews and work the report queue. Two
-completed orders carry participant reviews: one is left for practicing review submission
-and one already has a published review to report or remove (ADY-034, ADY-035, ADY-037).
-
-The active order on Digital Daily's banner offering demonstrates FR-017: its owner can
-edit every detail except the category. Digital Daily's newsletter offering was paused
-and then expired, so it demonstrates that an expired listing cannot be resumed (FR-019).
+Includes a chat with an in-progress order (FR-017) and two completed review orders
+(ADY-034), one with a published review.
 """
 
 from __future__ import annotations
@@ -36,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Uuid, column, delete, inspect, or_, select, table
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from adify_api.accounts.models import Account, AccountBan, AccountRole
@@ -53,7 +48,7 @@ from adify_api.core.public_ids import compact_uuid
 from adify_api.core.security import hash_password
 from adify_api.listings.expiry import expiry_date, expiry_moment
 from adify_api.listings.models import Listing, ListingAttachment, ListingType
-from adify_api.moderation.models import ModerationReport
+from adify_api.notifications.models import Notification
 from adify_api.orders.models import Order, OrderStatus
 from adify_api.orders.service import requirements_snapshot
 from adify_api.platform_settings.service import current_settings
@@ -156,18 +151,18 @@ ACCOUNTS: tuple[DemoAccount, ...] = (
         AccountRole.PROVIDER,
     ),
     DemoAccount(
-        "admin",
-        "Adify Admin",
-        f"admin@{DEMO_DOMAIN}",
-        "+380501110901",
-        AccountRole.ADMINISTRATOR,
-    ),
-    DemoAccount(
         "moderator",
         "Demo Moderator",
         f"moderator@{DEMO_DOMAIN}",
         "+380501110201",
         AccountRole.MODERATOR,
+    ),
+    DemoAccount(
+        "admin",
+        "Adify Admin",
+        f"admin@{DEMO_DOMAIN}",
+        "+380501110901",
+        AccountRole.ADMINISTRATOR,
     ),
 )
 
@@ -464,14 +459,24 @@ async def reset_demo_data(
                 )
             )
         )
-        await session.execute(
-            delete(ModerationReport).where(
-                or_(
-                    ModerationReport.author_id.in_(account_ids),
-                    ModerationReport.target_owner_id.in_(account_ids),
-                )
-            )
+        table_names = await session.run_sync(
+            lambda sync_session: inspect(sync_session.connection()).get_table_names()
         )
+        if "moderation_reports" in table_names:
+            report_columns = await session.run_sync(
+                lambda sync_session: {
+                    column["name"]
+                    for column in inspect(sync_session.connection()).get_columns(
+                        "moderation_reports"
+                    )
+                }
+            )
+            if "author_id" not in report_columns:
+                raise SeedError(
+                    "Cannot reset demo accounts: moderation_reports has no author_id column."
+                )
+            reports = table("moderation_reports", column("author_id", Uuid()))
+            await session.execute(delete(reports).where(reports.c.author_id.in_(account_ids)))
         if order_ids:
             await session.execute(delete(Order).where(Order.id.in_(order_ids)))
         if listing_ids:
@@ -479,6 +484,7 @@ async def reset_demo_data(
                 delete(ListingAttachment).where(ListingAttachment.listing_id.in_(listing_ids))
             )
             await session.execute(delete(Listing).where(Listing.id.in_(listing_ids)))
+        await session.execute(delete(Notification).where(Notification.account_id.in_(account_ids)))
         await session.execute(delete(AccountBan).where(AccountBan.account_id.in_(account_ids)))
         await session.execute(delete(AuditEntry).where(AuditEntry.actor_id.in_(account_ids)))
         await session.execute(delete(RefreshToken).where(RefreshToken.account_id.in_(account_ids)))
@@ -581,7 +587,7 @@ async def seed_demo_data(
         for spec in ORDERS:
             order_id = _order_id(spec.key)
             existing = await session.get(Order, order_id)
-            if existing is not None:
+            if existing:
                 if (
                     spec.key == "review-report-demo"
                     and existing.details == LEGACY_REVIEW_ORDER_DETAILS
