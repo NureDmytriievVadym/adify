@@ -165,6 +165,11 @@ async function mockApi(page: Page, { viewer, status, pendingBy, newPrice = '3500
           explanation: 'The banner was published on the wrong page.',
           files: [],
           created_at: '2026-12-07T10:00:00Z',
+          evidence_due_at: '2026-12-10T10:00:00Z',
+          evidence_period_open: true,
+          counter_evidence: [],
+          resolved_at: null,
+          resolution_note: null,
         },
       });
     }

@@ -1,6 +1,7 @@
 """ADY-044 (COM-003, FR-023, FR-089, FR-102): in-app and email notifications."""
 
 import uuid
+from datetime import UTC, datetime
 from email.message import EmailMessage
 
 import pytest
@@ -117,14 +118,19 @@ async def test_a_dispute_notifies_the_other_participant(
 
     async with sessionmaker() as session:
         await service.notify_dispute_opened(
-            session, order_id=order_id, order_title="Homepage banner", opened_by=opener, other=other
+            session,
+            order_id=order_id,
+            order_title="Homepage banner",
+            opened_by=opener,
+            other=other,
+            answer_by=datetime(2026, 12, 15, 12, 30, tzinfo=UTC),
         )
 
     [item] = await notifications(client, olena)
     assert item["kind"] == "dispute_opened"
     assert item["title"] == "A dispute was opened on your order"
     assert "Taras opened a dispute on the order “Homepage banner”" in item["body"]
-    assert "3 business days" in item["body"]
+    assert "by December 15, 2026, 14:30 Kyiv time" in item["body"]
     assert item["link"] == f"/orders/{order_id}"
     assert [message["To"] for message in outbox] == ["olena@example.com"]
     assert await notifications(client, taras) == []

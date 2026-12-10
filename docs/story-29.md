@@ -70,8 +70,9 @@ masked card Mono reports in `paymentInfo.maskedPan` (`444403******1902`); only t
 sees it. Opening the order refreshes pending refunds from Mono.
 
 The resolve action answers with the order id, its status, the outcome, and the refunds; it is
-written to the audit log as `dispute.resolved` with the refunded amount and the note. There
-is no staff page for it yet: the moderator's dispute screen is ADY-032.
+written to the audit log as `dispute.resolved` with the refunded amount and the note. The
+moderators' dispute view is [story #31](story-31.md), which also refuses the decision until
+the counter-evidence period ends; the other outcomes are ADY-032.
 
 The Mono client's `cancel_invoice(invoice_id, amount=None, *, ext_ref=None)` releases a hold,
 or refunds a charge in full or by `amount`. The Mono mock reports the masked card after
