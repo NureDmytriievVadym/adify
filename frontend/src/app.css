@@ -2436,6 +2436,14 @@ main:focus {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+/* ADY-031: the counter-evidence part of an order's dispute. */
+.dispute-subtitle {
+  margin: 20px 0 8px;
+  font-size: 15px;
+}
+.dispute-deadline {
+  margin-bottom: 12px;
+}
 .evidence-files {
   margin-top: 2px;
 }
@@ -6594,5 +6602,85 @@ body {
 @media (max-width: 760px) {
   .audit-card table {
     min-width: 720px;
+  }
+}
+
+/* ==========================================================================
+   ADY-031: the moderators' dispute queue (/staff/disputes) and dispute view
+   ========================================================================== */
+.dispute-queue {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.dispute-queue table {
+  width: 100%;
+  min-width: 52rem;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.dispute-queue caption {
+  padding: 14px 16px 6px;
+  font-weight: 700;
+  text-align: left;
+}
+.dispute-queue th,
+.dispute-queue td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.dispute-queue td .field-hint {
+  display: block;
+  margin-top: 2px;
+}
+.dispute-waiting,
+.dispute-ready {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dispute-waiting {
+  background: var(--paper);
+}
+.dispute-ready {
+  color: #fff;
+  background: var(--ink);
+}
+.dispute-case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+  gap: 20px;
+  align-items: start;
+}
+.dispute-case .register-card {
+  max-width: none;
+  padding: 28px;
+  gap: 14px;
+}
+.dispute-case-main {
+  display: grid;
+  gap: 20px;
+}
+.dispute-decision {
+  position: sticky;
+  top: 20px;
+}
+.dispute-wait {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--paper);
+}
+@media (max-width: 900px) {
+  .dispute-case {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dispute-decision {
+    position: static;
   }
 }
