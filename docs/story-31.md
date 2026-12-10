@@ -16,19 +16,19 @@ Android push for the dispute is #60.
 
 ## Rules
 
-| Situation                                                    | Result                                                                         |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| A participant opens a dispute                                | The other participant gets an in-app notification and an email                |
-| The email cannot be sent                                     | The dispute is still opened; the in-app notification stays, the email retries |
-| The dispute is opened                                        | `evidence_due_at` = 3 business days later, same time of day, Kyiv calendar    |
-| The other participant adds a note, files, or both in time    | `201`; listed as counter-evidence and in the order's evidence                  |
-| … more than once                                             | Every answer is kept, oldest first                                             |
-| The participant who opened the dispute tries to answer       | `403 counter_evidence_not_yours`                                               |
-| Anyone else, or a staff account                              | `403 not_order_participant` / `403 role_not_allowed`                           |
-| Empty answer, note over 2,000 characters, file rules         | `422 evidence_empty`, `evidence_note_too_long`, and the evidence file errors   |
-| After `evidence_due_at`                                      | `409 counter_evidence_closed`                                                  |
-| The order is not disputed (or the dispute is decided)        | `409 order_not_disputed`                                                       |
-| A moderator decides before `evidence_due_at`                 | `409 counter_evidence_period_open` with the deadline; nothing changes          |
+| Situation                                                 | Result                                                                        |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| A participant opens a dispute                             | The other participant gets an in-app notification and an email                |
+| The email cannot be sent                                  | The dispute is still opened; the in-app notification stays, the email retries |
+| The dispute is opened                                     | `evidence_due_at` = 3 business days later, same time of day, Kyiv calendar    |
+| The other participant adds a note, files, or both in time | `201`; listed as counter-evidence and in the order's evidence                 |
+| … more than once                                          | Every answer is kept, oldest first                                            |
+| The participant who opened the dispute tries to answer    | `403 counter_evidence_not_yours`                                              |
+| Anyone else, or a staff account                           | `403 not_order_participant` / `403 role_not_allowed`                          |
+| Empty answer, note over 2,000 characters, file rules      | `422 evidence_empty`, `evidence_note_too_long`, and the evidence file errors  |
+| After `evidence_due_at`                                   | `409 counter_evidence_closed`                                                 |
+| The order is not disputed (or the dispute is decided)     | `409 order_not_disputed`                                                      |
+| A moderator decides before `evidence_due_at`              | `409 counter_evidence_period_open` with the deadline; nothing changes         |
 
 **Business days.** Monday to Friday on the Kyiv calendar, the same rule payouts use; public
 holidays are not known yet. The period ends at the same time of day as the dispute was
@@ -44,14 +44,14 @@ time, so they can be decided at once.
 
 ## API
 
-| Endpoint                                                               | Who                      | Result                                                  |
-| ---------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------- |
-| `POST /api/v1/orders/{id}/dispute/counter-evidence`                    | The other participant    | Multipart `note` and/or `files`; answers the dispute    |
-| `GET /api/v1/orders/{id}/dispute`                                      | Participants             | Adds `evidence_due_at`, `evidence_period_open`, `counter_evidence` |
-| `GET /api/v1/moderation/disputes`                                      | Moderator, administrator | Undecided disputes; those that can be decided first     |
-| `GET /api/v1/moderation/disputes/{order_id}`                           | Moderator, administrator | The order, the dispute with counter-evidence, all order evidence |
-| `GET /api/v1/moderation/disputes/{order_id}/evidence/{e}/files/{f}`    | Moderator, administrator | An evidence file of a disputed order                    |
-| `POST /api/v1/orders/{id}/dispute/resolve`                             | Moderator, administrator | Now `409 counter_evidence_period_open` before the deadline |
+| Endpoint                                                            | Who                      | Result                                                             |
+| ------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------ |
+| `POST /api/v1/orders/{id}/dispute/counter-evidence`                 | The other participant    | Multipart `note` and/or `files`; answers the dispute               |
+| `GET /api/v1/orders/{id}/dispute`                                   | Participants             | Adds `evidence_due_at`, `evidence_period_open`, `counter_evidence` |
+| `GET /api/v1/moderation/disputes`                                   | Moderator, administrator | Undecided disputes; those that can be decided first                |
+| `GET /api/v1/moderation/disputes/{order_id}`                        | Moderator, administrator | The order, the dispute with counter-evidence, all order evidence   |
+| `GET /api/v1/moderation/disputes/{order_id}/evidence/{e}/files/{f}` | Moderator, administrator | An evidence file of a disputed order                               |
+| `POST /api/v1/orders/{id}/dispute/resolve`                          | Moderator, administrator | Now `409 counter_evidence_period_open` before the deadline         |
 
 Each counter-evidence item has `id`, `author`, `note`, `files`, and `created_at`, like other
 evidence. A queue item has the order (title, price, customer, provider), who opened the
