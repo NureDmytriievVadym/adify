@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
+from test_disputes import end_evidence_period
 from test_orders import sign_up
 from test_payments import FakeMono, error_type, invoice, send_webhook
 from test_platform_settings import staff
@@ -383,7 +384,7 @@ async def test_a_failed_partial_refund_leaves_the_money_charged(
 
 
 async def test_a_full_refund_dispute_after_a_lower_price_returns_only_the_rest(
-    client, mono, storage, customer, provider, moderator, started
+    client, sessionmaker, mono, storage, customer, provider, moderator, started
 ):
     await change_price(client, started, customer, provider, "2500")
     await propose(client, started, provider, "2700")
@@ -393,6 +394,7 @@ async def test_a_full_refund_dispute_after_a_lower_price_returns_only_the_rest(
         headers=customer,
     )
     assert disputed.status_code == 201
+    await end_evidence_period(sessionmaker, started)
 
     resolved = await client.post(
         f"/api/v1/orders/{started}/dispute/resolve",
