@@ -8,13 +8,16 @@ enum AuthStatus { restoring, signedOut, signedIn }
 
 /// Observable authentication state for the router and the screens.
 class AuthController extends ChangeNotifier {
-  AuthController(this._repository);
+  AuthController(this._repository) {
+    _repository.onSessionExpired = _handleSessionExpired;
+  }
 
   final AuthRepository _repository;
 
   AuthStatus _status = AuthStatus.restoring;
   String? _notice;
   bool _restoreStarted = false;
+  bool _disposed = false;
 
   AuthStatus get status => _status;
 
@@ -59,4 +62,18 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<String?> accessToken() => _repository.accessToken();
+
+  void _handleSessionExpired() {
+    if (_disposed) return;
+    _notice = 'Your session expired. Sign in again.';
+    _status = AuthStatus.signedOut;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _repository.onSessionExpired = null;
+    super.dispose();
+  }
 }

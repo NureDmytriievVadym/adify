@@ -21,6 +21,10 @@ class AuthRepository {
 
   Session? get currentSession => _session;
 
+  /// Called when a refresh is rejected for an active session, so the UI can
+  /// leave the signed-in state instead of retrying a dead token forever.
+  void Function()? onSessionExpired;
+
   Future<Session> signIn({
     required String email,
     required String password,
@@ -92,12 +96,23 @@ class AuthRepository {
   }
 
   Future<Session> _performRefresh(String token) async {
-    final json = await api.postJson(
-      '/auth/refresh',
-      authenticated: false,
-      body: {'refresh_token': token, 'token_delivery': 'body'},
-    );
-    return _accept(json);
+    try {
+      final json = await api.postJson(
+        '/auth/refresh',
+        authenticated: false,
+        body: {'refresh_token': token, 'token_delivery': 'body'},
+      );
+      return await _accept(json);
+    } on ApiException catch (error) {
+      if (error.isUnauthorized || error.statusCode == 400) {
+        // A rejected refresh means the session is gone. Clear it and tell the
+        // app, but stay quiet during startup restore, where this is expected.
+        final hadSession = _session != null;
+        await _clear();
+        if (hadSession) onSessionExpired?.call();
+      }
+      rethrow;
+    }
   }
 
   Future<Session> _accept(Map<String, dynamic> json) async {

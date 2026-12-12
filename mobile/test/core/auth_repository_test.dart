@@ -2,51 +2,11 @@ import 'dart:convert';
 
 import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/auth_repository.dart';
-import 'package:adify_mobile/core/auth/token_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-class MemoryTokenStore implements TokenStore {
-  MemoryTokenStore([this.token]);
-
-  String? token;
-
-  @override
-  Future<void> clear() async => token = null;
-
-  @override
-  Future<String?> read() async => token;
-
-  @override
-  Future<void> write(String value) async => token = value;
-}
-
-Map<String, dynamic> _account({String role = 'customer'}) => {
-  'id': '0f1b9c1e-0000-4000-8000-000000000001',
-  'display_name': 'Olena Marchenko',
-  'public_slug': null,
-  'email': 'olena.marchenko@demo.adify.app',
-  'phone': '+380671234567',
-  'role': role,
-  'status': 'active',
-  'email_verified': true,
-  'phone_verified': true,
-  'created_at': '2026-01-01T00:00:00Z',
-};
-
-String _tokens({
-  String access = 'access-1',
-  String refresh = 'refresh-1',
-  int expiresIn = 900,
-  String role = 'customer',
-}) => jsonEncode({
-  'access_token': access,
-  'token_type': 'bearer',
-  'expires_in': expiresIn,
-  'refresh_token': refresh,
-  'account': _account(role: role),
-});
+import '../support/fakes.dart';
 
 void main() {
   late MemoryTokenStore store;
@@ -71,7 +31,7 @@ void main() {
       final repository = repositoryFor(
         MockClient((request) async {
           seen = request;
-          return http.Response(_tokens(), 200);
+          return http.Response(tokensJson(), 200);
         }),
       );
 
@@ -112,7 +72,7 @@ void main() {
     final repository = repositoryFor(
       MockClient(
         (_) async => http.Response(
-          _tokens(access: 'access-2', refresh: 'refresh-2'),
+          tokensJson(access: 'access-2', refresh: 'refresh-2'),
           200,
         ),
       ),
@@ -151,11 +111,15 @@ void main() {
         if (request.url.path.endsWith('/auth/refresh')) {
           refreshCalls++;
           return http.Response(
-            _tokens(access: 'access-2', refresh: 'refresh-2', expiresIn: 900),
+            tokensJson(
+              access: 'access-2',
+              refresh: 'refresh-2',
+              expiresIn: 900,
+            ),
             200,
           );
         }
-        return http.Response(_tokens(expiresIn: 0), 200);
+        return http.Response(tokensJson(expiresIn: 0), 200);
       }),
     );
 

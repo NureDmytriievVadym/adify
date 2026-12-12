@@ -11,9 +11,11 @@ This directory currently contains the foundation of the story:
 - **T2 — Theme foundation (started):** one light and one dark scheme, responsive
   form layout, system theme mode. Persisted theme choice and screen-by-screen
   rotation checks come with the feature screens.
-- **T3 — API client and auth/session (largely done):** shared API client, sign-in
-  screen, keystore-backed refresh token, silent access-token rotation, session
-  restore, local sign-out.
+- **T3 — API client and auth/session:** shared API client, sign-in screen,
+  keystore-backed refresh token, silent access-token rotation, session restore,
+  local sign-out, and an expired session that returns the user to sign-in.
+  Verified against the live API contract and covered by controller and
+  main-wiring tests.
 - **T4–T6 — not built yet:** listings, chat, orders, and the acceptance pass.
 
 ## Requirements
