@@ -1,0 +1,133 @@
+# Adify Android app
+
+Native Flutter client for Adify (ADY-002). It is a real Flutter application,
+not a WebView wrapper: there is no `webview_flutter` dependency, and every
+screen is built from Flutter widgets.
+
+This directory currently contains the foundation of the story:
+
+- **T1 — Bootstrap and release APK build:** project, Android 9+ targets, CI job
+  that builds and uploads `app-release.apk`.
+- **T2 — Theme foundation (started):** one light and one dark scheme, responsive
+  form layout, system theme mode. Persisted theme choice and screen-by-screen
+  rotation checks come with the feature screens.
+- **T3 — API client and auth/session:** shared API client, sign-in screen,
+  keystore-backed refresh token, silent access-token rotation, session restore,
+  local sign-out, and an expired session that returns the user to sign-in.
+  Verified against the live API contract and covered by controller and
+  main-wiring tests.
+- **T4–T6 — not built yet:** listings, chat, orders, and the acceptance pass.
+
+## Requirements
+
+- Flutter 3.50.x (Dart 3.14.x) — the version pinned in CI.
+- Android SDK with platform 36, build-tools, platform-tools, and an **API 28**
+  system image for the acceptance emulator.
+- JDK 21 or newer. Android Studio's bundled JBR works.
+- Android Studio is optional; it is just the easiest way to install the SDK and
+  create the Android 9 emulator.
+
+Point Flutter at the SDK once:
+
+```sh
+flutter config --android-sdk "$HOME/Develop/Android"
+flutter config --jdk-dir "$HOME/Develop/android-studio/jbr"
+flutter doctor
+```
+
+## Run against the local backend
+
+Start the stack from the repository root (`just up`), then:
+
+| Target           | API base URL                   | Notes                                       |
+| ---------------- | ------------------------------ | ------------------------------------------- |
+| Android emulator | `http://10.0.2.2:8000/api/v1`  | Default; `10.0.2.2` is the host loopback    |
+| Physical device  | `http://localhost:8000/api/v1` | Run `adb reverse tcp:8000 tcp:8000` first   |
+| Any other host   | —                              | Pass `--dart-define=ADIFY_API_BASE_URL=...` |
+
+Cleartext HTTP is allowed only for `10.0.2.2`, `localhost`, and `127.0.0.1`
+(`android/app/src/main/res/xml/network_security_config.xml`). Everything else
+must be HTTPS.
+
+```sh
+just mobile-run                                  # emulator, default URL
+just mobile-run --dart-define=ADIFY_API_BASE_URL=http://localhost:8000/api/v1
+```
+
+Sign in with a demo account from the root README, for example
+`olena.marchenko@demo.adify.app` / `AdifyDemo123`.
+
+## Checks and builds
+
+```sh
+just mobile-get      # flutter pub get
+just mobile-check    # format check, analyze, tests
+just mobile-apk      # release APK
+just mobile-install  # adb install -r on the connected device
+```
+
+The APK lands in `build/app/outputs/flutter-apk/app-release.apk`. CI runs the
+same checks in the `mobile` job of `.github/workflows/checks.yml` and uploads
+the APK as the `adify-release-apk` artifact. Set the repository variable
+`ADIFY_API_BASE_URL` to bake a different API URL into CI builds.
+
+## Release signing
+
+`app/build.gradle.kts` signs with `android/key.properties` when the file
+exists, and falls back to the debug key otherwise (so demos and
+`flutter run --release` work out of the box).
+
+For a real release build:
+
+```sh
+keytool -genkeypair -v -keystore adify-upload.jks -alias adify \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Then create `android/key.properties` (git-ignored):
+
+```properties
+storeFile=../adify-upload.jks
+storePassword=...
+keyAlias=adify
+keyPassword=...
+```
+
+## Acceptance pass (ADY-002)
+
+1. Install the release APK on an **Android 9 (API 28)** emulator and a physical
+   **Android 12+** device: `just mobile-install`.
+2. Sign in and confirm the session survives an app restart (T3).
+3. Rotate the device and switch the system theme to dark mode on every screen.
+4. Open Flutter DevTools → Widget Inspector: the tree is Flutter widgets, with
+   no `AndroidView`/WebView.
+5. Confirm there are no moderator or administrator panels (UI-007).
+
+Item 1 needs the API 28 emulator; create it in Android Studio's Device Manager
+or with `sdkmanager "system-images;android-28;google_apis;x86_64"`.
+
+## Layout
+
+Visual overview: [mobile-diagrams.html](../docs/mobile-diagrams.html) — five
+diagrams of the layers, launch sequence, session lifecycle, folder map, and
+build pipeline.
+
+```
+lib/
+  main.dart                  dependency wiring + first frame
+  app.dart                   MaterialApp.router, light/dark themes
+  core/
+    api/                     JSON client, ApiException (FastAPI error mapping)
+    auth/                    account, session, token store, repository, controller
+    config/                  API base URL resolution
+    router/                  routes and the signed-in/signed-out redirect
+    theme/                   Adify palette from the web client
+  features/
+    splash/                  first frame while the session restores
+    auth/                    sign-in screen
+    home/                    foundation screen (session, API health check)
+test/                        unit + widget tests
+```
+
+The Android application ID is `app.adify.android`; `minSdk` is 28 per UI-005 and
+NFR-PORT-002.
