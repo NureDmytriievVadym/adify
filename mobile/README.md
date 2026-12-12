@@ -37,11 +37,11 @@ flutter doctor
 
 Start the stack from the repository root (`just up`), then:
 
-| Target | API base URL | Notes |
-| --- | --- | --- |
-| Android emulator | `http://10.0.2.2:8000/api/v1` | Default; `10.0.2.2` is the host loopback |
-| Physical device | `http://localhost:8000/api/v1` | Run `adb reverse tcp:8000 tcp:8000` first |
-| Any other host | — | Pass `--dart-define=ADIFY_API_BASE_URL=...` |
+| Target           | API base URL                   | Notes                                       |
+| ---------------- | ------------------------------ | ------------------------------------------- |
+| Android emulator | `http://10.0.2.2:8000/api/v1`  | Default; `10.0.2.2` is the host loopback    |
+| Physical device  | `http://localhost:8000/api/v1` | Run `adb reverse tcp:8000 tcp:8000` first   |
+| Any other host   | —                              | Pass `--dart-define=ADIFY_API_BASE_URL=...` |
 
 Cleartext HTTP is allowed only for `10.0.2.2`, `localhost`, and `127.0.0.1`
 (`android/app/src/main/res/xml/network_security_config.xml`). Everything else

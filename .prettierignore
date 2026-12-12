@@ -6,3 +6,9 @@ build/
 playwright-report/
 test-results/
 LICENSE
+
+# Flutter/Android artifacts and the generated diagram page
+mobile/.dart_tool/
+mobile/android/.gradle/
+mobile/android/local.properties
+docs/mobile-diagrams.html

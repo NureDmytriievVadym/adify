@@ -1,5 +1,5 @@
 name: adify_mobile
-description: "Adify Android client: a native Flutter app for the Adify marketplace."
+description: 'Adify Android client: a native Flutter app for the Adify marketplace.'
 publish_to: 'none'
 version: 0.1.0+1
 
