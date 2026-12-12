@@ -1,0 +1,133 @@
+import '../api/api_client.dart';
+import '../api/api_exception.dart';
+import 'account.dart';
+import 'session.dart';
+import 'token_store.dart';
+
+/// Owns the token lifecycle: password sign-in, session restore on launch, and
+/// silent rotation of the short-lived access token.
+///
+/// The web client keeps the refresh token in an HttpOnly cookie; the Android
+/// client asks for `token_delivery: "body"` and stores it in the keystore.
+class AuthRepository {
+  AuthRepository({required this.api, required this.tokens});
+
+  final ApiClient api;
+  final TokenStore tokens;
+
+  Session? _session;
+  String? _refreshToken;
+  Future<Session?>? _refreshInFlight;
+
+  Session? get currentSession => _session;
+
+  Future<Session> signIn({
+    required String email,
+    required String password,
+  }) async {
+    final json = await api.postJson(
+      '/auth/sign-in',
+      authenticated: false,
+      body: {
+        'email': email.trim(),
+        'password': password,
+        'token_delivery': 'body',
+      },
+    );
+    return _accept(json);
+  }
+
+  /// Rebuilds the session from the stored refresh token, or returns `null`
+  /// when the device has no usable session.
+  Future<Session?> restore() async {
+    final token = await tokens.read();
+    if (token == null || token.isEmpty) return null;
+    _refreshToken = token;
+    try {
+      return await _refreshSession();
+    } on ApiException catch (error) {
+      if (error.isUnauthorized || error.statusCode == 400) {
+        await _clear();
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  /// The access token to attach to API calls, rotated first when it is about
+  /// to expire. Returns `null` when nobody is signed in.
+  Future<String?> accessToken() async {
+    final session = _session;
+    if (session == null) return null;
+    if (!session.needsRefresh) return session.accessToken;
+    final refreshed = await _refreshSession();
+    return refreshed?.accessToken;
+  }
+
+  Future<void> signOut() async {
+    final token = _refreshToken;
+    if (token != null) {
+      try {
+        await api.send(
+          'POST',
+          '/auth/sign-out',
+          authenticated: false,
+          body: {'refresh_token': token, 'token_delivery': 'body'},
+        );
+      } on ApiException {
+        // Signing out locally must work even when the server is unreachable.
+      }
+    }
+    await _clear();
+  }
+
+  Future<Session?> _refreshSession() {
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) return inFlight;
+    final token = _refreshToken;
+    if (token == null || token.isEmpty) return Future<Session?>.value();
+    final future = _performRefresh(token);
+    _refreshInFlight = future;
+    return future.whenComplete(() => _refreshInFlight = null);
+  }
+
+  Future<Session> _performRefresh(String token) async {
+    final json = await api.postJson(
+      '/auth/refresh',
+      authenticated: false,
+      body: {'refresh_token': token, 'token_delivery': 'body'},
+    );
+    return _accept(json);
+  }
+
+  Future<Session> _accept(Map<String, dynamic> json) async {
+    final accessToken = json['access_token'];
+    final expiresIn = json['expires_in'];
+    final accountJson = json['account'];
+    if (accessToken is! String ||
+        expiresIn is! int ||
+        accountJson is! Map<String, dynamic>) {
+      throw const ApiException(message: 'Unexpected authentication response.');
+    }
+
+    final refreshToken = json['refresh_token'];
+    if (refreshToken is String && refreshToken.isNotEmpty) {
+      _refreshToken = refreshToken;
+      await tokens.write(refreshToken);
+    }
+
+    final session = Session(
+      account: Account.fromJson(accountJson),
+      accessToken: accessToken,
+      expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
+    );
+    _session = session;
+    return session;
+  }
+
+  Future<void> _clear() async {
+    _session = null;
+    _refreshToken = null;
+    await tokens.clear();
+  }
+}

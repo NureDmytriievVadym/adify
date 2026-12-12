@@ -64,3 +64,24 @@ notification-emails *args:
 # `--job listings` for the listing rules (FR-021–FR-023).
 jobs *args:
     docker compose exec -T backend python -m adify_api.jobs {{args}}
+
+# Android client (Flutter). These run on the host, not in the Compose stack, so
+# they need Flutter and the Android SDK installed (see mobile/README.md).
+mobile-get:
+    cd mobile && flutter pub get
+
+mobile-check:
+    cd mobile && dart format --output=none --set-exit-if-changed lib test
+    cd mobile && flutter analyze
+    cd mobile && flutter test
+
+mobile-run *args:
+    cd mobile && flutter run {{args}}
+
+# Release APK; signed with key.properties when present, debug key otherwise.
+mobile-apk *args:
+    cd mobile && flutter build apk --release {{args}}
+
+# Install the built APK on the connected device or emulator (ADY-002 acceptance).
+mobile-install:
+    adb install -r mobile/build/app/outputs/flutter-apk/app-release.apk

@@ -141,11 +141,28 @@ edits the host tree directly. The e2e image is rebuilt from the current source,
 so it needs neither the frontend container nor a bind mount. Dependency versions
 are recorded in `package-lock.json` and `backend/uv.lock`.
 
+## Android app
+
+`mobile/` holds the native Flutter client (ADY-002). It runs on the host, not in
+the Compose stack, and needs Flutter 3.50 plus the Android SDK. See
+[mobile/README.md](mobile/README.md) for SDK setup, API base URLs, and release
+signing.
+
+```sh
+just mobile-get      # dependencies
+just mobile-check    # format check, analyze, tests
+just mobile-run      # emulator, API at http://10.0.2.2:8000/api/v1
+just mobile-apk      # release APK for the acceptance pass
+```
+
+CI runs the same checks and uploads the release APK as an artifact.
+
 ## Repository
 
 ```text
 frontend/        Svelte 5 + SvelteKit, TypeScript, adapter-node
   docker/        Dockerfile, Playwright Dockerfile, and Compose service
+mobile/          Native Android client: Flutter 3.50, Dart, Android 9+
 backend/         FastAPI, versioned REST API, uv-managed Python package
   docker/        Dockerfile and Compose services for API, PostgreSQL 18, Redis
 docs/            Architecture, contribution guide, story #1 scope and acceptance
