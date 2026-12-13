@@ -8,9 +8,9 @@ This directory currently contains the foundation of the story:
 
 - **T1 — Bootstrap and release APK build:** project, Android 9+ targets, CI job
   that builds and uploads `app-release.apk`.
-- **T2 — Theme foundation (started):** one light and one dark scheme, responsive
-  form layout, system theme mode. Persisted theme choice and screen-by-screen
-  rotation checks come with the feature screens.
+- **T2 — Theme foundation:** light and dark schemes built from the web palette,
+  a System/Light/Dark selector that survives a restart, and layout tests for
+  portrait, landscape, and small-phone sizes in both brightnesses.
 - **T3 — API client and auth/session:** shared API client, sign-in screen,
   keystore-backed refresh token, silent access-token rotation, session restore,
   local sign-out, and an expired session that returns the user to sign-in.

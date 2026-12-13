@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/auth/account.dart';
+import '../../core/theme/theme_controller.dart';
 
 /// Post-sign-in landing screen. It is deliberately a foundation screen: the
 /// listings, chat, and order surfaces arrive with T4–T6 of ADY-002.
@@ -12,12 +13,14 @@ class HomeScreen extends StatefulWidget {
     required this.account,
     required this.apiBaseUrl,
     required this.api,
+    required this.theme,
     required this.onSignOut,
   });
 
   final Account account;
   final Uri apiBaseUrl;
   final ApiClient api;
+  final ThemeController theme;
   final Future<void> Function() onSignOut;
 
   @override
@@ -183,6 +186,54 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 24),
             Text(
+              'Appearance',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ListenableBuilder(
+                      listenable: widget.theme,
+                      builder: (context, _) => SegmentedButton<ThemeMode>(
+                        segments: const [
+                          ButtonSegment(
+                            value: ThemeMode.system,
+                            label: Text('System'),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.light,
+                            label: Text('Light'),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.dark,
+                            label: Text('Dark'),
+                          ),
+                        ],
+                        selected: {widget.theme.mode},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (selection) =>
+                            widget.theme.setMode(selection.first),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Rotation and dark mode apply to every screen; the choice survives a restart.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
               'Next up in ADY-002',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
@@ -192,12 +243,6 @@ class _HomeScreenState extends State<HomeScreen> {
             Card(
               child: Column(
                 children: const [
-                  ListTile(
-                    dense: true,
-                    leading: Icon(Icons.palette_outlined),
-                    title: Text('T2 · Rotation and dark mode'),
-                    subtitle: Text('Follows the system theme today'),
-                  ),
                   ListTile(
                     dense: true,
                     leading: Icon(Icons.storefront_outlined),

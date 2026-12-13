@@ -6,6 +6,7 @@ import '../../features/splash/splash_screen.dart';
 import '../api/api_client.dart';
 import '../auth/auth_controller.dart';
 import '../config/app_config.dart';
+import '../theme/theme_controller.dart';
 
 abstract final class AppRoutes {
   static const String home = '/';
@@ -18,6 +19,7 @@ GoRouter buildRouter({
   required AuthController auth,
   required ApiClient api,
   required AppConfig config,
+  required ThemeController theme,
 }) {
   return GoRouter(
     initialLocation: AppRoutes.home,
@@ -42,6 +44,7 @@ GoRouter buildRouter({
             account: account,
             apiBaseUrl: config.apiBaseUrl,
             api: api,
+            theme: theme,
             onSignOut: auth.signOut,
           );
         },

@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:adify_mobile/core/auth/token_store.dart';
+import 'package:adify_mobile/core/theme/theme_store.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// In-memory stand-in for the Android Keystore.
 class MemoryTokenStore implements TokenStore {
@@ -16,6 +18,23 @@ class MemoryTokenStore implements TokenStore {
 
   @override
   Future<void> write(String value) async => token = value;
+}
+
+/// In-memory stand-in for the preferences-backed theme store.
+class MemoryThemeStore implements ThemeStore {
+  MemoryThemeStore([this.mode]);
+
+  ThemeMode? mode;
+  int writes = 0;
+
+  @override
+  Future<ThemeMode?> read() async => mode;
+
+  @override
+  Future<void> write(ThemeMode value) async {
+    mode = value;
+    writes++;
+  }
 }
 
 /// The account payload returned by `/auth/sign-in` and `/auth/refresh`.

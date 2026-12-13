@@ -5,6 +5,7 @@ import 'core/auth/auth_controller.dart';
 import 'core/config/app_config.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_controller.dart';
 
 class AdifyApp extends StatefulWidget {
   const AdifyApp({
@@ -12,11 +13,13 @@ class AdifyApp extends StatefulWidget {
     required this.config,
     required this.api,
     required this.auth,
+    required this.theme,
   });
 
   final AppConfig config;
   final ApiClient api;
   final AuthController auth;
+  final ThemeController theme;
 
   @override
   State<AdifyApp> createState() => _AdifyAppState();
@@ -27,6 +30,7 @@ class _AdifyAppState extends State<AdifyApp> {
     auth: widget.auth,
     api: widget.api,
     config: widget.config,
+    theme: widget.theme,
   );
 
   @override
@@ -37,13 +41,16 @@ class _AdifyAppState extends State<AdifyApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'Adify',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.system,
-      routerConfig: router,
+    return ListenableBuilder(
+      listenable: widget.theme,
+      builder: (context, _) => MaterialApp.router(
+        title: 'Adify',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: widget.theme.mode,
+        routerConfig: router,
+      ),
     );
   }
 }
