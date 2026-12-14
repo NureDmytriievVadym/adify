@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/api/api_client.dart';
 import 'core/auth/auth_controller.dart';
 import 'core/config/app_config.dart';
+import 'core/listings/listings_repository.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
@@ -14,12 +15,14 @@ class AdifyApp extends StatefulWidget {
     required this.api,
     required this.auth,
     required this.theme,
+    required this.listings,
   });
 
   final AppConfig config;
   final ApiClient api;
   final AuthController auth;
   final ThemeController theme;
+  final ListingsRepository listings;
 
   @override
   State<AdifyApp> createState() => _AdifyAppState();
@@ -31,6 +34,7 @@ class _AdifyAppState extends State<AdifyApp> {
     api: widget.api,
     config: widget.config,
     theme: widget.theme,
+    listings: widget.listings,
   );
 
   @override

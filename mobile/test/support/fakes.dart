@@ -1,6 +1,10 @@
 import 'dart:convert';
 
+import 'package:adify_mobile/core/api/api_exception.dart';
 import 'package:adify_mobile/core/auth/token_store.dart';
+import 'package:adify_mobile/core/listings/listing.dart';
+import 'package:adify_mobile/core/listings/listing_filters.dart';
+import 'package:adify_mobile/core/listings/listings_repository.dart';
 import 'package:adify_mobile/core/theme/theme_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -64,3 +68,101 @@ String tokensJson({
   'refresh_token': refresh,
   'account': accountJson(role: role),
 });
+
+const sampleCategories = [
+  Category(
+    slug: 'digital-banner',
+    name: 'Digital banner',
+    active: true,
+    position: 0,
+  ),
+  Category(
+    slug: 'sponsored-article',
+    name: 'Sponsored article',
+    active: true,
+    position: 1,
+  ),
+];
+
+Listing sampleListing({
+  String id = '0f1b9c1e-0000-4000-8000-000000000101',
+  ListingType type = ListingType.offer,
+  String category = 'digital-banner',
+  String title = 'Banner on a technology blog',
+  String description =
+      'A 728x90 banner above the fold on a technology blog for one month.',
+  double price = 2500,
+  int? deliveryDays = 3,
+  ListingStatus status = ListingStatus.active,
+  String ownerName = 'Digital Daily',
+}) => Listing(
+  id: id,
+  type: type,
+  category: category,
+  title: title,
+  description: description,
+  priceUah: price,
+  deliveryDays: deliveryDays,
+  specs: const [ListingSpec(label: 'Dimensions', value: '728 x 90 px')],
+  audience: const ListingAudience(
+    ageMin: 18,
+    ageMax: 34,
+    country: 'Ukraine',
+    traits: ['tech-savvy'],
+  ),
+  owner: ListingOwner(id: 'owner-1', displayName: ownerName, role: 'provider'),
+  attachments: const [],
+  createdAt: DateTime.utc(2026, 12, 1),
+  status: status,
+  expiryDate: DateTime.utc(2027, 1, 1),
+  expiresAt: DateTime.utc(2027, 1, 1, 21, 59),
+);
+
+class FakeListingsRepository implements ListingsRepository {
+  FakeListingsRepository({
+    List<Listing>? items,
+    this.total,
+    this.error,
+    List<Category>? categories,
+  }) : items = items ?? [sampleListing()],
+       categoryList = categories ?? sampleCategories;
+
+  List<Listing> items;
+  int? total;
+  ApiException? error;
+  List<Category> categoryList;
+
+  ListingFilters? lastFilters;
+  int browseCalls = 0;
+  int lastOffset = 0;
+  int lastLimit = 0;
+
+  @override
+  Future<ListingPage> browse(
+    ListingFilters filters, {
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    browseCalls++;
+    lastFilters = filters;
+    lastOffset = offset;
+    lastLimit = limit;
+    if (error != null) throw error!;
+    return ListingPage(items: items, total: total ?? items.length);
+  }
+
+  @override
+  Future<Listing> byId(String id) async {
+    if (error != null) throw error!;
+    for (final listing in items) {
+      if (listing.id == id) return listing;
+    }
+    throw const ApiException(
+      statusCode: 404,
+      message: 'This listing is not available',
+    );
+  }
+
+  @override
+  Future<List<Category>> categories() async => categoryList;
+}

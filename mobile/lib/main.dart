@@ -6,6 +6,7 @@ import 'core/auth/auth_controller.dart';
 import 'core/auth/auth_repository.dart';
 import 'core/auth/token_store.dart';
 import 'core/config/app_config.dart';
+import 'core/listings/listings_repository.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/theme/theme_store.dart';
 
@@ -22,7 +23,15 @@ Future<void> main() async {
   final theme = ThemeController(PreferencesThemeStore());
   await theme.load();
 
-  runApp(AdifyApp(config: config, api: api, auth: auth, theme: theme));
+  runApp(
+    AdifyApp(
+      config: config,
+      api: api,
+      auth: auth,
+      theme: theme,
+      listings: ApiListingsRepository(api: api),
+    ),
+  );
 
   // Runs after the first frame so the splash screen is visible while the
   // keystore is read and the refresh token is rotated.

@@ -3,7 +3,9 @@ import 'package:adify_mobile/core/auth/account.dart';
 import 'package:adify_mobile/core/theme/app_theme.dart';
 import 'package:adify_mobile/core/theme/theme_controller.dart';
 import 'package:adify_mobile/features/auth/sign_in_screen.dart';
-import 'package:adify_mobile/features/home/home_screen.dart';
+import 'package:adify_mobile/features/listings/listing_detail_screen.dart';
+import 'package:adify_mobile/features/listings/listings_screen.dart';
+import 'package:adify_mobile/features/profile/profile_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,16 +17,19 @@ import '../support/fakes.dart';
 /// portrait, phone landscape, and small-phone sizes in both brightnesses and
 /// fail if Flutter reports an overflow.
 void main() {
+  ThemeData themeFor(Brightness brightness) =>
+      brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light();
+
   Widget signIn(Brightness brightness) => MaterialApp(
-    theme: brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light(),
+    theme: themeFor(brightness),
     home: SignInScreen(
       onSubmit: ({required email, required password}) async {},
     ),
   );
 
-  Widget home(ThemeController theme, Brightness brightness) => MaterialApp(
-    theme: brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light(),
-    home: HomeScreen(
+  Widget profile(ThemeController theme, Brightness brightness) => MaterialApp(
+    theme: themeFor(brightness),
+    home: ProfileScreen(
       account: Account.fromJson(accountJson()),
       apiBaseUrl: Uri.parse('http://10.0.2.2:8000/api/v1'),
       api: ApiClient(
@@ -38,42 +43,68 @@ void main() {
     ),
   );
 
+  Widget browse(Brightness brightness) => MaterialApp(
+    theme: themeFor(brightness),
+    home: ListingsScreen(
+      repository: FakeListingsRepository(),
+      onOpenListing: (_) {},
+    ),
+  );
+
+  Widget detail(Brightness brightness) => MaterialApp(
+    theme: themeFor(brightness),
+    home: ListingDetailScreen(
+      listingId: sampleListing().id,
+      repository: FakeListingsRepository(),
+    ),
+  );
+
   Future<void> pumpAt(WidgetTester tester, Size size, Widget widget) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(widget);
-    await tester.pump();
+    await tester.pumpAndSettle();
   }
 
   const sizes = [Size(360, 640), Size(640, 360), Size(320, 480)];
 
   for (final brightness in Brightness.values) {
     for (final size in sizes) {
-      testWidgets(
-        'sign-in fits ${size.width.toInt()}x${size.height.toInt()} in ${brightness.name}',
-        (tester) async {
-          await pumpAt(tester, size, signIn(brightness));
+      final label = '${size.width.toInt()}x${size.height.toInt()}';
 
-          expect(tester.takeException(), isNull);
-          final context = tester.element(find.byType(Scaffold).first);
-          expect(Theme.of(context).brightness, brightness);
-        },
-      );
+      testWidgets('sign-in fits $label in ${brightness.name}', (tester) async {
+        await pumpAt(tester, size, signIn(brightness));
 
-      testWidgets(
-        'home fits ${size.width.toInt()}x${size.height.toInt()} in ${brightness.name}',
-        (tester) async {
-          await pumpAt(
-            tester,
-            size,
-            home(ThemeController(MemoryThemeStore()), brightness),
-          );
+        expect(tester.takeException(), isNull);
+        final context = tester.element(find.byType(Scaffold).first);
+        expect(Theme.of(context).brightness, brightness);
+      });
 
-          expect(tester.takeException(), isNull);
-        },
-      );
+      testWidgets('profile fits $label in ${brightness.name}', (tester) async {
+        await pumpAt(
+          tester,
+          size,
+          profile(ThemeController(MemoryThemeStore()), brightness),
+        );
+
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('browse fits $label in ${brightness.name}', (tester) async {
+        await pumpAt(tester, size, browse(brightness));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Banner on a technology blog'), findsOneWidget);
+      });
+
+      testWidgets('detail fits $label in ${brightness.name}', (tester) async {
+        await pumpAt(tester, size, detail(brightness));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Banner on a technology blog'), findsOneWidget);
+      });
     }
   }
 
@@ -85,7 +116,7 @@ void main() {
     await pumpAt(
       tester,
       const Size(800, 600),
-      home(controller, Brightness.light),
+      profile(controller, Brightness.light),
     );
 
     await tester.tap(find.text('Dark'));

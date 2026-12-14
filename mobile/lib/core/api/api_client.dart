@@ -25,7 +25,7 @@ class ApiClient {
   /// `main.dart` to avoid a dependency cycle.
   Future<String?> Function()? accessTokenProvider;
 
-  Uri resolve(String path, [Map<String, String>? query]) {
+  Uri resolve(String path, [Map<String, dynamic>? query]) {
     final relative = path.startsWith('/') ? path.substring(1) : path;
     final base = baseUrl.toString().endsWith('/')
         ? baseUrl
@@ -37,7 +37,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> getJson(
     String path, {
-    Map<String, String>? query,
+    Map<String, dynamic>? query,
     bool authenticated = true,
   }) async {
     final decoded = await send(
@@ -49,10 +49,26 @@ class ApiClient {
     return _asObject(decoded, path);
   }
 
+  /// For endpoints whose body is a JSON array, such as `/categories`.
+  Future<List<dynamic>> getJsonList(
+    String path, {
+    Map<String, dynamic>? query,
+    bool authenticated = true,
+  }) async {
+    final decoded = await send(
+      'GET',
+      path,
+      query: query,
+      authenticated: authenticated,
+    );
+    if (decoded is List) return decoded;
+    throw ApiException(message: 'Unexpected response from $path.');
+  }
+
   Future<Map<String, dynamic>> postJson(
     String path, {
     Object? body,
-    Map<String, String>? query,
+    Map<String, dynamic>? query,
     bool authenticated = true,
   }) async {
     final decoded = await send(
@@ -69,7 +85,7 @@ class ApiClient {
     String method,
     String path, {
     Object? body,
-    Map<String, String>? query,
+    Map<String, dynamic>? query,
     bool authenticated = true,
   }) async {
     final request = http.Request(method, resolve(path, query))

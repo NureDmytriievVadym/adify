@@ -16,7 +16,10 @@ This directory currently contains the foundation of the story:
   local sign-out, and an expired session that returns the user to sign-in.
   Verified against the live API contract and covered by controller and
   main-wiring tests.
-- **T4–T6 — not built yet:** listings, chat, orders, and the acceptance pass.
+- **T4 — Native listings screens:** browse, debounced search, the full filter
+  sheet (type, category, price, delivery, audience, sort), paging, and listing
+  detail against `/api/v1/listings`.
+- **T5–T6 — not built yet:** chat, orders, and the device acceptance pass.
 
 ## Requirements
 
@@ -120,12 +123,16 @@ lib/
     api/                     JSON client, ApiException (FastAPI error mapping)
     auth/                    account, session, token store, repository, controller
     config/                  API base URL resolution
+    format.dart              UAH, dates, delivery, file sizes
+    listings/                listing and category models, filters, repository
     router/                  routes and the signed-in/signed-out redirect
-    theme/                   Adify palette from the web client
+    theme/                   palette, theme mode, persisted choice
   features/
     splash/                  first frame while the session restores
     auth/                    sign-in screen
-    home/                    foundation screen (session, API health check)
+    listings/                browse, filters, card, detail, empty/error states
+    profile/                 account, appearance, connection diagnostics
+    shell/                   bottom navigation (Browse, Profile)
 test/                        unit + widget tests
 ```
 
