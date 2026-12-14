@@ -69,4 +69,44 @@ void main() {
 
     expect(find.text('Banner on a technology blog'), findsOneWidget);
   });
+
+  testWidgets('Message owner starts a chat for another user\'s listing', (
+    tester,
+  ) async {
+    var started = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ListingDetailScreen(
+          listingId: sampleListing().id,
+          repository: FakeListingsRepository(),
+          viewerId: 'me',
+          onMessageOwner: () async => started++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('message-owner')));
+    await tester.pumpAndSettle();
+
+    expect(started, 1);
+  });
+
+  testWidgets('Message owner is hidden on your own listing', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ListingDetailScreen(
+          listingId: sampleListing().id,
+          repository: FakeListingsRepository(),
+          viewerId: 'owner-1',
+          onMessageOwner: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('message-owner')), findsNothing);
+  });
 }

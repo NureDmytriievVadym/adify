@@ -35,6 +35,14 @@ const _months = [
 String formatDay(DateTime date) =>
     '${date.day} ${_months[date.month - 1]} ${date.year}';
 
+/// "09:05" in local time, for chat bubbles.
+String formatTime(DateTime time) {
+  final local = time.toLocal();
+  final hours = local.hour.toString().padLeft(2, '0');
+  final minutes = local.minute.toString().padLeft(2, '0');
+  return '$hours:$minutes';
+}
+
 String formatDelivery(int? days) =>
     days == null ? 'To be agreed' : '$days ${days == 1 ? 'day' : 'days'}';
 

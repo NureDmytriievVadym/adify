@@ -1,8 +1,12 @@
 import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/account.dart';
+import 'package:adify_mobile/core/chats/chat.dart';
+import 'package:adify_mobile/core/chats/chats_refresh.dart';
 import 'package:adify_mobile/core/theme/app_theme.dart';
 import 'package:adify_mobile/core/theme/theme_controller.dart';
 import 'package:adify_mobile/features/auth/sign_in_screen.dart';
+import 'package:adify_mobile/features/chats/chat_screen.dart';
+import 'package:adify_mobile/features/chats/chats_screen.dart';
 import 'package:adify_mobile/features/listings/listing_detail_screen.dart';
 import 'package:adify_mobile/features/listings/listings_screen.dart';
 import 'package:adify_mobile/features/profile/profile_screen.dart';
@@ -59,6 +63,34 @@ void main() {
     ),
   );
 
+  Widget chatsList(Brightness brightness) => MaterialApp(
+    theme: themeFor(brightness),
+    home: ChatsScreen(
+      repository: FakeChatsRepository(
+        unreadSummary: const UnreadSummary(count: 2, byChat: {'chat-1': 2}),
+      ),
+      refresh: ChatsRefresh(),
+      onOpenChat: (_) {},
+      onBrowse: () {},
+    ),
+  );
+
+  Widget chat(Brightness brightness) => MaterialApp(
+    theme: themeFor(brightness),
+    home: ChatScreen(
+      chatId: 'chat-1',
+      viewerId: 'me',
+      repository: FakeChatsRepository(),
+      refresh: ChatsRefresh(),
+      pickAttachments: ({required remaining}) async => const [],
+      openAttachment: ({
+        required filename,
+        required contentType,
+        required bytes,
+      }) async {},
+    ),
+  );
+
   Future<void> pumpAt(WidgetTester tester, Size size, Widget widget) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -104,6 +136,22 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Banner on a technology blog'), findsOneWidget);
+      });
+
+      testWidgets('chats list fits $label in ${brightness.name}', (
+        tester,
+      ) async {
+        await pumpAt(tester, size, chatsList(brightness));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Digital Daily'), findsOneWidget);
+      });
+
+      testWidgets('chat fits $label in ${brightness.name}', (tester) async {
+        await pumpAt(tester, size, chat(brightness));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Hello there'), findsOneWidget);
       });
     }
   }

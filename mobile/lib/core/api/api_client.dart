@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -88,22 +89,59 @@ class ApiClient {
     Map<String, dynamic>? query,
     bool authenticated = true,
   }) async {
-    final request = http.Request(method, resolve(path, query))
-      ..headers['accept'] = 'application/json';
+    final request = http.Request(method, resolve(path, query));
     if (body != null) {
       request.headers['content-type'] = 'application/json';
       request.body = jsonEncode(body);
     }
+    final response = await _execute(request, authenticated: authenticated);
+    final decoded = _decode(response.body);
+    if (_isSuccess(response.statusCode)) return decoded;
+    throw _error(response.statusCode, decoded);
+  }
+
+  /// `multipart/form-data` upload, used by chat attachments.
+  Future<Map<String, dynamic>> postMultipart(
+    String path, {
+    Map<String, String> fields = const {},
+    List<http.MultipartFile> files = const [],
+    bool authenticated = true,
+  }) async {
+    final request = http.MultipartRequest('POST', resolve(path));
+    request.fields.addAll(fields);
+    request.files.addAll(files);
+    final response = await _execute(request, authenticated: authenticated);
+    final decoded = _decode(response.body);
+    if (_isSuccess(response.statusCode)) return _asObject(decoded, path);
+    throw _error(response.statusCode, decoded);
+  }
+
+  /// Authenticated binary download, used by chat attachments.
+  Future<Uint8List> getBytes(String path, {bool authenticated = true}) async {
+    final request = http.Request('GET', resolve(path));
+    final response = await _execute(request, authenticated: authenticated);
+    if (_isSuccess(response.statusCode)) return response.bodyBytes;
+    final decoded = _decode(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    throw _error(response.statusCode, decoded);
+  }
+
+  void close() => _http.close();
+
+  Future<http.Response> _execute(
+    http.BaseRequest request, {
+    required bool authenticated,
+  }) async {
+    request.headers['accept'] = 'application/json';
     if (authenticated) {
       final token = await accessTokenProvider?.call();
       if (token != null && token.isNotEmpty) {
         request.headers['authorization'] = 'Bearer $token';
       }
     }
-
-    final http.Response response;
     try {
-      response = await http.Response.fromStream(await _http.send(request))
+      return await http.Response.fromStream(await _http.send(request))
           .timeout(timeout);
     } on TimeoutException {
       throw const ApiException(
@@ -118,15 +156,10 @@ class ApiClient {
         message: 'Cannot reach the Adify server. Check your connection.',
       );
     }
-
-    final decoded = _decode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return decoded;
-    }
-    throw _error(response.statusCode, decoded);
   }
 
-  void close() => _http.close();
+  static bool _isSuccess(int statusCode) =>
+      statusCode >= 200 && statusCode < 300;
 
   static Object? _decode(String body) {
     if (body.isEmpty) return null;
@@ -187,6 +220,8 @@ class ApiClient {
     403 => 'You are not allowed to do that.',
     404 => 'Not found.',
     409 => 'This action conflicts with the current state.',
+    413 => 'The file is too large.',
+    415 => 'This file type is not supported.',
     422 => 'Please check the entered values.',
     429 => 'Too many attempts. Try again later.',
     >= 500 => 'The Adify server had a problem. Try again later.',

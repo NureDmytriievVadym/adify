@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Empty, error, and not-found states for the listing screens.
-class ListingMessage extends StatelessWidget {
-  const ListingMessage({
+class MessageView extends StatelessWidget {
+  const MessageView({
     super.key,
     required this.icon,
     required this.title,

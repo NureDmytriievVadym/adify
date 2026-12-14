@@ -5,6 +5,7 @@ import 'core/api/api_client.dart';
 import 'core/auth/auth_controller.dart';
 import 'core/auth/auth_repository.dart';
 import 'core/auth/token_store.dart';
+import 'core/chats/chats_repository.dart';
 import 'core/config/app_config.dart';
 import 'core/listings/listings_repository.dart';
 import 'core/theme/theme_controller.dart';
@@ -30,6 +31,7 @@ Future<void> main() async {
       auth: auth,
       theme: theme,
       listings: ApiListingsRepository(api: api),
+      chats: ApiChatsRepository(api: api),
     ),
   );
 

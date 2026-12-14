@@ -4,7 +4,7 @@ import '../../core/api/api_exception.dart';
 import '../../core/format.dart';
 import '../../core/listings/listing.dart';
 import '../../core/listings/listings_repository.dart';
-import 'listing_message.dart';
+import '../../core/widgets/message_view.dart';
 
 /// A public listing's full detail: placement, audience, owner, and dates.
 class ListingDetailScreen extends StatefulWidget {
@@ -12,10 +12,18 @@ class ListingDetailScreen extends StatefulWidget {
     super.key,
     required this.listingId,
     required this.repository,
+    this.viewerId,
+    this.onMessageOwner,
   });
 
   final String listingId;
   final ListingsRepository repository;
+
+  /// The signed-in account; used to hide "Message owner" on own listings.
+  final String? viewerId;
+
+  /// Starts (or reopens) a chat with the listing owner and opens it.
+  final Future<void> Function()? onMessageOwner;
 
   @override
   State<ListingDetailScreen> createState() => _ListingDetailScreenState();
@@ -26,6 +34,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
   String? _error;
   String? _categoryName;
   bool _loading = true;
+  bool _startingChat = false;
   int _requestId = 0;
 
   @override
@@ -71,6 +80,22 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     }
   }
 
+  Future<void> _startChat() async {
+    final openChat = widget.onMessageOwner;
+    if (openChat == null || _startingChat) return;
+    setState(() => _startingChat = true);
+    try {
+      await openChat();
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _startingChat = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -85,7 +110,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     }
     final listing = _listing;
     if (_error != null || listing == null) {
-      return ListingMessage(
+      return MessageView(
         icon: Icons.search_off_outlined,
         title: 'This listing is not available',
         message: _error ?? 'It may have been removed.',
@@ -198,6 +223,25 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
             subtitle: Text(_roleLabel(listing.owner.role)),
           ),
         ),
+        if (widget.onMessageOwner != null &&
+            listing.owner.id != widget.viewerId) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const ValueKey('message-owner'),
+            onPressed: _startingChat ? null : _startChat,
+            icon: _startingChat
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: theme.colorScheme.onPrimary,
+                    ),
+                  )
+                : const Icon(Icons.chat_bubble_outline),
+            label: const Text('Message owner'),
+          ),
+        ],
         const SizedBox(height: 24),
         _Section(
           title: 'Details',

@@ -9,7 +9,7 @@ import '../../core/listings/listing_filters.dart';
 import '../../core/listings/listings_repository.dart';
 import 'listing_card.dart';
 import 'listing_filters_sheet.dart';
-import 'listing_message.dart';
+import '../../core/widgets/message_view.dart';
 
 /// Browse, search, and filter the public marketplace (FR-015, FR-016, FR-084–FR-086).
 class ListingsScreen extends StatefulWidget {
@@ -252,7 +252,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return ListingMessage(
+      return MessageView(
         icon: Icons.cloud_off_outlined,
         title: 'The listings could not be loaded',
         message: _error!,
@@ -269,7 +269,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             const SizedBox(height: 72),
-            ListingMessage(
+            MessageView(
               icon: Icons.search_off_outlined,
               title: 'No listings match',
               message: 'Try a different search or fewer filters.',

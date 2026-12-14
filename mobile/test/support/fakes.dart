@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:adify_mobile/core/api/api_exception.dart';
 import 'package:adify_mobile/core/auth/token_store.dart';
+import 'package:adify_mobile/core/chats/chat.dart';
+import 'package:adify_mobile/core/chats/chats_repository.dart';
 import 'package:adify_mobile/core/listings/listing.dart';
 import 'package:adify_mobile/core/listings/listing_filters.dart';
 import 'package:adify_mobile/core/listings/listings_repository.dart';
@@ -165,4 +168,180 @@ class FakeListingsRepository implements ListingsRepository {
 
   @override
   Future<List<Category>> categories() async => categoryList;
+}
+
+// ---------------------------------------------------------------- chats
+
+/// The smallest valid PNG, for attachment preview tests.
+final Uint8List onePixelPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXv0AAAAASUVORK5CYII=',
+);
+
+Chat sampleChat({
+  String id = 'chat-1',
+  String listingTitle = 'Banner on a technology blog',
+  String counterpartName = 'Digital Daily',
+  String role = 'provider',
+}) => Chat(
+  id: id,
+  listing: ChatListing(
+    id: 'listing-1',
+    ownerId: 'them',
+    title: listingTitle,
+    type: ListingType.offer,
+    status: ListingStatus.active,
+  ),
+  counterpart: ChatCounterpart(
+    id: 'them',
+    displayName: counterpartName,
+    role: role,
+  ),
+  createdAt: DateTime.utc(2026, 12, 1),
+);
+
+ChatAttachment sampleChatAttachment({
+  String id = 'att-1',
+  String filename = 'brief.pdf',
+  String contentType = 'application/pdf',
+  int size = 2048,
+}) => ChatAttachment(
+  id: id,
+  filename: filename,
+  contentType: contentType,
+  size: size,
+);
+
+ChatMessage sampleMessage({
+  String id = 'msg-1',
+  String authorId = 'them',
+  String text = 'Hello there',
+  List<ChatAttachment> attachments = const [],
+  bool unread = false,
+  DateTime? createdAt,
+}) => ChatMessage(
+  id: id,
+  authorId: authorId,
+  text: text,
+  createdAt: createdAt ?? DateTime.utc(2026, 12, 1, 10, 30),
+  attachments: attachments,
+  unread: unread,
+);
+
+class FakeChatsRepository implements ChatsRepository {
+  FakeChatsRepository({
+    List<Chat>? chatList,
+    UnreadSummary? unreadSummary,
+    ChatThread? thread,
+    this.error,
+  }) : chatList = chatList ?? [sampleChat()],
+       unreadData = unreadSummary ?? const UnreadSummary(count: 0, byChat: {}),
+       threadData =
+           thread ??
+           ChatThread(
+             chat: sampleChat(),
+             messages: [
+               sampleMessage(id: 'msg-1', unread: true),
+               sampleMessage(
+                 id: 'msg-2',
+                 authorId: 'me',
+                 text: 'Hi, is the banner still available?',
+               ),
+             ],
+           );
+
+  List<Chat> chatList;
+  UnreadSummary unreadData;
+  ChatThread threadData;
+  ApiException? error;
+  bool failSend = false;
+  Uint8List attachmentData = Uint8List.fromList([1, 2, 3, 4]);
+  Chat? startChatResult;
+
+  int chatsCalls = 0;
+  int threadCalls = 0;
+  final List<List<String>> markedRead = [];
+  final List<String> sentTexts = [];
+  final List<List<OutgoingAttachment>> sentFiles = [];
+  final List<String> fetchedAttachments = [];
+  String? startedListingId;
+
+  @override
+  Future<List<Chat>> chats() async {
+    chatsCalls++;
+    if (error != null) throw error!;
+    return chatList;
+  }
+
+  @override
+  Future<UnreadSummary> unreadSummary() async {
+    if (error != null) throw error!;
+    return unreadData;
+  }
+
+  @override
+  Future<ChatThread> thread(String chatId) async {
+    threadCalls++;
+    if (error != null) throw error!;
+    return threadData;
+  }
+
+  @override
+  Future<ChatMessage> sendText(String chatId, String text) async {
+    if (failSend) {
+      throw const ApiException(message: 'Your message could not be sent.');
+    }
+    sentTexts.add(text);
+    return sampleMessage(
+      id: 'sent-${sentTexts.length}',
+      authorId: 'me',
+      text: text,
+      createdAt: DateTime.utc(2026, 12, 1, 11),
+    );
+  }
+
+  @override
+  Future<ChatMessage> sendWithAttachments(
+    String chatId, {
+    required String text,
+    required List<OutgoingAttachment> files,
+  }) async {
+    if (failSend) {
+      throw const ApiException(message: 'Your message could not be sent.');
+    }
+    sentFiles.add(files);
+    return sampleMessage(
+      id: 'sent-file-${sentFiles.length}',
+      authorId: 'me',
+      text: text,
+      createdAt: DateTime.utc(2026, 12, 1, 11, 5),
+      attachments: [
+        for (var i = 0; i < files.length; i++)
+          ChatAttachment(
+            id: 'upload-$i',
+            filename: files[i].filename,
+            contentType: 'application/octet-stream',
+            size: files[i].bytes.length,
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<void> markRead(String chatId, List<String> messageIds) async {
+    markedRead.add(messageIds);
+  }
+
+  @override
+  Future<Uint8List> attachmentBytes(String chatId, String attachmentId) async {
+    fetchedAttachments.add(attachmentId);
+    if (error != null) throw error!;
+    return attachmentData;
+  }
+
+  @override
+  Future<Chat> startChat(String listingId) async {
+    startedListingId = listingId;
+    if (error != null) throw error!;
+    return startChatResult ?? sampleChat();
+  }
 }

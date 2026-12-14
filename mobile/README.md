@@ -19,7 +19,11 @@ This directory currently contains the foundation of the story:
 - **T4 — Native listings screens:** browse, debounced search, the full filter
   sheet (type, category, price, delivery, audience, sort), paging, and listing
   detail against `/api/v1/listings`.
-- **T5–T6 — not built yet:** chat, orders, and the device acceptance pass.
+- **T5 — Native chat screens:** conversation list with unread badges, message
+  thread with day separators and read marking, text + attachment composer
+  (up to 5 JPG/PNG/PDF files, 10 MB each), in-app image preview, system
+  opener for PDFs, and "Message owner" from listing detail.
+- **T6 — not built yet:** orders and the device acceptance pass.
 
 ## Requirements
 
@@ -124,12 +128,14 @@ lib/
     auth/                    account, session, token store, repository, controller
     config/                  API base URL resolution
     format.dart              UAH, dates, delivery, file sizes
+    chats/                   chat and message models, repository, refresh signal
     listings/                listing and category models, filters, repository
     router/                  routes and the signed-in/signed-out redirect
     theme/                   palette, theme mode, persisted choice
   features/
     splash/                  first frame while the session restores
     auth/                    sign-in screen
+    chats/                   conversations, thread, composer, attachment viewer
     listings/                browse, filters, card, detail, empty/error states
     profile/                 account, appearance, connection diagnostics
     shell/                   bottom navigation (Browse, Profile)
