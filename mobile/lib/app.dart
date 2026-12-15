@@ -5,6 +5,7 @@ import 'core/auth/auth_controller.dart';
 import 'core/chats/chats_repository.dart';
 import 'core/config/app_config.dart';
 import 'core/listings/listings_repository.dart';
+import 'core/orders/orders_repository.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
@@ -18,6 +19,7 @@ class AdifyApp extends StatefulWidget {
     required this.theme,
     required this.listings,
     required this.chats,
+    required this.orders,
   });
 
   final AppConfig config;
@@ -26,6 +28,7 @@ class AdifyApp extends StatefulWidget {
   final ThemeController theme;
   final ListingsRepository listings;
   final ChatsRepository chats;
+  final OrdersRepository orders;
 
   @override
   State<AdifyApp> createState() => _AdifyAppState();
@@ -39,6 +42,7 @@ class _AdifyAppState extends State<AdifyApp> {
     theme: widget.theme,
     listings: widget.listings,
     chats: widget.chats,
+    orders: widget.orders,
   );
 
   @override

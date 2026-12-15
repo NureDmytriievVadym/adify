@@ -9,6 +9,8 @@ import 'package:adify_mobile/features/chats/chat_screen.dart';
 import 'package:adify_mobile/features/chats/chats_screen.dart';
 import 'package:adify_mobile/features/listings/listing_detail_screen.dart';
 import 'package:adify_mobile/features/listings/listings_screen.dart';
+import 'package:adify_mobile/features/orders/order_detail_screen.dart';
+import 'package:adify_mobile/features/orders/orders_screen.dart';
 import 'package:adify_mobile/features/profile/profile_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -72,6 +74,20 @@ void main() {
       refresh: ChatsRefresh(),
       onOpenChat: (_) {},
       onBrowse: () {},
+    ),
+  );
+
+  Widget ordersList(Brightness brightness) => MaterialApp(
+    theme: themeFor(brightness),
+    home: OrdersScreen(repository: FakeOrdersRepository(), onOpenOrder: (_) {}),
+  );
+
+  Widget orderDetail(Brightness brightness) => MaterialApp(
+    theme: themeFor(brightness),
+    home: OrderDetailScreen(
+      orderId: sampleOrder().id,
+      repository: FakeOrdersRepository(),
+      onOpenChat: (_) {},
     ),
   );
 
@@ -152,6 +168,24 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Hello there'), findsOneWidget);
+      });
+
+      testWidgets('orders list fits $label in ${brightness.name}', (
+        tester,
+      ) async {
+        await pumpAt(tester, size, ordersList(brightness));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('In progress'), findsOneWidget);
+      });
+
+      testWidgets('order detail fits $label in ${brightness.name}', (
+        tester,
+      ) async {
+        await pumpAt(tester, size, orderDetail(brightness));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Banner on a technology blog'), findsOneWidget);
       });
     }
   }

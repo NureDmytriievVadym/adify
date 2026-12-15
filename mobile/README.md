@@ -23,7 +23,14 @@ This directory currently contains the foundation of the story:
   thread with day separators and read marking, text + attachment composer
   (up to 5 JPG/PNG/PDF files, 10 MB each), in-app image preview, system
   opener for PDFs, and "Message owner" from listing detail.
-- **T6 — not built yet:** orders and the device acceptance pass.
+- **T6 — Native order screens:** order list with status, amount, and deadline;
+  order detail with parties, timeline, agreed stages and progress, amount due
+  while payment is awaited, and an Open chat action. Guard tests pin the app
+  to participant routes and four tabs for every role, including moderator and
+  administrator accounts (FR-117, UI-007).
+
+The formal device acceptance pass (Android 9 emulator + physical Android 12+
+device) is the remaining step; the checklist and prerequisites are below.
 
 ## Requirements
 
@@ -104,11 +111,15 @@ keyPassword=...
 
 1. Install the release APK on an **Android 9 (API 28)** emulator and a physical
    **Android 12+** device: `just mobile-install`.
-2. Sign in and confirm the session survives an app restart (T3).
-3. Rotate the device and switch the system theme to dark mode on every screen.
+2. Sign in, browse listings, open a chat, and open an order; confirm the session
+   survives an app restart.
+3. Rotate the device and switch the system theme to dark mode on every tab and
+   detail screen.
 4. Open Flutter DevTools → Widget Inspector: the tree is Flutter widgets, with
    no `AndroidView`/WebView.
-5. Confirm there are no moderator or administrator panels (UI-007).
+5. Confirm there are no moderator or administrator panels (UI-007); the role
+   policy tests assert a moderator or administrator account gets the same four
+   participant tabs.
 
 Item 1 needs the API 28 emulator; create it in Android Studio's Device Manager
 or with `sdkmanager "system-images;android-28;google_apis;x86_64"`.
@@ -129,6 +140,7 @@ lib/
     config/                  API base URL resolution
     format.dart              UAH, dates, delivery, file sizes
     chats/                   chat and message models, repository, refresh signal
+    orders/                  order model and repository
     listings/                listing and category models, filters, repository
     router/                  routes and the signed-in/signed-out redirect
     theme/                   palette, theme mode, persisted choice
@@ -136,6 +148,7 @@ lib/
     splash/                  first frame while the session restores
     auth/                    sign-in screen
     chats/                   conversations, thread, composer, attachment viewer
+    orders/                  order list, detail, stages, status badge
     listings/                browse, filters, card, detail, empty/error states
     profile/                 account, appearance, connection diagnostics
     shell/                   bottom navigation (Browse, Profile)

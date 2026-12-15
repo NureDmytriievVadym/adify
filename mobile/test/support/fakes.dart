@@ -8,6 +8,8 @@ import 'package:adify_mobile/core/chats/chats_repository.dart';
 import 'package:adify_mobile/core/listings/listing.dart';
 import 'package:adify_mobile/core/listings/listing_filters.dart';
 import 'package:adify_mobile/core/listings/listings_repository.dart';
+import 'package:adify_mobile/core/orders/order.dart';
+import 'package:adify_mobile/core/orders/orders_repository.dart';
 import 'package:adify_mobile/core/theme/theme_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -343,5 +345,101 @@ class FakeChatsRepository implements ChatsRepository {
     startedListingId = listingId;
     if (error != null) throw error!;
     return startChatResult ?? sampleChat();
+  }
+}
+
+// ---------------------------------------------------------------- orders
+
+const _customerParty = OrderParty(
+  id: 'me',
+  displayName: 'Olena Marchenko',
+  role: 'customer',
+);
+const _providerParty = OrderParty(
+  id: 'them',
+  displayName: 'Digital Daily',
+  role: 'provider',
+);
+
+Order sampleOrder({
+  String id = 'order-1',
+  OrderStatus status = OrderStatus.inProgress,
+  String details = 'A 728x90 banner above the fold for one month.',
+  double price = 2500,
+  double? amountDueUah,
+  DateTime? deadline,
+  bool noDeadline = false,
+  List<OrderStage>? stages,
+  String? chatId = 'chat-1',
+  bool isListingOwner = true,
+  String listingTitle = 'Banner on a technology blog',
+}) => Order(
+  id: id,
+  status: status,
+  details: details,
+  priceUah: price,
+  amountDueUah: amountDueUah,
+  deadline: noDeadline ? null : (deadline ?? DateTime.utc(2026, 12, 20)),
+  stages:
+      stages ??
+      [
+        OrderStage(
+          id: 'stage-1',
+          title: 'Design mockup',
+          deadline: DateTime.utc(2026, 12, 10),
+          completedAt: DateTime.utc(2026, 12, 9),
+          completedBy: _providerParty,
+        ),
+        OrderStage(
+          id: 'stage-2',
+          title: 'Publish the banner',
+          deadline: DateTime.utc(2026, 12, 18),
+          completedAt: null,
+          completedBy: null,
+        ),
+      ],
+  listing: OrderListing(
+    id: 'listing-1',
+    title: listingTitle,
+    type: ListingType.offer,
+  ),
+  chatId: chatId,
+  isListingOwner: isListingOwner,
+  customer: _customerParty,
+  provider: _providerParty,
+  createdAt: DateTime.utc(2026, 12, 1, 9),
+  paidAt: DateTime.utc(2026, 12, 1, 9, 30),
+  workStartedAt: DateTime.utc(2026, 12, 2, 10),
+  completedAt: null,
+  canceledAt: null,
+);
+
+class FakeOrdersRepository implements OrdersRepository {
+  FakeOrdersRepository({List<Order>? orderList, this.error})
+    : orderList = orderList ?? [sampleOrder()];
+
+  List<Order> orderList;
+  ApiException? error;
+  int listCalls = 0;
+  String? lastId;
+
+  @override
+  Future<List<Order>> myOrders() async {
+    listCalls++;
+    if (error != null) throw error!;
+    return orderList;
+  }
+
+  @override
+  Future<Order> byId(String id) async {
+    lastId = id;
+    if (error != null) throw error!;
+    for (final order in orderList) {
+      if (order.id == id) return order;
+    }
+    throw const ApiException(
+      statusCode: 404,
+      message: 'This order is not available.',
+    );
   }
 }
