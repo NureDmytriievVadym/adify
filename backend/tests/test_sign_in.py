@@ -41,7 +41,7 @@ def bearer(response) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-async def test_signs_in_and_opens_own_account(client: AsyncClient):
+async def test_signs_in_and_opens_own_account(client: AsyncClient, sessionmaker):
     response = await client.post(SIGN_IN, json=CREDENTIALS | {"email": "Olena@Example.com"})
 
     assert response.status_code == 200
@@ -60,6 +60,11 @@ async def test_signs_in_and_opens_own_account(client: AsyncClient):
     me = await client.get(ME, headers=bearer(response))
     assert me.status_code == 200
     assert me.json()["email"] == "olena@example.com"
+    async with sessionmaker() as session:
+        stored_hash = await session.scalar(select(Account.password_hash))
+    for account_response in (response, me):
+        assert CREDENTIALS["password"] not in account_response.text
+        assert stored_hash not in account_response.text
 
 
 async def test_unverified_account_can_sign_in(client: AsyncClient):
@@ -75,6 +80,9 @@ async def test_unverified_account_can_sign_in(client: AsyncClient):
         CREDENTIALS | {"password": "secret124"},
         CREDENTIALS | {"password": ""},
         CREDENTIALS | {"email": "nobody@example.com"},
+        CREDENTIALS | {"password": "a" * 73},
+        CREDENTIALS | {"password": "ї" * 35 + "a12"},
+        {"email": "nobody@example.com", "password": "ї" * 35 + "a12"},
     ],
 )
 async def test_invalid_credentials_share_one_error(client: AsyncClient, credentials):

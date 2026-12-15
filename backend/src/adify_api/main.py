@@ -1,8 +1,25 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from adify_api.api.v1.accounts import register
+from adify_api.api.v1.auth import confirm_reset, sign_in_with_password
 from adify_api.api.v1.router import router
+from adify_api.api.v1.staff import create_staff
 from adify_api.core.config import get_settings
+
+PASSWORD_ENDPOINTS = (register, sign_in_with_password, confirm_reset, create_staff)
+
+
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    if request.scope.get("endpoint") not in PASSWORD_ENDPOINTS:
+        return await request_validation_exception_handler(request, exc)
+
+    # A body-level error can carry the entire submitted object, including a valid password.
+    detail = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 def create_app() -> FastAPI:
@@ -20,6 +37,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_exception_handler(RequestValidationError, validation_error)
     app.include_router(router)
     return app
 

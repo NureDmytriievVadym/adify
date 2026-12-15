@@ -78,7 +78,10 @@ async def admin(client, sessionmaker):
 async def moderator(client, sessionmaker, admin):
     response = await create(client, admin)
     assert response.status_code == 201
-    return response.json()
+    body = response.json()
+    assert "password" not in body and "password_hash" not in body
+    assert PASSWORD not in response.text
+    return body
 
 
 async def test_bootstrap_creates_the_first_active_administrator(client, sessionmaker):
@@ -313,7 +316,9 @@ async def test_validation_uses_the_registration_rules(client, admin):
     assert bad_phone.status_code == 422
     assert bad_phone.json()["detail"][0]["type"] == "phone_not_ukrainian"
     assert bad_password.status_code == 422
-    assert bad_password.json()["detail"][0]["type"] == "password_policy"
+    detail = bad_password.json()["detail"][0]
+    assert detail["type"] == "password_policy"
+    assert "input" not in detail and "short" not in bad_password.text
 
 
 async def test_unknown_and_non_staff_ids_are_not_found(client, admin):

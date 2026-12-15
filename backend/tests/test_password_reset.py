@@ -53,7 +53,9 @@ async def test_reset_replaces_password_and_link_works_once(client, outbox):
     assert (await client.post(REQUEST, json={"email": "Olena@Example.com"})).status_code == 202
     token = reset_token(outbox)
 
-    assert (await client.post(CONFIRM, json={"token": token, "password": NEW})).status_code == 204
+    confirmed = await client.post(CONFIRM, json={"token": token, "password": NEW})
+    assert confirmed.status_code == 204
+    assert confirmed.content == b""
     assert await sign_in(client, NEW) == 200
     assert await sign_in(client, OLD) == 401
 
@@ -159,6 +161,8 @@ async def test_new_password_follows_the_registration_policy(client, outbox):
 
     assert response.status_code == 422
     assert error_type(response) == "password_policy"
+    assert "short1" not in response.text
+    assert "input" not in response.json()["detail"][0]
     # A rejected password does not use up the link.
     ok = await client.post(CONFIRM, json={"token": token, "password": NEW})
     assert ok.status_code == 204
