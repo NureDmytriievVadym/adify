@@ -190,6 +190,177 @@ export const policies: Policy[] = [
       },
     ],
   },
+  {
+    slug: 'advertising-content-policy',
+    title: 'Advertising content policy',
+    summary: 'What can be advertised and what is removed.',
+    sections: [
+      {
+        heading: 'What Adify is for',
+        paragraphs: [
+          'Adify covers internet advertising only: website banners, sponsored articles, social media posts, video integrations, stream ads and in-app mobile ads.',
+        ],
+      },
+      {
+        heading: 'What is not allowed',
+        items: [
+          'Illegal goods, services or content, and scams.',
+          'Misleading claims about a placement, its audience or results.',
+          'Words and characters on the prohibited lists that administrators maintain. Listings and creatives that contain them are rejected.',
+          'Files that fail the malware scan.',
+        ],
+      },
+      {
+        heading: 'Technical rules for creatives',
+        paragraphs: [
+          'A creative must match the placement specification recorded in the order: file format, pixel size, file size and, for video, duration. Adify checks this automatically and refuses a creative that fails any check, with a report that shows what failed.',
+        ],
+      },
+      {
+        heading: 'What happens to a violation',
+        paragraphs: [
+          'Anyone can report a listing, message, review or account, including a suspected scam or illegal content. A moderator can remove a listing and take action on the account, as described in the Moderation procedures.',
+        ],
+      },
+      {
+        heading: 'Still to be confirmed by legal counsel',
+        items: [
+          'The full list of restricted and prohibited advertising categories.',
+          'Advertising-law requirements, such as labeling of ads.',
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'dispute-policy',
+    title: 'Dispute policy',
+    summary: 'How a disagreement about an order is raised and decided.',
+    sections: [
+      {
+        heading: 'Opening a dispute',
+        paragraphs: [
+          'Either participant can dispute an order that is in progress, or in review before its 14-day automatic-completion deadline. The disputing participant writes an explanation and can attach evidence files. The order becomes disputed.',
+        ],
+      },
+      {
+        heading: 'While an order is disputed',
+        items: [
+          'The automatic completion timer does not complete a disputed order.',
+          'Neither participant can change the price, requirements, stages, deadlines or creatives, or cancel, reject or complete the order.',
+          'Both can keep talking in chat and add evidence. Evidence does not change the agreed terms.',
+          'Only a moderator can change the order’s state or decide what happens to the money.',
+        ],
+      },
+      {
+        heading: 'The other participant’s side',
+        paragraphs: [
+          'The other participant is notified in the app and by email, and has 3 business days to add counter-evidence. A moderator decides only after that period has ended.',
+        ],
+      },
+      {
+        heading: 'How a moderator can decide',
+        items: [
+          'Release the money to the provider and move the order to done.',
+          'Refund the customer in full and move the order to done, marked as refunded.',
+          'Split the money between the two participants and record the amounts.',
+          'Ask for more evidence. The order stays disputed and a new 3-business-day period starts.',
+        ],
+      },
+      {
+        heading: 'The reason',
+        paragraphs: [
+          'Every decision comes with a short written reason from the moderator. After a disputed order is resolved and done, both participants can leave a review.',
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'review-policy',
+    title: 'Review policy',
+    summary: 'Who can review, what a review contains and when it is removed.',
+    sections: [
+      {
+        heading: 'Who can leave a review',
+        paragraphs: [
+          'Either participant can review the other once the order is done, including an order that was disputed and then resolved.',
+        ],
+      },
+      {
+        heading: 'What a review contains',
+        paragraphs: [
+          'A rating from 1 to 5 stars and an optional text of up to 500 characters. A review is published on the reviewed user’s public profile as soon as it is submitted.',
+        ],
+      },
+      {
+        heading: 'No editing',
+        paragraphs: [
+          'Nobody can edit a submitted review, not even its author or a moderator. Think before you submit.',
+        ],
+      },
+      {
+        heading: 'Removal',
+        paragraphs: [
+          'A review that breaks the rules can be reported. A moderator can remove a review that violates policy, one by one or in bulk, but cannot change its text.',
+        ],
+      },
+      {
+        heading: 'Still to be confirmed by legal counsel',
+        items: ['The exact grounds on which a review counts as violating policy.'],
+      },
+    ],
+  },
+  {
+    slug: 'moderation-procedures',
+    title: 'Moderation procedures',
+    summary: 'How reports are handled and what moderators can do.',
+    sections: [
+      {
+        heading: 'Reporting',
+        paragraphs: [
+          'Any user can report a listing, message, review or account, including suspected scams and illegal content.',
+        ],
+      },
+      {
+        heading: 'How a report is handled',
+        items: [
+          'Each report has one status: open, in review, resolved or dismissed.',
+          'Moderators aim to handle a new report within 48 hours.',
+          'You are told in the app and by email when your report is resolved or dismissed.',
+          'A moderator can read a chat only when a report about that chat has been submitted.',
+        ],
+      },
+      {
+        heading: 'What moderators can do',
+        items: [
+          'Remove a listing, or remove a review that violates policy.',
+          'Warn an account. A warning has no duration.',
+          'Suspend an account for 7 days.',
+          'Ban an account permanently. A ban covers the account’s email address and phone number, so they cannot be used to register again.',
+          'Decide disputes (see the Dispute policy).',
+        ],
+      },
+      {
+        heading: 'Appeals',
+        paragraphs: [
+          'A banned user can send one appeal to the support email. It is reviewed by a moderator or administrator other than the one who issued the ban.',
+        ],
+      },
+      {
+        heading: 'Records',
+        paragraphs: [
+          'Every moderator action is recorded with the action, who took it, what it affected and when. Records are kept indefinitely and only administrators can read them.',
+        ],
+      },
+      {
+        heading: 'Still to be confirmed by legal counsel',
+        items: [
+          'What each kind of report must lead to once it is resolved.',
+          'The support email address for appeals.',
+          'How a ban applies when contact details are shared between accounts.',
+        ],
+      },
+    ],
+  },
 ];
 
 export function findPolicy(slug: string): Policy | undefined {
