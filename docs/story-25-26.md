@@ -20,19 +20,19 @@ is ADY-029.
 
 ## Rules
 
-| Situation                                                 | Result                                                |
-| --------------------------------------------------------- | ----------------------------------------------------- |
-| Customer cancels, awaiting payment or paid                | `canceled`, `cancel_reason = customer_canceled`       |
-| Provider rejects, awaiting payment or paid                | `rejected`, `cancel_reason = provider_rejected`       |
-| The order is paid                                         | Mono cancels the hold first (`reversed`)              |
-| A Mono payment page is still open                         | Mono invalidates the invoice first (`expired`)        |
-| The provider cancels, or the customer rejects             | `403 not_order_customer` / `not_order_provider`       |
-| Anyone outside the order                                  | `403 not_order_participant`                           |
-| Work has started (`work_started_at` set)                  | `409 work_started`: “… Open a dispute instead.”       |
-| The order already ended, or is in review or done          | `409 order_not_endable`                               |
-| Money is at Mono but no token is configured               | `503 payments_unavailable`                            |
-| Mono refuses or cannot be reached                         | `502 payment_provider_error`, logged; nothing changes |
-| A `hold` webhook arrives for a canceled or rejected order | The hold is released at once and logged               |
+| Situation                                                   | Result                                                |
+| ----------------------------------------------------------- | ----------------------------------------------------- |
+| Customer cancels, awaiting payment or paid                  | `canceled`, `cancel_reason = customer_canceled`       |
+| Provider rejects, awaiting payment or paid                  | `rejected`, `cancel_reason = provider_rejected`       |
+| The order is paid                                           | Mono cancels the hold first (`reversed`)              |
+| A Mono payment page is still open                           | Mono invalidates the invoice first (`expired`)        |
+| The provider cancels, or the customer rejects               | `403 not_order_customer` / `not_order_provider`       |
+| Anyone outside the order                                    | `403 not_order_participant`                           |
+| Work has started (`work_started_at` set)                    | `409 work_started`: “… Open a dispute instead.”       |
+| The order already ended, or is in review, done, or disputed | `409 order_not_endable`                               |
+| Money is at Mono but no token is configured                 | `503 payments_unavailable`                            |
+| Mono refuses or cannot be reached                           | `502 payment_provider_error`, logged; nothing changes |
+| A `hold` webhook arrives for a canceled or rejected order   | The hold is released at once and logged               |
 
 The order changes only after Mono has released everything, so money and state cannot
 disagree. Invalidating the invoice stops a payment page that is still open in the
@@ -54,7 +54,8 @@ Both answer with the order; `canceled_at` records when it ended. The Mono client
 
 On `/orders/{id}` an order awaiting payment or paid shows **Cancel order** to the customer
 and **Reject order** to the provider (`OrderEnd.svelte`). Each opens a confirmation that
-says whether Mono will release held funds, with a red confirm button. Once work has started
+says whether Mono will release held funds, with a red confirm button and **Keep order** to
+back out (FIX-005). Once work has started
 the customer sees that the order can no longer be canceled and that a dispute will be the
 way to raise a problem. An ended order says who ended it and when; for a paid one it adds
 that Mono released the funds (“Funds released” after a rejection).

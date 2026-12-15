@@ -145,6 +145,25 @@ async def test_awaiting_an_additional_payment_after_work_started_cannot_be_ended
     assert error_type(canceled) == error_type(rejected) == "work_started"
 
 
+@pytest.mark.parametrize("state", [OrderStatus.IN_REVIEW, OrderStatus.DONE, OrderStatus.DISPUTED])
+async def test_an_order_past_the_work_cannot_be_ended(
+    client: AsyncClient, mono, customer, provider, paid, sessionmaker, state
+):
+    """FIX-005: only an order still being worked on points to a dispute."""
+    await client.post(f"/api/v1/orders/{paid}/start", headers=provider)
+    async with sessionmaker() as session:
+        await session.execute(update(Order).where(Order.id == uuid.UUID(paid)).values(status=state))
+        await session.commit()
+
+    canceled = await cancel(client, paid, customer)
+    rejected = await reject(client, paid, provider)
+
+    assert [canceled.status_code, error_type(canceled)] == [409, "order_not_endable"]
+    assert canceled.json()["detail"][0]["msg"] == "This order can no longer be canceled."
+    assert [rejected.status_code, error_type(rejected)] == [409, "order_not_endable"]
+    assert mono.canceled == []
+
+
 async def test_a_mono_failure_leaves_the_order_paid(
     client: AsyncClient, mono, customer, paid, caplog
 ):

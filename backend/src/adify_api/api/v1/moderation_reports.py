@@ -50,9 +50,9 @@ async def report_details(
 
 @router.patch("/{report_id}/status", status_code=204)
 async def change_report_status(
-    report_id: uuid.UUID, data: ReportStatusChange, _actor: Moderator, session: SessionDep
+    report_id: uuid.UUID, data: ReportStatusChange, actor: Moderator, session: SessionDep
 ) -> Response:
-    if not await report_workflow.change_status(session, report_id, data):
+    if not await report_workflow.change_status(session, actor, report_id, data):
         if await session.get(ModerationReport, report_id) is None:
             raise HTTPException(status_code=404, detail="This report could not be found.")
         raise HTTPException(status_code=409, detail="This report cannot move to that status.")

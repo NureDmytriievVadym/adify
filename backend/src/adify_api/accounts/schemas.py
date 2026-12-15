@@ -14,6 +14,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from adify_api.accounts.models import AccountRole, AccountStatus
+from adify_api.payouts.iban import normalize_iban
 
 UKRAINIAN_PHONE = re.compile(r"\+380\d{9}")
 PHONE_SEPARATORS = re.compile(r"[\s()-]")
@@ -94,6 +95,14 @@ class AccountResponse(BaseModel):
     email_verified: bool
     phone_verified: bool
     created_at: datetime
+    # FR-093: only ever returned to the account itself.
+    payout_iban: str | None = None
+
+
+class PayoutIbanUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    iban: Annotated[str, AfterValidator(normalize_iban)]
 
 
 class PublicAccountResponse(BaseModel):

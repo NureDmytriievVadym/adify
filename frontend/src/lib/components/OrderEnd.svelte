@@ -48,6 +48,7 @@
         ? `The order will be canceled and Mono will release the held ${price} back to your card. This cannot be undone.`
         : 'The order will be canceled and nothing will be charged. This cannot be undone.',
       confirmLabel: 'Cancel order',
+      cancelLabel: 'Keep order',
       danger: true,
       run: () => end(cancelOrder),
     };
@@ -60,6 +61,7 @@
         ? `The order will be rejected and Mono will release the held ${price} back to the customer. This cannot be undone.`
         : 'The order will be rejected before the customer pays. This cannot be undone.',
       confirmLabel: 'Reject order',
+      cancelLabel: 'Keep order',
       danger: true,
       run: () => end(rejectOrder),
     };

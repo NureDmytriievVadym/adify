@@ -74,16 +74,21 @@ async def test_restores_a_deleted_default_category_the_demo_listings_need(sessio
     assert len(positions) == len(set(positions)) == 6
 
 
-async def test_seeds_an_administrator_for_the_platform_settings(sessionmaker):
+async def test_seeds_staff_accounts_for_administration_and_moderation(sessionmaker):
     await seed_demo_data(sessionmaker)
 
     async with sessionmaker() as session:
         admins = list(
             await session.scalars(select(Account).where(Account.role == AccountRole.ADMINISTRATOR))
         )
+        moderators = list(
+            await session.scalars(select(Account).where(Account.role == AccountRole.MODERATOR))
+        )
 
     assert [admin.email for admin in admins] == ["admin@demo.adify.app"]
     assert admins[0].email_verified and admins[0].phone_verified
+    assert [moderator.email for moderator in moderators] == ["moderator@demo.adify.app"]
+    assert moderators[0].email_verified and moderators[0].phone_verified
 
 
 async def test_demo_accounts_can_sign_in_with_the_documented_password(client, sessionmaker):
@@ -97,12 +102,16 @@ async def test_demo_accounts_can_sign_in_with_the_documented_password(client, se
     assert verify_password(DEFAULT_PASSWORD, account.password_hash)
     assert verify_password(DEFAULT_PASSWORD, other.password_hash)
     assert account.password_hash != other.password_hash
-    moderator = await client.post(
-        "/api/v1/auth/sign-in",
-        json={"email": "moderator@demo.adify.app", "password": DEFAULT_PASSWORD},
-    )
-    assert moderator.status_code == 200
-    assert moderator.json()["account"]["role"] == AccountRole.MODERATOR
+    for email, role in (
+        ("admin@demo.adify.app", AccountRole.ADMINISTRATOR),
+        ("moderator@demo.adify.app", AccountRole.MODERATOR),
+    ):
+        response = await client.post(
+            "/api/v1/auth/sign-in",
+            json={"email": email, "password": DEFAULT_PASSWORD},
+        )
+        assert response.status_code == 200
+        assert response.json()["account"]["role"] == role
 
 
 async def test_seeding_twice_is_idempotent(sessionmaker):
