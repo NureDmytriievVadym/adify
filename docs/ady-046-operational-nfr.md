@@ -134,6 +134,9 @@ the evidence window when assigning PASS or FAIL.
 
 ## Verification in T2–T5
 
+The [load-testing runbook](load-testing.md) describes the T2 suite, profiles
+and report artifacts.
+
 - **T2 — Performance baseline.** Run the local stages, accelerated order
   throughput check and bulk file scenarios on SeaweedFS. Run bounded R2
   checks separately. Keep per-operation evidence and label the environment.
