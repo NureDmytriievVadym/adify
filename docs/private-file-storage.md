@@ -2,7 +2,7 @@
 
 With R2 configured, new creative originals and replacement versions, order and
 dispute evidence, and chat attachments are written to a private bucket under
-opaque `private/<uuid>` keys. PostgreSQL stores the keys and file metadata. The
+opaque object keys. PostgreSQL stores the keys and file metadata. The
 existing authenticated download routes enforce membership, roles and file-to-parent
 relationships before signing a GET. An authorized cloud download returns
 `application/vnd.adify.download+json` with a single `url` and `Cache-Control: private,
@@ -15,6 +15,34 @@ attachments still read from PostgreSQL. An HTTP development stack without R2 set
 continues to write to these stores. Public listing attachments and profile images
 keep their existing URLs. Apply migration `0044` with the backend deployment. The
 migration guards against downgrading while rows still reference R2 objects.
+
+## Switching the HTTPS test stack from SeaweedFS to Cloudflare
+
+Keep existing objects in the previous S3 store. In the backend Compose override,
+set `ADIFY_R2_LEGACY_ENDPOINT_URL`, `ADIFY_R2_LEGACY_BUCKET`,
+`ADIFY_R2_LEGACY_ACCESS_KEY_ID`, and `ADIFY_R2_LEGACY_SECRET_ACCESS_KEY` to the
+old store's configuration, then set the regular `ADIFY_R2_*` values to the new
+Cloudflare bucket. The previous endpoint must be reachable by the backend and the
+browser. With both stores configured, existing `private/` keys resolve in the
+previous store and new uploads use `r2/` keys in Cloudflare. Existing database
+rows and object contents stay in place. Use synthetic files for cloud tests.
+
+Keep the same key-to-store mapping when restoring the database. A database
+archive contains object keys, with no copy of the objects in either store. A
+complete restore requires access to both stores or matching private copies of the
+objects. Keep both stores available while retained snapshots reference them,
+including evidence for open disputes.
+
+For the local HTTPS frontend, configure the Cloudflare bucket CORS as follows.
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://localhost:5173"],
+    "AllowedMethods": ["GET"]
+  }
+]
+```
 
 ## Retention and recovery
 
@@ -112,6 +140,9 @@ docker @r2Compose run --rm --no-deps -e ADIFY_TEST_R2=1 `
 
 SeaweedFS checks S3-compatible signing and browser CORS locally. Cloudflare has its
 own bucket configuration and needs a separate staging check.
+On the Cloudflare S3 endpoint an unsigned GET can return `400` with
+`InvalidArgument`. A modified or expired signature returns `403`. Verify that
+these requests cannot retrieve the object bytes.
 
 ## Production deployment
 

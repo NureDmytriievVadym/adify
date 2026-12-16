@@ -23,6 +23,7 @@ def attachment_storage(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Uploads stay local unless an integration test opts into a test bucket."""
     monkeypatch.setattr(get_settings(), "storage_dir", str(tmp_path / "attachments"))
     monkeypatch.setattr(get_settings(), "r2_bucket", "")
+    monkeypatch.setattr(get_settings(), "r2_legacy_bucket", "")
 
 
 @pytest.fixture

@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     r2_access_key_id: SecretStr = SecretStr("")
     r2_secret_access_key: SecretStr = SecretStr("")
     r2_signed_url_ttl_seconds: int = Field(default=120, ge=1, le=900)
+    # Optional previous S3 store for existing private/ keys after an endpoint switch.
+    r2_legacy_endpoint_url: str = ""
+    r2_legacy_bucket: str = ""
+    r2_legacy_access_key_id: SecretStr = SecretStr("")
+    r2_legacy_secret_access_key: SecretStr = SecretStr("")
     # The create form and demo data start with this many days; the owner chooses the
     # actual FR-021 expiry date.
     listing_lifetime_days: int = 30
@@ -121,6 +126,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def configure_r2(self) -> Self:
+        https_only = self.environment == "production"
         required = (
             self.r2_endpoint_url,
             self.r2_bucket,
@@ -130,7 +136,6 @@ class Settings(BaseSettings):
         if any(required) or self.r2_public_endpoint_url:
             if not all(required):
                 raise ValueError("Set the R2 endpoint, bucket, and both access keys together.")
-            https_only = self.environment == "production"
             self.r2_endpoint_url = _http_origin(
                 self.r2_endpoint_url, "ADIFY_R2_ENDPOINT_URL", https_only=https_only
             )
@@ -140,6 +145,18 @@ class Settings(BaseSettings):
                     "ADIFY_R2_PUBLIC_ENDPOINT_URL",
                     https_only=https_only,
                 )
+        legacy = (
+            self.r2_legacy_endpoint_url,
+            self.r2_legacy_bucket,
+            self.r2_legacy_access_key_id.get_secret_value(),
+            self.r2_legacy_secret_access_key.get_secret_value(),
+        )
+        if any(legacy):
+            if not all(legacy) or not all(required):
+                raise ValueError("Configure both the current and previous S3 stores completely.")
+            self.r2_legacy_endpoint_url = _http_origin(
+                self.r2_legacy_endpoint_url, "ADIFY_R2_LEGACY_ENDPOINT_URL", https_only=https_only
+            )
         return self
 
 
