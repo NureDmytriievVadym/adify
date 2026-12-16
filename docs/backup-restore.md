@@ -4,6 +4,12 @@ Both Compose configurations run the same `backup` service with PostgreSQL 18
 client tools. This procedure covers ADY-045-T4 and can be reused for the
 ADY-046-T4 restore drill.
 
+The [ADY-046 verification guide](ady-046-operational-nfr.md) defines the
+acceptance checks for SRS v1.5 NFR-REL-002, NFR-REL-003, NFR-MNT-001 and
+§3.8 (4). The existing database drill provides a starting point for the
+monthly isolated drill, including verification of required external files
+and reconciliation with Mono.
+
 ## Schedule and retention
 
 - The service runs daily at **03:00 UTC** by default. Set
@@ -24,7 +30,9 @@ ADY-046-T4 restore drill.
 - Job logs include UTC time, the archive ID and the stage of a failure. Raw
   PostgreSQL diagnostics are omitted from job logs because they can include
   statements or row values. Monitor the logs and the age of the last successful
-  archive on the deployment. This schedule does not establish an agreed RPO or RTO.
+  archive on the deployment. The scheduler tracks successful backups by UTC
+  date. Verify actual intervals between automatic backups against the SRS
+  limit of 24 hours and measure RPO and RTO separately in a timed drill.
 
 ## Backup access and coverage
 
