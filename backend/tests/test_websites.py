@@ -2,14 +2,18 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import dns.asyncresolver
+import dns.message
+import dns.rcode
 import dns.resolver
 import dns.rrset
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import update
 from test_orders import sign_up
 
 from adify_api.accounts.models import Account, AccountRole
 from adify_api.core.config import get_settings
+from adify_api.dev import dns_zone
 from adify_api.websites import dns as website_dns
 from adify_api.websites.models import ConnectedWebsite
 from adify_api.websites.service import WebsiteError, normalize_domain
@@ -286,3 +290,57 @@ async def test_test_zones_go_to_the_dev_nameserver(resolve, monkeypatch):
     assert asked[-1].nameservers == ["127.0.0.1"] and asked[-1].port == 5353
     await website_dns.txt_values("example.com")
     assert asked[-1].nameservers != ["127.0.0.1"]
+
+
+@pytest.fixture
+async def dev_zone(monkeypatch: pytest.MonkeyPatch):
+    """The development DNS zone on a free local port, queried over real UDP."""
+    records: dict[str, list[str]] = {}
+    transport = await dns_zone.serve_dns(records, "127.0.0.1", 0)
+    port = transport.get_extra_info("sockname")[1]
+    monkeypatch.setattr(get_settings(), "dns_test_nameserver", f"127.0.0.1:{port}")
+    monkeypatch.setattr(get_settings(), "dns_timeout_seconds", 2.0)
+    yield records
+    transport.close()
+
+
+async def test_the_test_zone_demo_end_to_end(client, sessionmaker, owner, dev_zone):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+
+    before = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert before.json()["last_check_result"] == "not_found"
+
+    dev_zone["test.example"] = ["v=spf1 -all", site["txt_record_value"]]
+    await allow_next_check(sessionmaker, site["id"])
+    after = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert after.json()["status"] == "verified"
+
+
+async def test_the_dev_zone_serves_long_values_and_refuses_real_domains(dev_zone):
+    long_value = "adify-site-verification=" + "a" * 300
+    dev_zone["long.test"] = [long_value]
+    assert await website_dns.txt_values("long.test") == [long_value]
+    assert await website_dns.txt_values("other.test") == []
+
+    query = dns.message.make_query("example.com", "TXT")
+    reply = dns.message.from_wire(dns_zone.answer(dev_zone, query.to_wire()))
+    assert reply.rcode() == dns.rcode.REFUSED
+
+
+async def test_the_dev_zone_page_publishes_and_removes_records():
+    app = dns_zone.create_app(dns_port=0)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://zone") as zone:
+        published = await zone.post(
+            "/records", data={"name": "Test.Example.", "value": "adify-site-verification=x"}
+        )
+        assert published.status_code == 303
+        assert "adify-site-verification=x" in (await zone.get("/")).text
+        assert (await zone.get("/api/records")).json() == {
+            "test.example": ["adify-site-verification=x"]
+        }
+        refused = await zone.post("/api/records", json={"name": "example.com", "value": "x"})
+        assert refused.status_code == 422
+        await zone.post(
+            "/records/delete", data={"name": "test.example", "value": "adify-site-verification=x"}
+        )
+        assert (await zone.get("/api/records")).json() == {}
