@@ -55,7 +55,15 @@
     paying = true;
     paymentError = null;
     const started = await startPayment(order.id);
-    if (started.ok && started.value.page_url) return window.location.assign(started.value.page_url);
+    const checkout =
+      started.ok && started.value.page_url ? URL.parse(started.value.page_url) : null;
+    if (
+      checkout &&
+      (checkout.protocol === 'https:' ||
+        (window.location.protocol === 'http:' && checkout.protocol === 'http:'))
+    ) {
+      return window.location.assign(checkout.href);
+    }
     paying = false;
     paymentError = started.ok ? 'The payment could not be started. Try again.' : started.message;
   }

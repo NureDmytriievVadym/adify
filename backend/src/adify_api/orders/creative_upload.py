@@ -16,12 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.categories.presets import PlacementPreset
-from adify_api.core import malware, storage
+from adify_api.core import malware, private_files, storage
 from adify_api.core.config import get_settings
 from adify_api.orders import creative_checks
 from adify_api.orders.creative_checks import Check, Inspection
 from adify_api.orders.creatives import UPLOAD_STATES
-from adify_api.orders.models import Order, OrderCreative
+from adify_api.orders.models import CreativeReplacement, Order, OrderCreative
 from adify_api.orders.service import OrderError
 from adify_api.validation_rules.service import load_rules
 
@@ -112,20 +112,27 @@ def content(upload: Candidate, inspection: Inspection) -> dict[str, Any]:
 
 
 async def store(
-    session: AsyncSession, row_id: uuid.UUID, data: bytes | None, add: Callable[[], None]
+    session: AsyncSession,
+    row: OrderCreative | CreativeReplacement,
+    data: bytes | None,
+    add: Callable[[], None],
 ) -> None:
-    """Saves the bytes under ``row_id``, then commits the row ``add()`` attached; a failed
-    commit removes the bytes again."""
+    """Save the bytes before committing their metadata."""
+    saved = []
     if data is not None:
-        await storage.save(row_id, data)
+        row.r2_key = await private_files.save(
+            row.id, data, row.filename or "attachment", row.content_type
+        )
+        saved.append((row.id, row.r2_key))
     try:
         add()
-        await session.commit()
+        await session.flush()
     except Exception:
         await session.rollback()
-        if data is not None:
-            await storage.remove(row_id)
+        await private_files.discard(saved)
         raise
+    # If the acknowledgement is lost, PostgreSQL may already reference the object.
+    await session.commit()
 
 
 async def upload_creative(
@@ -162,7 +169,7 @@ async def upload_creative(
         created_at=datetime.now(UTC),
         **content(upload, inspection),
     )
-    await store(session, creative.id, upload.data, lambda: order.creatives.append(creative))
+    await store(session, creative, upload.data, lambda: order.creatives.append(creative))
     return inspection
 
 

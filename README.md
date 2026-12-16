@@ -33,6 +33,9 @@ inside the containers. Compose uses local development defaults; optional overrid
 are documented in `.env.example`. PostgreSQL 18 and Redis run on the internal
 Compose network; the backend applies database migrations on start.
 
+For a separate deployment with Caddy, HTTPS and real-time chat over WSS,
+see [Production HTTPS and local TLS](docs/architecture.md#production-https).
+
 ## Demo data
 
 With the development stack running, fill PostgreSQL with eight verified demo accounts
@@ -88,7 +91,15 @@ database uses its demo administrator instead. Staff sign in on the web and land 
 **Reports**. Moderators can open the staff panel at `/staff`, and administrators can
 also open the administration pages. See [story #52](docs/story-052.md).
 
+## Protected file storage
+
+See [private file storage](docs/private-file-storage.md) for Cloudflare R2 setup,
+signed downloads, retention and a local PowerShell verification drill.
+
 ## Scheduled jobs
+
+PostgreSQL backups run daily in the Compose backup service. See
+[backup, retention and restore drill](docs/backup-restore.md) for operation and verification.
 
 The jobs run once per invocation and are intended for cron. They cover the order timeouts
 (FR-048–FR-050, FR-132) and listing expiry (FR-021–FR-023):

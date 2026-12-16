@@ -9,6 +9,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload, un
 
 from adify_api.chats.attachments import ChatAttachment, ChatAttachmentResponse
 from adify_api.chats.models import Chat
+from adify_api.core import private_files
+from adify_api.core.config import get_settings
 from adify_api.core.db import Base
 
 
@@ -135,7 +137,22 @@ async def send_message(
         created_at=datetime.now(UTC),
         attachments=attachments or [],
     )
-    session.add(message)
+    saved: list[tuple[uuid.UUID, str | None]] = []
+    try:
+        if get_settings().r2_bucket:
+            for attachment in message.attachments:
+                assert attachment.payload is not None
+                attachment.r2_key = await private_files.save(
+                    attachment.id, attachment.payload, attachment.filename, attachment.content_type
+                )
+                saved.append((attachment.id, attachment.r2_key))
+                attachment.payload = None
+        session.add(message)
+        await session.flush()
+    except Exception:
+        await session.rollback()
+        await private_files.discard(saved)
+        raise
     await session.commit()
     return MessageResponse.model_validate(message)
 

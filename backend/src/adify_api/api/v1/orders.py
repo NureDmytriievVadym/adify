@@ -3,16 +3,16 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.accounts.schemas import ErrorResponse
 from adify_api.api.v1.chats import http_error as chat_http_error
+from adify_api.api.v1.file_downloads import order_file_download
 from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount, require_participant_account
 from adify_api.chats import service as chats
 from adify_api.chats.service import ChatError
-from adify_api.core import storage
 from adify_api.core.config import get_settings
 from adify_api.core.db import get_session
 from adify_api.orders import (
@@ -411,18 +411,13 @@ async def download_evidence_file(
     file_id: uuid.UUID,
     account: CurrentAccount,
     session: SessionDep,
-) -> FileResponse:
+) -> Response:
     """An evidence file for the two order participants only."""
     try:
         order = await service.get_order(session, order_id, account)
         attachment = work.evidence_file(order, evidence_id, file_id)
     except OrderError as error:
         raise http_error(error) from None
-    path = storage.path_of(attachment.id)
-    if not path.is_file():
-        raise http_error(
-            OrderError(404, "evidence_file_missing", "This file is no longer available.")
-        )
     inline = attachment.content_type in {
         "image/jpeg",
         "image/png",
@@ -430,13 +425,18 @@ async def download_evidence_file(
         "image/webp",
         "application/pdf",
     }
-    return FileResponse(
-        path,
-        media_type=attachment.content_type,
-        filename=attachment.filename,
-        content_disposition_type="inline" if inline else "attachment",
-        headers={"X-Content-Type-Options": "nosniff"},
+    file = order_file_download(
+        attachment.id,
+        attachment.r2_key,
+        attachment.filename,
+        attachment.content_type,
+        inline=inline,
     )
+    if file is None:
+        raise http_error(
+            OrderError(404, "evidence_file_missing", "This file is no longer available.")
+        )
+    return file
 
 
 @router.post(
@@ -486,25 +486,21 @@ async def upload_creative(
 )
 async def download_creative_file(
     order_id: uuid.UUID, creative_id: uuid.UUID, account: CurrentAccount, session: SessionDep
-) -> FileResponse:
+) -> Response:
     """A creative file for the two order participants only."""
     try:
         order = await service.get_order(session, order_id, account)
         creative = creative_upload.creative_file(order, creative_id)
     except OrderError as error:
         raise http_error(error) from None
-    path = storage.path_of(creative.id)
-    if not path.is_file():
+    file = order_file_download(
+        creative.id, creative.r2_key, creative.filename, creative.content_type
+    )
+    if file is None:
         raise http_error(
             OrderError(404, "creative_file_missing", "This file is no longer available.")
         )
-    return FileResponse(
-        path,
-        media_type=creative.content_type,
-        filename=creative.filename,
-        content_disposition_type="attachment",
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    return file
 
 
 REPLACEMENT_ERRORS = ERRORS | {
@@ -601,22 +597,18 @@ async def decline_creative_replacement(
 )
 async def download_creative_replacement_file(
     order_id: uuid.UUID, replacement_id: uuid.UUID, account: CurrentAccount, session: SessionDep
-) -> FileResponse:
+) -> Response:
     """The proposed file of a replacement request, for the two order participants only."""
     try:
         order = await service.get_order(session, order_id, account)
         replacement = creative_replacement.replacement_file(order, replacement_id)
     except OrderError as error:
         raise http_error(error) from None
-    path = storage.path_of(replacement.id)
-    if not path.is_file():
+    file = order_file_download(
+        replacement.id, replacement.r2_key, replacement.filename, replacement.content_type
+    )
+    if file is None:
         raise http_error(
             OrderError(404, "creative_file_missing", "This file is no longer available.")
         )
-    return FileResponse(
-        path,
-        media_type=replacement.content_type,
-        filename=replacement.filename,
-        content_disposition_type="attachment",
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    return file

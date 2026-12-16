@@ -41,7 +41,7 @@ Another user's website answers 404. Staff accounts cannot connect websites.
 
 ## Persistence
 
-Migration `0044` adds `connected_websites`: domain, token (unique), token expiry, status,
+Migration `0045` adds `connected_websites`: domain, token (unique), token expiry, status,
 verification time, and the last check's time and result. Rows go with their account.
 
 ## Test DNS zone

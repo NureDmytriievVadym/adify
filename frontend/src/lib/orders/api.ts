@@ -1,4 +1,5 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
+import { fetchPrivateFile } from '#lib/files/private.ts';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { PlacementPreset } from '#lib/catalog/categories.svelte.ts';
 import { formatSize, type ListingType, type Spec } from '#lib/listings/api.ts';
@@ -457,11 +458,9 @@ export async function downloadOrderFile(file: {
   filename: string;
 }): Promise<OrderResult<null>> {
   try {
-    const response = await fetch(`${PUBLIC_API_BASE_URL}${file.url}`, {
-      headers: { Authorization: `Bearer ${session.accessToken}` },
-    });
-    if (!response.ok) return { ok: false, message: 'The file could not be downloaded.' };
-    const url = URL.createObjectURL(await response.blob());
+    const blob = await fetchPrivateFile(`${PUBLIC_API_BASE_URL}${file.url}`);
+    if (!blob) return { ok: false, message: 'The file could not be downloaded.' };
+    const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = file.filename;

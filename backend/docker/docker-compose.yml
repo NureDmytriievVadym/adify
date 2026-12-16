@@ -11,6 +11,7 @@ services:
       # every API response (listings included) is blocked by CORS although the API sent it.
       ADIFY_CORS_ORIGINS: '["http://localhost:${WEB_PORT:-5173}","http://127.0.0.1:${WEB_PORT:-5173}"]'
       ADIFY_WEB_BASE_URL: http://localhost:${WEB_PORT:-5173}
+      ADIFY_REFRESH_COOKIE_NAME: ${ADIFY_REFRESH_COOKIE_NAME:-adify_refresh}
       # Mailpit catches every email and dev SMS; set these in .env to send through Gmail.
       ADIFY_SMTP_HOST: ${ADIFY_SMTP_HOST:-mailpit}
       ADIFY_SMTP_PORT: ${ADIFY_SMTP_PORT:-1025}
@@ -28,6 +29,12 @@ services:
       # with ClamAV. An empty host uses the built-in EICAR check only.
       ADIFY_CLAMAV_HOST: ${ADIFY_CLAMAV_HOST:-}
       ADIFY_CLAMAV_PORT: ${ADIFY_CLAMAV_PORT:-3310}
+      ADIFY_R2_ENDPOINT_URL: ${ADIFY_R2_ENDPOINT_URL:-}
+      ADIFY_R2_PUBLIC_ENDPOINT_URL: ${ADIFY_R2_PUBLIC_ENDPOINT_URL:-}
+      ADIFY_R2_BUCKET: ${ADIFY_R2_BUCKET:-}
+      ADIFY_R2_ACCESS_KEY_ID: ${ADIFY_R2_ACCESS_KEY_ID:-}
+      ADIFY_R2_SECRET_ACCESS_KEY: ${ADIFY_R2_SECRET_ACCESS_KEY:-}
+      ADIFY_R2_SIGNED_URL_TTL_SECONDS: ${ADIFY_R2_SIGNED_URL_TTL_SECONDS:-120}
       # SW-007 demo: .example and .test lookups go to the dev DNS zone; real domains use
       # normal DNS. An explicitly empty value sends every lookup to normal DNS.
       ADIFY_DNS_TEST_NAMESERVER: ${ADIFY_DNS_TEST_NAMESERVER-dns-zone:5353}
@@ -165,6 +172,24 @@ services:
     ports:
       - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
 
+  backup:
+    build:
+      context: ../../deploy/backup
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-adify}
+      PGUSER: ${POSTGRES_USER:-adify}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-adify-local-only}
+      ADIFY_BACKUP_TIME_UTC: ${ADIFY_BACKUP_TIME_UTC:-03:00}
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - postgres_backups:/backups
+    tmpfs: [/var/lib/postgresql]
+    init: true
+    restart: unless-stopped
+
   redis:
     image: redis:8-bookworm
     command: ['redis-server', '--appendonly', 'yes']
@@ -189,5 +214,6 @@ services:
 volumes:
   uploads_data:
   postgres_data:
+  postgres_backups:
   redis_data:
   clamav_data:
