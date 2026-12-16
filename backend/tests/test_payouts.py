@@ -23,6 +23,7 @@ pytestmark = pytest.mark.anyio
 # Valid Ukrainian IBANs: UA, check digits, bank code, and account number.
 IBAN = "UA573220010000026007233566001"
 OTHER_IBAN = "UA223052990000026001234567890"
+SECOND_PROVIDER_IBAN = "UA303220010000026007233566002"
 WRONG_CHECK_DIGIT = "UA583220010000026007233566001"
 
 
@@ -150,18 +151,58 @@ async def test_a_payout_waits_for_the_iban_and_is_scheduled_once_saved(
     assert scheduled["scheduled_for"] == payout_date(datetime.now(UTC)).isoformat()
 
 
-async def test_a_scheduled_payout_follows_a_changed_iban(
-    client: AsyncClient, mono, customer, provider
+async def test_a_changed_iban_only_updates_the_providers_own_account_and_payout(
+    client: AsyncClient, mono, customer, provider, sessionmaker
 ):
-    await save_iban(client, provider, IBAN)
+    another_provider = await sign_up(
+        client, sessionmaker, "provider", "other@example.com", "+380673333333"
+    )
+    saved = await save_iban(client, provider, IBAN)
+    other_saved = await save_iban(client, another_provider, SECOND_PROVIDER_IBAN)
+    assert saved.status_code == other_saved.status_code == 200
+    provider_id = saved.json()["id"]
+    other_provider_id = other_saved.json()["id"]
     order = await complete(client, mono, customer, provider)
+    other_order = await complete(client, mono, customer, another_provider)
     before = (await get_order(client, order, provider))["payout"]
+    other_before = (await get_order(client, other_order, another_provider))["payout"]
 
-    await save_iban(client, provider, OTHER_IBAN)
+    updated = await save_iban(client, provider, OTHER_IBAN)
+    assert updated.status_code == 200
+    assert updated.json()["payout_iban"] == OTHER_IBAN
+
+    denied = await client.put(
+        "/api/v1/accounts/me/payout-iban",
+        json={"iban": IBAN, "provider_id": provider_id},
+        headers=another_provider,
+    )
+    assert (denied.status_code, error_type(denied)) == (422, "extra_forbidden")
+    assert denied.json()["detail"][0]["loc"] == ["body", "provider_id"]
+    assert IBAN not in denied.text and OTHER_IBAN not in denied.text
+
+    public = await client.get(f"/api/v1/accounts/{provider_id}/public", headers=another_provider)
+    assert public.status_code == 200
+    assert public.json()["id"] == provider_id
+    assert {"payout_iban", "payout"}.isdisjoint(public.json())
+    assert OTHER_IBAN not in public.text
+    private_order = await client.get(f"/api/v1/orders/{order}", headers=another_provider)
+    assert (private_order.status_code, error_type(private_order)) == (403, "not_order_participant")
+    assert set(private_order.json()) == {"detail"}
+    assert OTHER_IBAN not in private_order.text
+
+    for headers, account_id, iban in (
+        (provider, provider_id, OTHER_IBAN),
+        (another_provider, other_provider_id, SECOND_PROVIDER_IBAN),
+    ):
+        me = await client.get("/api/v1/accounts/me", headers=headers)
+        assert me.status_code == 200
+        assert (me.json()["id"], me.json()["payout_iban"]) == (account_id, iban)
     after = (await get_order(client, order, provider))["payout"]
-
-    assert after["iban"] == "UA22 •••• 7890"
-    assert after["scheduled_for"] == before["scheduled_for"]
+    assert after == before | {"iban": "UA22 •••• 7890"}
+    assert (await get_order(client, other_order, another_provider))["payout"] == other_before
+    assert other_before["iban"] == "UA30 •••• 6002"
+    assert len(mono.invoices) == len(mono.finalized) == 2
+    assert mono.cancel_requests == mono.removed == []
 
 
 async def test_automatic_completion_schedules_the_payout(
