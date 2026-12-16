@@ -55,6 +55,9 @@ jobs:
       - run: docker compose config --quiet
       - run: docker compose up --build --wait --wait-timeout 180
       - run: curl --fail http://localhost:5173/ && curl --fail http://localhost:8000/api/v1/health
+      - name: PostgreSQL backup and restore drill
+        shell: pwsh
+        run: ./deploy/backup/drill.ps1
       - if: failure()
         run: docker compose logs
       - if: always()

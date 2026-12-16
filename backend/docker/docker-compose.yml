@@ -130,6 +130,24 @@ services:
     ports:
       - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
 
+  backup:
+    build:
+      context: ../../deploy/backup
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-adify}
+      PGUSER: ${POSTGRES_USER:-adify}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-adify-local-only}
+      ADIFY_BACKUP_TIME_UTC: ${ADIFY_BACKUP_TIME_UTC:-03:00}
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - postgres_backups:/backups
+    tmpfs: [/var/lib/postgresql]
+    init: true
+    restart: unless-stopped
+
   redis:
     image: redis:8-bookworm
     command: ['redis-server', '--appendonly', 'yes']
@@ -154,5 +172,6 @@ services:
 volumes:
   uploads_data:
   postgres_data:
+  postgres_backups:
   redis_data:
   clamav_data:

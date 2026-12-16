@@ -107,6 +107,25 @@ services:
       retries: 12
     restart: unless-stopped
 
+  backup:
+    build:
+      context: ./backup
+    environment:
+      PGHOST: postgres
+      PGDATABASE: adify
+      PGUSER: adify
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      ADIFY_BACKUP_TIME_UTC: ${ADIFY_BACKUP_TIME_UTC:-03:00}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [database]
+    volumes:
+      - postgres_backups:/backups
+    tmpfs: [/var/lib/postgresql]
+    init: true
+    restart: unless-stopped
+
 networks:
   edge:
     ipam:
@@ -118,6 +137,7 @@ networks:
 
 volumes:
   postgres_data:
+  postgres_backups:
   uploads_data:
   caddy_data:
   caddy_config:

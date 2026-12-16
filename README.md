@@ -92,6 +92,9 @@ also open the administration pages. See [story #52](docs/story-052.md).
 
 ## Scheduled jobs
 
+PostgreSQL backups run daily in the Compose backup service. See
+[backup, retention and restore drill](docs/backup-restore.md) for operation and verification.
+
 The jobs run once per invocation and are intended for cron. They cover the order timeouts
 (FR-048–FR-050, FR-132) and listing expiry (FR-021–FR-023):
 

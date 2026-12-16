@@ -66,6 +66,10 @@ browsers nor a bind mount. CI starts the same stack without watch. Production
 images are not defined yet; they belong to deployment work. Local Compose traffic
 is HTTP. No external services are needed for the preview.
 
+The development and deployment Compose stacks use the same PostgreSQL backup
+job and restore drill. See [backup and recovery](backup-restore.md) for scheduling,
+retention and ownership of files outside the database.
+
 ## Production HTTPS
 
 [`deploy/compose.yml`](../deploy/compose.yml) runs the web, API, PostgreSQL and Caddy.
