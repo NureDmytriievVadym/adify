@@ -97,7 +97,12 @@ async def refresh(
         account, refresh_token = await rotate_refresh_token(session, data.refresh_token or cookie)
     except AuthError as error:
         response = _error(error)
-        response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
+        response.delete_cookie(
+            REFRESH_COOKIE,
+            path=REFRESH_COOKIE_PATH,
+            secure=get_settings().refresh_cookie_secure,
+            httponly=True,
+        )
         return response
     return _tokens(account, refresh_token, data.token_delivery)
 
@@ -109,7 +114,12 @@ async def sign_out_session(
     """Revoke the refresh token; access tokens expire on their own within minutes."""
     await sign_out(session, (data.refresh_token if data else None) or cookie)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
+    response.delete_cookie(
+        REFRESH_COOKIE,
+        path=REFRESH_COOKIE_PATH,
+        secure=get_settings().refresh_cookie_secure,
+        httponly=True,
+    )
     return response
 
 

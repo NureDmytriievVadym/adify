@@ -2,7 +2,17 @@ import uuid
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
@@ -11,6 +21,7 @@ from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount, require
 from adify_api.chats import messages
 from adify_api.chats.attachments import ChatAttachment, prepare_attachments
 from adify_api.chats.messages import MessageCreate, MessageResponse, MessagesRead, MessageText
+from adify_api.chats.realtime import notify_chat
 from adify_api.chats.service import ChatError, get_chat
 from adify_api.core.db import get_session
 
@@ -44,10 +55,17 @@ async def mark_messages_read(
 
 @router.post("/chats/{chat_id}/messages", status_code=status.HTTP_201_CREATED, responses=ERRORS)
 async def send_message(
-    chat_id: uuid.UUID, data: MessageCreate, account: VerifiedAccount, session: SessionDep
+    chat_id: uuid.UUID,
+    data: MessageCreate,
+    account: VerifiedAccount,
+    session: SessionDep,
+    request: Request,
+    background: BackgroundTasks,
 ) -> MessageResponse:
     await require_participant(session, chat_id, account)
-    return await messages.send_message(session, chat_id, account.id, data.text)
+    message = await messages.send_message(session, chat_id, account.id, data.text)
+    background.add_task(notify_chat, request.app.state.chat_socket, chat_id)
+    return message
 
 
 @router.post(
@@ -59,6 +77,8 @@ async def send_message_with_attachments(
     chat_id: uuid.UUID,
     account: VerifiedAccount,
     session: SessionDep,
+    request: Request,
+    background: BackgroundTasks,
     files: Annotated[list[UploadFile], File()],
     text: Annotated[MessageText, Form()] = "",
 ) -> MessageResponse:
@@ -67,7 +87,9 @@ async def send_message_with_attachments(
         attachments = await prepare_attachments(files)
     except ChatError as error:
         raise http_error(error) from None
-    return await messages.send_message(session, chat_id, account.id, text, attachments)
+    message = await messages.send_message(session, chat_id, account.id, text, attachments)
+    background.add_task(notify_chat, request.app.state.chat_socket, chat_id)
+    return message
 
 
 @router.get("/chats/{chat_id}/attachments/{attachment_id}", responses=ERRORS)

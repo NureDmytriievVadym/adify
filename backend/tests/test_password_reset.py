@@ -65,6 +65,12 @@ async def test_reset_replaces_password_and_link_works_once(client, outbox):
     assert again.json()["detail"][0]["msg"].startswith("This link has expired or has already")
 
 
+async def test_reset_email_uses_the_configured_https_web_origin(client, outbox, monkeypatch):
+    monkeypatch.setattr(get_settings(), "web_base_url", "https://web.example.test")
+    assert (await client.post(REQUEST, json={"email": EMAIL})).status_code == 202
+    assert "https://web.example.test/reset-password?token=" in outbox[-1].get_content()
+
+
 async def test_reset_signs_out_every_session(client, outbox, sessionmaker):
     signed_in = await client.post(SIGN_IN, json={"email": EMAIL, "password": OLD})
     refresh = signed_in.json()["refresh_token"] or signed_in.cookies["adify_refresh"]

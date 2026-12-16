@@ -32,6 +32,9 @@ inside the containers. Compose uses local development defaults; optional overrid
 are documented in `.env.example`. PostgreSQL 18 and Redis run on the internal
 Compose network; the backend applies database migrations on start.
 
+For a separate deployment with Caddy, HTTPS and real-time chat over WSS,
+see [Production HTTPS and local TLS](docs/architecture.md#production-https).
+
 ## Demo data
 
 With the development stack running, fill PostgreSQL with eight verified demo accounts

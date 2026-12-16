@@ -1,17 +1,45 @@
 from functools import lru_cache
+from typing import Literal, Self
 
+from pydantic import AnyHttpUrl, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEVELOPMENT_JWT_SECRET = "adify-local-only-jwt-secret-change-me"
+
+
+def _https_origin(value: str, setting: str) -> str:
+    message = f"{setting} must be an HTTPS origin with an explicit host."
+    try:
+        url = AnyHttpUrl(value)
+    except ValidationError:
+        raise ValueError(message) from None
+    if (
+        url.scheme != "https"
+        or not url.host
+        or "*" in url.host
+        or url.port == 0
+        or url.username is not None
+        or url.password is not None
+        or url.path not in (None, "/")
+        or url.query is not None
+        or url.fragment is not None
+    ):
+        raise ValueError(message)
+    return str(url).rstrip("/")
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ADIFY_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="ADIFY_", extra="ignore", hide_input_in_errors=True
+    )
 
     app_name: str = "Adify API"
+    environment: Literal["development", "production"] = "development"
     debug: bool = False
     database_url: str = "postgresql+psycopg://adify:adify-local-only@localhost:5432/adify"
     cors_origins: list[str] = ["http://localhost:5173"]
     # Local development only; every deployed environment must set its own secret.
-    jwt_secret: str = "adify-local-only-jwt-secret-change-me"
+    jwt_secret: str = DEVELOPMENT_JWT_SECRET
     access_token_minutes: int = 15
     refresh_token_days: int = 30
     refresh_cookie_secure: bool = False
@@ -60,6 +88,22 @@ class Settings(BaseSettings):
     api_public_url: str = ""
     # Order timeouts and the commission are platform settings an administrator changes
     # without a deployment (FR-113, adify_api.platform_settings).
+
+    @model_validator(mode="after")
+    def enforce_production_transport(self) -> Self:
+        if self.environment == "production":
+            self.web_base_url = _https_origin(self.web_base_url, "ADIFY_WEB_BASE_URL")
+            self.api_public_url = _https_origin(self.api_public_url, "ADIFY_API_PUBLIC_URL")
+            self.mono_api_url = _https_origin(self.mono_api_url, "ADIFY_MONO_API_URL")
+            self.cors_origins = [
+                _https_origin(origin, "ADIFY_CORS_ORIGINS") for origin in self.cors_origins
+            ]
+            if self.web_base_url not in self.cors_origins:
+                raise ValueError("ADIFY_CORS_ORIGINS must include ADIFY_WEB_BASE_URL.")
+            if not self.jwt_secret.strip() or self.jwt_secret == DEVELOPMENT_JWT_SECRET:
+                raise ValueError("Set a deployment secret with ADIFY_JWT_SECRET.")
+            self.refresh_cookie_secure = True
+        return self
 
 
 @lru_cache

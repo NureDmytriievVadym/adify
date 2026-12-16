@@ -33,14 +33,16 @@ refresh token in an HttpOnly `adify_refresh` cookie scoped to `/api/v1/auth`;
 native clients request it in the response body. `ADIFY_JWT_SECRET` must be set
 outside local development.
 
-Future web and Android data flows must use the shared FastAPI REST API over HTTPS
-and Socket.IO over WSS. Both clients must stay independent of PostgreSQL, Redis,
+Production web and Android data flows use the shared FastAPI REST API over HTTPS.
+Chat uses Socket.IO over WSS in production to notify participants of new messages.
+Sending, attachment access and history use the existing authorized REST routes.
+The browser reconciles chat history using REST after reconnecting and periodically.
+Both clients must stay independent of PostgreSQL, Redis,
 Mono, and storage credentials. Future contracts should be derived from FastAPI's
 OpenAPI schema rather than maintaining duplicate handwritten schema definitions.
 Do not add a second business API in SvelteKit route handlers.
 
-Further domain packages, JWT/session management, Socket.IO, and integrations will
-be introduced with their stories. Time-based listing expiry is already in
+Time-based listing expiry is already in
 `adify_api.jobs` and runs once per cron invocation (see [story #15](story-015.md)).
 The current `/api/v1/health` route reports liveness, not dependency readiness.
 Introduce a separate readiness check when the application acquires mandatory
@@ -62,9 +64,63 @@ PostgreSQL, and Redis use named volumes, not host paths. `just e2e` builds a
 separate Playwright image with source baked in, so tests need neither host
 browsers nor a bind mount. CI starts the same stack without watch. Production
 images are not defined yet; they belong to deployment work. Local Compose traffic
-is HTTP; production TLS termination, deployment secrets, backup automation,
-runtime monitoring, and deployment workflows belong to infrastructure and
-operational work. No external services are needed for the preview.
+is HTTP. No external services are needed for the preview.
+
+## Production HTTPS
+
+[`deploy/compose.yml`](../deploy/compose.yml) runs the web, API, PostgreSQL and Caddy.
+Only Caddy publishes ports. It redirects HTTP with `308`, terminates TLS and
+routes `/api/v1/*` and `/socket.io/*` to FastAPI under the same origin as the web.
+It preserves the public `Host` and supplies the forwarded IP and scheme. Uvicorn
+trusts only Caddy's configured IP. If the default Docker subnet conflicts with
+an existing network, set `ADIFY_PROXY_SUBNET`, `ADIFY_PROXY_DYNAMIC_RANGE` and
+`ADIFY_PROXY_IP`. Keep Caddy's static IP inside the subnet and outside its dynamic range.
+
+The Compose file sets the web and API origins, exact CORS origin, fixed Node
+adapter origin and production mode. The auth cookie is `Secure; HttpOnly; SameSite=Lax`.
+Reset links and Mono return URLs use the configured origin. Mono callbacks use
+`/api/v1/payments/mono/webhook` on the same origin. Configure SMTP and Mono credentials
+in the deployment environment when enabling those integrations.
+
+Socket.IO accepts the current access token and chat ID in the authentication
+packet. Both the connection and subsequent notifications require an active
+participant. The server sends an update signal only, then the browser loads the
+messages through REST. The deployment runs one API worker so all chat sockets
+and broadcasts share a process. Multiple API workers or replicas require a
+shared Socket.IO message manager.
+
+### Local HTTPS and WSS
+
+Set `ADIFY_JWT_SECRET` and a URL-safe `POSTGRES_PASSWORD` in an environment file
+outside the repository. Add `ADIFY_HTTP_PORT=8080`, `ADIFY_HTTPS_PORT=8443` and
+`ADIFY_PUBLIC_ORIGIN=https://localhost:8443`. The defaults bind Caddy to loopback
+and use its local CA. Start the stack and export the public CA certificate:
+
+```sh
+docker compose --env-file /path/to/tls.env -f deploy/compose.yml up --build -d --wait
+docker compose --env-file /path/to/tls.env -f deploy/compose.yml cp caddy:/data/caddy/pki/authorities/local/root.crt /path/to/adify-local-ca.crt
+curl --cacert /path/to/adify-local-ca.crt https://localhost:8443/api/v1/health
+```
+
+Keep the exported CA outside the repository and trust it in a test browser.
+For a fresh local database, run `python -m adify_api.seed` inside the backend
+with `ADIFY_ALLOW_SEED=true`. Open the same seeded conversation as its two
+participants, send a message and check for a `wss://` connection and an update
+frame in the recipient's Network tab. The root Compose file still serves local
+development over HTTP with separate volumes and services.
+
+### Public deployment
+
+Set `ADIFY_SITE_HOST` to the DNS name, `ADIFY_PUBLIC_ORIGIN` to its HTTPS origin,
+`ADIFY_BIND_ADDRESS` to the host's intended listener address and use ports 80
+and 443. Leave `ADIFY_TLS_DIRECTIVE` explicitly empty for Caddy's automatic
+public certificates. For a pre-issued certificate, set it to
+`tls /certs/fullchain.pem /certs/privkey.pem` and mount those files read-only
+into Caddy with a deployment override that lives outside the repository.
+Store the JWT and database secrets outside source control. Make ports 80 and 443
+reachable for public TLS and keep the app and database ports private. Verify
+HTTP redirection, certificates, cookie rotation, chat WSS and signed Mono
+callback delivery on the public deployment.
 
 ## UI extension
 

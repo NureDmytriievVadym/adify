@@ -164,12 +164,14 @@ async def test_the_webhook_url_uses_the_public_api_url(
     client: AsyncClient, mono, customer, order, monkeypatch
 ):
     monkeypatch.setattr(get_settings(), "api_public_url", "https://api.adify.example/")
+    monkeypatch.setattr(get_settings(), "web_base_url", "https://web.example.test")
 
     await client.post(f"/api/v1/orders/{order}/payment", headers=customer)
 
     assert mono.invoices[0]["webhook_url"] == (
         "https://api.adify.example/api/v1/payments/mono/webhook"
     )
+    assert mono.invoices[0]["redirect_url"].startswith("https://web.example.test/orders/")
 
 
 async def test_paying_again_reuses_the_open_invoice(client: AsyncClient, mono, customer, order):

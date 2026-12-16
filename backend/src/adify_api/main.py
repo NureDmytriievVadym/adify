@@ -1,13 +1,18 @@
+import socketio
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import AnyHttpUrl
 
 from adify_api.api.v1.accounts import register
 from adify_api.api.v1.auth import confirm_reset, sign_in_with_password
 from adify_api.api.v1.router import router
 from adify_api.api.v1.staff import create_staff
+from adify_api.chats.realtime import create_chat_socket
 from adify_api.core.config import get_settings
 
 PASSWORD_ENDPOINTS = (register, sign_in_with_password, confirm_reset, create_staff)
@@ -37,8 +42,18 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    if settings.environment == "production":
+        app.add_middleware(HTTPSRedirectMiddleware)
+        # Validate Host before it can be used to construct a redirect.
+        app.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=[AnyHttpUrl(settings.api_public_url).host],
+            www_redirect=False,
+        )
     app.add_exception_handler(RequestValidationError, validation_error)
     app.include_router(router)
+    app.state.chat_socket = create_chat_socket(settings)
+    app.mount("/socket.io", socketio.ASGIApp(app.state.chat_socket, socketio_path=None))
     return app
 
 
