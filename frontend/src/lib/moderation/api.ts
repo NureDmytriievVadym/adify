@@ -1,4 +1,5 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
+import { fetchPrivateFile } from '#lib/files/private.ts';
 import type { Account } from '#lib/accounts/registration.ts';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { ChatMessage } from '#lib/chats/messages.ts';
@@ -151,11 +152,10 @@ export async function fetchReportedAttachment(
   signal?: AbortSignal,
 ) {
   try {
-    const response = await fetch(
+    return await fetchPrivateFile(
       `${moderationUrl}/reports/${encodeURIComponent(reportId)}/chat/attachments/${encodeURIComponent(attachmentId)}`,
-      { headers: authorization(), signal },
+      signal,
     );
-    return response.ok ? await response.blob() : null;
   } catch {
     return null;
   }

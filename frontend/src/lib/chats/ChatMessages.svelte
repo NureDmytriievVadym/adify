@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { io } from 'socket.io-client';
+  import { PUBLIC_API_BASE_URL } from '$app/env/public';
   import { session } from '#lib/accounts/session.svelte.ts';
   import ReportButton from '#lib/reports/ReportButton.svelte';
   import type { Chat } from './api.ts';
@@ -20,6 +22,7 @@
   let history = $state<HTMLDivElement>();
   let historyContent: HTMLDivElement;
   let followingLatest = true;
+  let reloadMessages = $state<() => Promise<void>>();
   let markVisibleMessages = () => {};
   const messageTime = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' });
 
@@ -44,6 +47,22 @@
     scrollToLatest();
     return null;
   }
+
+  $effect(() => {
+    const token = session.accessToken;
+    const reload = reloadMessages;
+    if (!token || !reload) return;
+    const socket = io(PUBLIC_API_BASE_URL, {
+      transports: ['websocket'],
+      auth: { token, chat_id: chat.id },
+    });
+    socket.on('connect', reload);
+    socket.on('chat_changed', reload);
+    return () => {
+      socket.removeAllListeners();
+      socket.disconnect();
+    };
+  });
 
   onMount(() => {
     const resize = new ResizeObserver(() => {
@@ -98,6 +117,7 @@
       }
       markVisibleMessages();
     }
+    reloadMessages = poll;
     const timer = setInterval(poll, 4000);
     document.addEventListener('visibilitychange', poll);
     return () => {

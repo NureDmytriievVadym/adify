@@ -1,5 +1,5 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
-import { session } from '#lib/accounts/session.svelte.ts';
+import { fetchPrivateFile } from '#lib/files/private.ts';
 import type { Order } from '#lib/orders/api.ts';
 
 // FR-125 (ADY-057): how a validated creative is shown, decided by the order's requirements
@@ -46,11 +46,7 @@ export function hasPreview(order: Order, item: PreviewItem): boolean {
 // Creative files need the access token, so they are fetched and shown from memory.
 export async function fetchPreview(url: string, signal: AbortSignal): Promise<Blob | null> {
   try {
-    const response = await fetch(`${PUBLIC_API_BASE_URL}${url}`, {
-      headers: { Authorization: `Bearer ${session.accessToken}` },
-      signal,
-    });
-    return response.ok ? await response.blob() : null;
+    return await fetchPrivateFile(`${PUBLIC_API_BASE_URL}${url}`, signal);
   } catch {
     return null;
   }
