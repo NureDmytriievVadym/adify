@@ -47,3 +47,16 @@ async def reissue_token(
     except service.WebsiteError as error:
         raise http_error(error) from None
     return service.to_response(website)
+
+
+@router.post("/{website_id}/verify", response_model=WebsiteResponse)
+async def verify_website(
+    website_id: uuid.UUID, account: ParticipantAccount, session: SessionDep
+) -> WebsiteResponse:
+    """Check the domain's DNS for the TXT token; ``last_check_result`` says what was found."""
+    try:
+        website = await service.get_website(session, account, website_id)
+        website = await service.verify_website(session, website)
+    except service.WebsiteError as error:
+        raise http_error(error) from None
+    return service.to_response(website)

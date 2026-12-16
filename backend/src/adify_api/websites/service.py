@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
+from adify_api.websites import dns
 from adify_api.websites.models import ConnectedWebsite, WebsiteStatus
 from adify_api.websites.schemas import WebsiteResponse
 
@@ -17,6 +18,8 @@ from adify_api.websites.schemas import WebsiteResponse
 # replaced on request, and an already verified website keeps its status.
 TOKEN_LIFETIME = timedelta(days=7)
 TXT_PREFIX = "adify-site-verification="
+# A repeated click inside this window is refused instead of querying DNS again.
+CHECK_COOLDOWN = timedelta(seconds=10)
 
 _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -144,6 +147,55 @@ async def reissue_token(session: AsyncSession, website: ConnectedWebsite) -> Con
     website.token = _new_token()
     website.token_expires_at = datetime.now(UTC) + TOKEN_LIFETIME
     website.last_check_result = None
+    await session.commit()
+    await session.refresh(website)
+    return website
+
+
+class CheckResult:
+    VERIFIED = "verified"
+    NOT_FOUND = "not_found"
+    UNAVAILABLE = "unavailable"
+
+
+async def verify_website(session: AsyncSession, website: ConnectedWebsite) -> ConnectedWebsite:
+    """Look for the website's token in its domain's TXT records (FR-106, SW-007).
+
+    Only a found record verifies; a missing record and a failed lookup leave it pending.
+    """
+    if website.status == WebsiteStatus.VERIFIED:
+        return website
+    now = datetime.now(UTC)
+    if _aware(website.token_expires_at) <= now:
+        raise WebsiteError(
+            409,
+            "token_expired",
+            "This TXT token has expired. Get a new token and publish it instead.",
+        )
+    last = _aware(website.last_checked_at)
+    if last is not None and now - last < CHECK_COOLDOWN:
+        wait = int((CHECK_COOLDOWN - (now - last)).total_seconds()) + 1
+        raise WebsiteError(
+            429, "check_too_soon", f"Wait {wait} seconds before checking {website.domain} again."
+        )
+    website.last_checked_at = now
+    try:
+        values = await dns.txt_values(website.domain)
+    except dns.DnsUnavailable:
+        website.last_check_result = CheckResult.UNAVAILABLE
+        await session.commit()
+        raise WebsiteError(
+            503,
+            "dns_unavailable",
+            f"DNS for {website.domain} did not answer. Nothing changed; try again in a minute.",
+        ) from None
+    expected = TXT_PREFIX + website.token
+    if any(value.strip() == expected for value in values):
+        website.status = WebsiteStatus.VERIFIED
+        website.verified_at = now
+        website.last_check_result = CheckResult.VERIFIED
+    else:
+        website.last_check_result = CheckResult.NOT_FOUND
     await session.commit()
     await session.refresh(website)
     return website

@@ -1,11 +1,16 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import dns.asyncresolver
+import dns.resolver
+import dns.rrset
 import pytest
 from sqlalchemy import update
 from test_orders import sign_up
 
 from adify_api.accounts.models import Account, AccountRole
+from adify_api.core.config import get_settings
+from adify_api.websites import dns as website_dns
 from adify_api.websites.models import ConnectedWebsite
 from adify_api.websites.service import WebsiteError, normalize_domain
 
@@ -120,3 +125,164 @@ async def test_staff_accounts_cannot_connect_websites(client, sessionmaker, owne
         await session.commit()
     response = await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})
     assert response.status_code == 403
+
+
+@pytest.fixture
+def zone(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    """TXT records by domain, answered instead of real DNS; a missing domain is NXDOMAIN."""
+    records: dict[str, list[str]] = {}
+
+    async def txt_values(domain: str) -> list[str]:
+        if domain in records.get("__down__", []):
+            raise website_dns.DnsUnavailable("timed out")
+        return list(records.get(domain, []))
+
+    monkeypatch.setattr(website_dns, "txt_values", txt_values)
+    return records
+
+
+async def allow_next_check(sessionmaker, site_id: str) -> None:
+    async with sessionmaker() as session:
+        stored = await session.get(ConnectedWebsite, uuid.UUID(site_id))
+        stored.last_checked_at = datetime.now(UTC) - timedelta(minutes=1)
+        await session.commit()
+
+
+async def test_verify_before_publishing_finds_no_record(client, owner, zone):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+    zone["test.example"] = ["v=spf1 -all"]
+    response = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert response.status_code == 200
+    checked = response.json()
+    assert checked["status"] == "pending"
+    assert checked["last_check_result"] == "not_found"
+    assert checked["verified_at"] is None
+    assert checked["last_checked_at"] is not None
+
+
+async def test_the_published_token_verifies_the_domain(client, sessionmaker, owner, zone):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+    await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    await allow_next_check(sessionmaker, site["id"])
+
+    zone["test.example"] = ["v=spf1 -all", f"  {site['txt_record_value']} "]
+    response = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    verified = response.json()
+    assert verified["status"] == "verified"
+    assert verified["last_check_result"] == "verified"
+    assert verified["verified_at"] is not None
+
+    # Verified stays verified: no new lookup, no token replacement.
+    zone["test.example"] = []
+    again = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert again.status_code == 200 and again.json()["status"] == "verified"
+    reissue = await client.post(f"{WEBSITES}/{site['id']}/token", headers=owner)
+    assert reissue.status_code == 409
+
+
+async def test_another_users_token_does_not_verify(client, owner, stranger, zone):
+    mine = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+    theirs = (await client.post(WEBSITES, headers=stranger, json={"domain": "test.example"})).json()
+    zone["test.example"] = [theirs["txt_record_value"]]
+
+    response = await client.post(f"{WEBSITES}/{mine['id']}/verify", headers=owner)
+    assert response.json()["status"] == "pending"
+    response = await client.post(f"{WEBSITES}/{theirs['id']}/verify", headers=stranger)
+    assert response.json()["status"] == "verified"
+
+
+async def test_a_failed_lookup_changes_nothing(client, sessionmaker, owner, zone):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+    zone["test.example"] = [site["txt_record_value"]]
+    zone["__down__"] = ["test.example"]
+
+    response = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert response.status_code == 503
+    assert response.json()["detail"][0]["type"] == "dns_unavailable"
+    listed = (await client.get(WEBSITES, headers=owner)).json()[0]
+    assert listed["status"] == "pending"
+    assert listed["last_check_result"] == "unavailable"
+
+    zone["__down__"] = []
+    await allow_next_check(sessionmaker, site["id"])
+    retried = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert retried.json()["status"] == "verified"
+
+
+async def test_repeated_clicks_wait_for_the_cooldown(client, owner, zone):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+    await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    response = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert response.status_code == 429
+    assert response.json()["detail"][0]["msg"].startswith("Wait ")
+
+
+async def test_an_expired_token_cannot_verify(client, sessionmaker, owner, zone):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+    zone["test.example"] = [site["txt_record_value"]]
+    async with sessionmaker() as session:
+        stored = await session.get(ConnectedWebsite, uuid.UUID(site["id"]))
+        stored.token_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await session.commit()
+    response = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert response.status_code == 409
+    assert response.json()["detail"][0]["type"] == "token_expired"
+
+
+class FakeAnswer:
+    def __init__(self, rrset):
+        self.rrset = rrset
+
+
+@pytest.fixture
+def resolve(monkeypatch: pytest.MonkeyPatch):
+    """Replaces the resolver's network call; returns the resolvers that were asked."""
+    asked: list[dns.asyncresolver.Resolver] = []
+
+    def install(behaviour):
+        async def fake(self, name, rdtype, **kwargs):
+            asked.append(self)
+            return behaviour(name)
+
+        monkeypatch.setattr(dns.asyncresolver.Resolver, "resolve", fake)
+        return asked
+
+    return install
+
+
+def raising(error: type[Exception]):
+    def behaviour(name):
+        raise error()
+
+    return behaviour
+
+
+async def test_txt_strings_of_one_record_are_joined(resolve):
+    rrset = dns.rrset.from_text(
+        "test.example.", 60, "IN", "TXT", '"adify-site-" "verification=ab"', '"v=spf1 -all"'
+    )
+    resolve(lambda name: FakeAnswer(rrset))
+    values = await website_dns.txt_values("test.example")
+    assert sorted(values) == ["adify-site-verification=ab", "v=spf1 -all"]
+
+
+@pytest.mark.parametrize("error", [dns.resolver.NXDOMAIN, dns.resolver.NoAnswer])
+async def test_a_missing_name_or_record_is_no_record(resolve, error):
+    resolve(raising(error))
+    assert await website_dns.txt_values("missing.example") == []
+
+
+@pytest.mark.parametrize("error", [dns.resolver.LifetimeTimeout, dns.resolver.NoNameservers])
+async def test_a_timeout_or_server_failure_is_unavailable(resolve, error):
+    resolve(raising(error))
+    with pytest.raises(website_dns.DnsUnavailable):
+        await website_dns.txt_values("slow.example")
+
+
+async def test_test_zones_go_to_the_dev_nameserver(resolve, monkeypatch):
+    asked = resolve(lambda name: FakeAnswer(None))
+    monkeypatch.setattr(get_settings(), "dns_test_nameserver", "127.0.0.1:5353")
+    assert await website_dns.txt_values("test.example") == []
+    assert asked[-1].nameservers == ["127.0.0.1"] and asked[-1].port == 5353
+    await website_dns.txt_values("example.com")
+    assert asked[-1].nameservers != ["127.0.0.1"]
