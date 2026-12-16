@@ -141,19 +141,24 @@ async def test_refresh_rotates_the_cookie_token(client: AsyncClient):
     assert (replay.status_code, error_type(replay)) == (401, "invalid_refresh_token")
 
 
-async def test_secure_refresh_cookie_is_set_rotated_and_cleared(client, monkeypatch):
+@pytest.mark.parametrize("cookie_name", ["adify_refresh", "__Secure-adify_integration_refresh"])
+async def test_secure_refresh_cookie_is_set_rotated_and_cleared(client, monkeypatch, cookie_name):
     monkeypatch.setattr(get_settings(), "refresh_cookie_secure", True)
+    monkeypatch.setattr(get_settings(), "refresh_cookie_name", cookie_name)
+    client.cookies.set("another_adify_refresh", "other-stand-token")
     sign_in = await client.post(f"https://test{SIGN_IN}", json=CREDENTIALS)
-    old_cookie = client.cookies["adify_refresh"]
+    old_cookie = client.cookies[cookie_name]
     refresh = await client.post(f"https://test{REFRESH}")
-    assert client.cookies["adify_refresh"] != old_cookie
+    assert client.cookies[cookie_name] != old_cookie
     sign_out = await client.post(f"https://test{SIGN_OUT}")
-    assert "adify_refresh" not in client.cookies
+    assert cookie_name not in client.cookies
+    assert client.cookies["another_adify_refresh"] == "other-stand-token"
     absent = await client.post(f"https://test{REFRESH}")
 
     for response, status in ((sign_in, 200), (refresh, 200), (sign_out, 204), (absent, 401)):
         assert response.status_code == status
         cookie = response.headers["set-cookie"]
+        assert cookie.startswith(f"{cookie_name}=")
         assert "Secure" in cookie and "HttpOnly" in cookie and "Path=/api/v1/auth" in cookie
     assert "Max-Age=0" in sign_out.headers["set-cookie"]
     assert "Max-Age=0" in absent.headers["set-cookie"]

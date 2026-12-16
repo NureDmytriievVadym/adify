@@ -45,14 +45,13 @@ logical backup of one database. Recreate PostgreSQL roles and deployment
 credentials separately. The recovery role becomes owner of restored objects
 and deployment-specific grants must be reapplied where needed.
 
-Order evidence, listing files and creatives currently live in `uploads_data`.
-The dump contains their metadata and IDs. Recover their bytes from a matching
-file backup. When R2 is configured, keep a recoverable copy or retained R2
-objects for the keys referenced by the selected database snapshot. Restore those
-objects with the same keys before serving recovered records. Signed URLs are
-generated for current access and do not need to be backed up. R2 storage
-credentials, object lifecycle, retention, and external-copy location are
-deployment policy. This database job does not copy or delete R2 objects.
+Public listing files and legacy order files live in `uploads_data`. Recover their
+bytes from a matching volume backup. Legacy chat attachment bytes are included in
+the database dump. With R2 configured, the dump contains the keys and metadata for
+new protected files. Recover the matching objects with their original keys before
+serving restored records. The PostgreSQL job neither copies nor deletes R2 objects.
+See [private file storage and retention](private-file-storage.md) for recovery and
+deployment details.
 
 ## PowerShell operations
 

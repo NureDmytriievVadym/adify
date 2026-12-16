@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import UploadFile
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ForeignKey, LargeBinary, String
+from sqlalchemy import CheckConstraint, ForeignKey, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from adify_api.chats.service import ChatError
@@ -15,6 +15,9 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 
 class ChatAttachment(Base):
     __tablename__ = "chat_message_attachments"
+    __table_args__ = (
+        CheckConstraint("(payload IS NULL) <> (r2_key IS NULL)", name="one_storage_location"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     message_id: Mapped[uuid.UUID] = mapped_column(
@@ -24,7 +27,10 @@ class ChatAttachment(Base):
     content_type: Mapped[str] = mapped_column(String(100))
     size: Mapped[int] = mapped_column()
     position: Mapped[int] = mapped_column()
-    payload: Mapped[bytes] = mapped_column(LargeBinary, deferred=True, deferred_raiseload=True)
+    payload: Mapped[bytes | None] = mapped_column(
+        LargeBinary, deferred=True, deferred_raiseload=True
+    )
+    r2_key: Mapped[str | None] = mapped_column(String(100))
 
 
 class ChatAttachmentResponse(BaseModel):
@@ -59,6 +65,7 @@ async def prepare_attachments(files: list[UploadFile]) -> list[ChatAttachment]:
             ) from None
         attachments.append(
             ChatAttachment(
+                id=uuid.uuid4(),
                 filename=filename,
                 content_type=storage.sniff_content_type(data) or "application/octet-stream",
                 size=len(data),

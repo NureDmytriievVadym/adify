@@ -14,6 +14,7 @@ from adify_api.api.v1.router import router
 from adify_api.api.v1.staff import create_staff
 from adify_api.chats.realtime import create_chat_socket
 from adify_api.core.config import get_settings
+from adify_api.core.private_files import PrivateStorageUnavailable
 
 PASSWORD_ENDPOINTS = (register, sign_in_with_password, confirm_reset, create_staff)
 
@@ -25,6 +26,21 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
     # A body-level error can carry the entire submitted object, including a valid password.
     detail = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
     return JSONResponse(status_code=422, content={"detail": detail})
+
+
+async def private_storage_error(_request: Request, _exc: PrivateStorageUnavailable) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": [
+                {
+                    "loc": ["body"],
+                    "type": "file_storage_unavailable",
+                    "msg": "File storage is temporarily unavailable. Try again shortly.",
+                }
+            ]
+        },
+    )
 
 
 def create_app() -> FastAPI:
@@ -51,6 +67,7 @@ def create_app() -> FastAPI:
             www_redirect=False,
         )
     app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_exception_handler(PrivateStorageUnavailable, private_storage_error)
     app.include_router(router)
     app.state.chat_socket = create_chat_socket(settings)
     app.mount("/socket.io", socketio.ASGIApp(app.state.chat_socket, socketio_path=None))

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.api.v1.chats import ERRORS, http_error
+from adify_api.api.v1.file_downloads import PRIVATE_HEADERS, signed_download
 from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount, require_participant_account
 from adify_api.chats import messages
 from adify_api.chats.attachments import ChatAttachment, prepare_attachments
@@ -107,13 +108,14 @@ async def download_attachment(
 
 
 def attachment_response(attachment: ChatAttachment) -> Response:
+    if attachment.r2_key is not None:
+        return signed_download(attachment.r2_key)
     filename = quote(attachment.filename, safe="")
     return Response(
         attachment.payload,
         media_type=attachment.content_type,
         headers={
+            **PRIVATE_HEADERS,
             "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
         },
     )

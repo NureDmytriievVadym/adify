@@ -90,6 +90,11 @@ database uses its demo administrator instead. Staff sign in on the web and land 
 **Reports**. Moderators can open the staff panel at `/staff`, and administrators can
 also open the administration pages. See [story #52](docs/story-052.md).
 
+## Protected file storage
+
+See [private file storage](docs/private-file-storage.md) for Cloudflare R2 setup,
+signed downloads, retention and a local PowerShell verification drill.
+
 ## Scheduled jobs
 
 PostgreSQL backups run daily in the Compose backup service. See

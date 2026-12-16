@@ -1,20 +1,22 @@
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, ValidationError, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEVELOPMENT_JWT_SECRET = "adify-local-only-jwt-secret-change-me"
 
 
-def _https_origin(value: str, setting: str) -> str:
-    message = f"{setting} must be an HTTPS origin with an explicit host."
+def _http_origin(value: str, setting: str, *, https_only: bool = True) -> str:
+    schemes = ("https",) if https_only else ("https", "http")
+    protocol = "HTTPS" if https_only else "HTTP(S)"
+    message = f"{setting} must be an {protocol} origin with an explicit host."
     try:
         url = AnyHttpUrl(value)
     except ValidationError:
         raise ValueError(message) from None
     if (
-        url.scheme != "https"
+        url.scheme not in schemes
         or not url.host
         or "*" in url.host
         or url.port == 0
@@ -26,6 +28,10 @@ def _https_origin(value: str, setting: str) -> str:
     ):
         raise ValueError(message)
     return str(url).rstrip("/")
+
+
+def _https_origin(value: str, setting: str) -> str:
+    return _http_origin(value, setting)
 
 
 class Settings(BaseSettings):
@@ -42,10 +48,18 @@ class Settings(BaseSettings):
     jwt_secret: str = DEVELOPMENT_JWT_SECRET
     access_token_minutes: int = 15
     refresh_token_days: int = 30
+    refresh_cookie_name: str = Field(default="adify_refresh", pattern=r"^[a-zA-Z0-9_-]+$")
     refresh_cookie_secure: bool = False
     # Local disk for listing attachments; a deployment should mount durable storage here.
     # Their count and size limits are platform settings (FR-113, adify_api.platform_settings).
     storage_dir: str = "storage"
+    r2_endpoint_url: str = ""
+    # A different host is useful for the Docker S3 test server's browser-facing port.
+    r2_public_endpoint_url: str = ""
+    r2_bucket: str = ""
+    r2_access_key_id: SecretStr = SecretStr("")
+    r2_secret_access_key: SecretStr = SecretStr("")
+    r2_signed_url_ttl_seconds: int = Field(default=120, ge=1, le=900)
     # The create form and demo data start with this many days; the owner chooses the
     # actual FR-021 expiry date.
     listing_lifetime_days: int = 30
@@ -103,6 +117,29 @@ class Settings(BaseSettings):
             if not self.jwt_secret.strip() or self.jwt_secret == DEVELOPMENT_JWT_SECRET:
                 raise ValueError("Set a deployment secret with ADIFY_JWT_SECRET.")
             self.refresh_cookie_secure = True
+        return self
+
+    @model_validator(mode="after")
+    def configure_r2(self) -> Self:
+        required = (
+            self.r2_endpoint_url,
+            self.r2_bucket,
+            self.r2_access_key_id.get_secret_value(),
+            self.r2_secret_access_key.get_secret_value(),
+        )
+        if any(required) or self.r2_public_endpoint_url:
+            if not all(required):
+                raise ValueError("Set the R2 endpoint, bucket, and both access keys together.")
+            https_only = self.environment == "production"
+            self.r2_endpoint_url = _http_origin(
+                self.r2_endpoint_url, "ADIFY_R2_ENDPOINT_URL", https_only=https_only
+            )
+            if self.r2_public_endpoint_url:
+                self.r2_public_endpoint_url = _http_origin(
+                    self.r2_public_endpoint_url,
+                    "ADIFY_R2_PUBLIC_ENDPOINT_URL",
+                    https_only=https_only,
+                )
         return self
 
 

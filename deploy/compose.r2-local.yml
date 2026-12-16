@@ -1,0 +1,15 @@
+services:
+  object-store:
+    image: chrislusf/seaweedfs:4.41
+    command: ['mini', '-dir=/data', '-s3.allowedOrigins=http://localhost:${WEB_PORT:-5173}']
+    environment:
+      AWS_ACCESS_KEY_ID: ${ADIFY_R2_ACCESS_KEY_ID:?Set a local S3 access key}
+      AWS_SECRET_ACCESS_KEY: ${ADIFY_R2_SECRET_ACCESS_KEY:?Set a local S3 secret key}
+      S3_BUCKET: ${ADIFY_R2_BUCKET:?Set a local S3 bucket}
+    ports:
+      - '127.0.0.1:${R2_TEST_PORT:-8333}:8333'
+    volumes:
+      - object_store_data:/data
+
+volumes:
+  object_store_data:
