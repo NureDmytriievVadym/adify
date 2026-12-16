@@ -1,14 +1,11 @@
 import 'dart:io';
 
-import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/account.dart';
 import 'package:adify_mobile/core/chats/chats_refresh.dart';
 import 'package:adify_mobile/core/theme/app_theme.dart';
 import 'package:adify_mobile/core/theme/theme_controller.dart';
 import 'package:adify_mobile/features/shell/home_shell.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fakes.dart';
@@ -20,13 +17,6 @@ void main() {
     theme: AppTheme.light(),
     home: HomeShell(
       account: Account.fromJson(accountJson(role: role)),
-      api: ApiClient(
-        baseUrl: Uri.parse('http://api.test/api/v1'),
-        httpClient: MockClient(
-          (_) async => http.Response('{"status":"ok"}', 200),
-        ),
-      ),
-      apiBaseUrl: Uri.parse('http://10.0.2.2:8000/api/v1'),
       repository: FakeListingsRepository(),
       chats: FakeChatsRepository(),
       chatsRefresh: ChatsRefresh(),

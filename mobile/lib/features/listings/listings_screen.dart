@@ -185,10 +185,13 @@ class _ListingsScreenState extends State<ListingsScreen> {
                 decoration: InputDecoration(
                   hintText: 'Search listings',
                   prefixIcon: const Icon(Icons.search),
-                  suffixIcon: value.text.isEmpty
-                      ? null
-                      : IconButton(
+                  suffixIcon: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (value.text.isNotEmpty)
+                        IconButton(
                           tooltip: 'Clear search',
+                          visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.close),
                           onPressed: () {
                             _search.clear();
@@ -196,41 +199,46 @@ class _ListingsScreenState extends State<ListingsScreen> {
                             _applySearch();
                           },
                         ),
+                      IconButton(
+                        key: const ValueKey('listing-filters'),
+                        tooltip: _filters.activeCount == 0
+                            ? 'Filters'
+                            : 'Filters · ${_filters.activeCount} active',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _openFilters,
+                        icon: Badge(
+                          isLabelVisible: _filters.activeCount > 0,
+                          label: Text(
+                            '${_filters.activeCount}',
+                            key: const ValueKey('filter-badge'),
+                          ),
+                          child: Icon(
+                            Icons.tune,
+                            color: _filters.activeCount > 0
+                                ? theme.colorScheme.primary
+                                : null,
+                          ),
+                        ),
+                      ),
+                      PopupMenuButton<ListingSort>(
+                        tooltip: 'Sort listings (${_filters.sort.label})',
+                        initialValue: _filters.sort,
+                        icon: const Icon(Icons.swap_vert),
+                        onSelected: _sortBy,
+                        itemBuilder: (context) => [
+                          for (final sort in ListingSort.values)
+                            PopupMenuItem(value: sort, child: Text(sort.label)),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-            child: Row(
-              children: [
-                OutlinedButton.icon(
-                  key: const ValueKey('listing-filters'),
-                  onPressed: _openFilters,
-                  icon: const Icon(Icons.tune, size: 18),
-                  label: Text(
-                    _filters.activeCount == 0
-                        ? 'Filters'
-                        : 'Filters · ${_filters.activeCount}',
-                  ),
-                ),
-                const Spacer(),
-                PopupMenuButton<ListingSort>(
-                  tooltip: 'Sort listings (${_filters.sort.label})',
-                  initialValue: _filters.sort,
-                  icon: const Icon(Icons.swap_vert),
-                  onSelected: _sortBy,
-                  itemBuilder: (context) => [
-                    for (final sort in ListingSort.values)
-                      PopupMenuItem(value: sort, child: Text(sort.label)),
-                  ],
-                ),
-              ],
-            ),
-          ),
           if (!_loading && _error == null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(

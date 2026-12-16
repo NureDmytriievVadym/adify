@@ -11,7 +11,6 @@ import '../api/api_client.dart';
 import '../auth/auth_controller.dart';
 import '../chats/chats_refresh.dart';
 import '../chats/chats_repository.dart';
-import '../config/app_config.dart';
 import '../listings/listings_repository.dart';
 import '../orders/orders_repository.dart';
 import '../theme/theme_controller.dart';
@@ -30,7 +29,6 @@ abstract final class AppRoutes {
 GoRouter buildRouter({
   required AuthController auth,
   required ApiClient api,
-  required AppConfig config,
   required ThemeController theme,
   required ListingsRepository listings,
   required ChatsRepository chats,
@@ -66,8 +64,6 @@ GoRouter buildRouter({
             if (account == null) return const SizedBox.shrink();
             return HomeShell(
               account: account,
-              api: api,
-              apiBaseUrl: config.apiBaseUrl,
               repository: listings,
               chats: chats,
               chatsRefresh: chatsRefresh,

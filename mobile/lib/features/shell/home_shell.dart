@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/api/api_client.dart';
 import '../../core/auth/account.dart';
 import '../../core/chats/chats_refresh.dart';
 import '../../core/chats/chats_repository.dart';
@@ -17,8 +16,6 @@ class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     required this.account,
-    required this.api,
-    required this.apiBaseUrl,
     required this.repository,
     required this.chats,
     required this.chatsRefresh,
@@ -31,8 +28,6 @@ class HomeShell extends StatefulWidget {
   });
 
   final Account account;
-  final ApiClient api;
-  final Uri apiBaseUrl;
   final ListingsRepository repository;
   final ChatsRepository chats;
   final ChatsRefresh chatsRefresh;
@@ -72,8 +67,6 @@ class _HomeShellState extends State<HomeShell> {
           ),
           ProfileScreen(
             account: widget.account,
-            api: widget.api,
-            apiBaseUrl: widget.apiBaseUrl,
             theme: widget.theme,
             onSignOut: widget.onSignOut,
           ),

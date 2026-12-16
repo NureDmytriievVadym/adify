@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'core/api/api_client.dart';
 import 'core/auth/auth_controller.dart';
 import 'core/chats/chats_repository.dart';
-import 'core/config/app_config.dart';
 import 'core/listings/listings_repository.dart';
 import 'core/orders/orders_repository.dart';
 import 'core/router/app_router.dart';
@@ -13,7 +12,6 @@ import 'core/theme/theme_controller.dart';
 class AdifyApp extends StatefulWidget {
   const AdifyApp({
     super.key,
-    required this.config,
     required this.api,
     required this.auth,
     required this.theme,
@@ -22,7 +20,6 @@ class AdifyApp extends StatefulWidget {
     required this.orders,
   });
 
-  final AppConfig config;
   final ApiClient api;
   final AuthController auth;
   final ThemeController theme;
@@ -38,7 +35,6 @@ class _AdifyAppState extends State<AdifyApp> {
   late final router = buildRouter(
     auth: widget.auth,
     api: widget.api,
-    config: widget.config,
     theme: widget.theme,
     listings: widget.listings,
     chats: widget.chats,

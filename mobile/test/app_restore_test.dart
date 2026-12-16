@@ -2,7 +2,6 @@ import 'package:adify_mobile/app.dart';
 import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/auth_controller.dart';
 import 'package:adify_mobile/core/auth/auth_repository.dart';
-import 'package:adify_mobile/core/config/app_config.dart';
 import 'package:adify_mobile/core/theme/theme_controller.dart';
 import 'package:adify_mobile/features/auth/sign_in_screen.dart';
 import 'package:adify_mobile/features/shell/home_shell.dart';
@@ -17,7 +16,6 @@ import 'support/fakes.dart';
 /// to the shell without relying on a route change (same location `/`).
 void main() {
   AdifyApp buildApp(FakeApi api, AuthController auth) => AdifyApp(
-    config: AppConfig(apiBaseUrl: Uri.parse('http://10.0.2.2:8000/api/v1')),
     api: api.client,
     auth: auth,
     theme: ThemeController(MemoryThemeStore()),
