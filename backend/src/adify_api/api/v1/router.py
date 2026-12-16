@@ -25,6 +25,7 @@ from adify_api.api.v1.sanctions import router as sanctions_router
 from adify_api.api.v1.staff import router as staff_router
 from adify_api.api.v1.validation_rules import router as validation_rules_router
 from adify_api.api.v1.verification import router as verification_router
+from adify_api.api.v1.websites import router as websites_router
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(health_router)
@@ -50,3 +51,4 @@ router.include_router(reviews_router)
 router.include_router(sanctions_router)
 router.include_router(notifications_router)
 router.include_router(audit_log_router)
+router.include_router(websites_router)

@@ -105,6 +105,10 @@ class Settings(BaseSettings):
     # Public base URL of this API that Mono can reach for webhooks. Left empty locally,
     # where the order page syncs the invoice status from Mono instead.
     api_public_url: str = ""
+    # SW-007: website TXT lookups use the system resolver. Domains under .example and .test
+    # go to this host:port instead when it is set, which Compose points at the dev DNS zone.
+    dns_test_nameserver: str = ""
+    dns_timeout_seconds: float = 6.0
     # Order timeouts and the commission are platform settings an administrator changes
     # without a deployment (FR-113, adify_api.platform_settings).
 
