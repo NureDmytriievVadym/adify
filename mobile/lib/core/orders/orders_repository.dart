@@ -1,5 +1,6 @@
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
+import '../device/device_file.dart';
 import '../offline/offline_cache.dart';
 import 'order.dart';
 
@@ -13,6 +14,21 @@ abstract interface class OrdersRepository {
   Future<Order> byId(String id);
 
   Future<Saved<Order>?> savedOrder(String id);
+
+  /// Adds a note, files, or both, and returns the updated order. The API scans
+  /// every file before it stores anything (FR-041).
+  Future<Order> addEvidence(
+    String orderId, {
+    String note = '',
+    List<DeviceFile> files = const [],
+  });
+
+  /// Sends a file, a text, or both through the creative validation of ADY-055.
+  Future<CreativeUpload> uploadCreative(
+    String orderId, {
+    DeviceFile? file,
+    String text = '',
+  });
 }
 
 class ApiOrdersRepository implements OrdersRepository {
@@ -23,6 +39,9 @@ class ApiOrdersRepository implements OrdersRepository {
 
   final ApiClient api;
   final OfflineCache? offline;
+
+  /// Long enough for a creative of 50 MB on a slow connection and its scan.
+  static const uploadTimeout = Duration(minutes: 5);
 
   int get _session => offline?.session ?? 0;
 
@@ -50,15 +69,10 @@ class ApiOrdersRepository implements OrdersRepository {
   @override
   Future<Order> byId(String id) async {
     final session = _session;
-    final key = '$_orderPrefix$id';
     try {
       final json = await api.getJson('/orders/$id');
       final order = Order.fromJson(json);
-      if (order.status.isEnded) {
-        await _forget(session, id);
-      } else {
-        await offline?.write(session, key, json);
-      }
+      await _save(session, order, json);
       return order;
     } on ApiException catch (error) {
       if (error.isGone) await _forget(session, id);
@@ -79,6 +93,50 @@ class ApiOrdersRepository implements OrdersRepository {
       if (order.id == id) return Saved(order, list.savedAt);
     }
     return null;
+  }
+
+  @override
+  Future<Order> addEvidence(
+    String orderId, {
+    String note = '',
+    List<DeviceFile> files = const [],
+  }) async {
+    final session = _session;
+    final json = await api.postMultipart(
+      '/orders/$orderId/evidence',
+      fields: {if (note.isNotEmpty) 'note': note},
+      files: [for (final file in files) await file.toPart('files')],
+      uploadTimeout: uploadTimeout,
+    );
+    final order = Order.fromJson(json);
+    await _save(session, order, json);
+    return order;
+  }
+
+  @override
+  Future<CreativeUpload> uploadCreative(
+    String orderId, {
+    DeviceFile? file,
+    String text = '',
+  }) async => CreativeUpload.fromJson(
+    await api.postMultipart(
+      '/orders/$orderId/creatives',
+      fields: {if (text.isNotEmpty) 'text': text},
+      files: [if (file != null) await file.toPart('file')],
+      uploadTimeout: uploadTimeout,
+    ),
+  );
+
+  Future<void> _save(
+    int session,
+    Order order,
+    Map<String, dynamic> json,
+  ) async {
+    if (order.status.isEnded) {
+      await _forget(session, order.id);
+    } else {
+      await offline?.write(session, '$_orderPrefix${order.id}', json);
+    }
   }
 
   Future<void> _forget(int session, String id) async {

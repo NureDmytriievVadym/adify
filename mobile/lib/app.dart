@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'core/api/api_client.dart';
 import 'core/auth/auth_controller.dart';
 import 'core/chats/chats_repository.dart';
+import 'core/device/device_files.dart';
+import 'core/device/incoming_share.dart';
 import 'core/listings/listings_repository.dart';
 import 'core/offline/connection_monitor.dart';
 import 'core/orders/orders_repository.dart';
@@ -20,6 +22,8 @@ class AdifyApp extends StatefulWidget {
     required this.listings,
     required this.chats,
     required this.orders,
+    required this.device,
+    required this.incoming,
   });
 
   final ApiClient api;
@@ -29,6 +33,8 @@ class AdifyApp extends StatefulWidget {
   final ListingsRepository listings;
   final ChatsRepository chats;
   final OrdersRepository orders;
+  final DeviceFiles device;
+  final IncomingShare incoming;
 
   @override
   State<AdifyApp> createState() => _AdifyAppState();
@@ -42,6 +48,8 @@ class _AdifyAppState extends State<AdifyApp> {
     listings: widget.listings,
     chats: widget.chats,
     orders: widget.orders,
+    device: widget.device,
+    incoming: widget.incoming,
   );
 
   late final AppLifecycleListener _lifecycle;

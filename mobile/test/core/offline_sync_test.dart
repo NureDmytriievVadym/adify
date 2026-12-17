@@ -211,6 +211,16 @@ void main() {
       expect((await orders.savedOrder('1'))?.value.status.label, 'Disputed');
     });
 
+    test('an order with new evidence replaces its copy', () async {
+      await orders.myOrders();
+      server.answers['/orders/1/evidence'] = {
+        ..._order('1'),
+        'details': 'With evidence',
+      };
+      await orders.addEvidence('1', note: 'Done');
+      expect((await orders.savedOrder('1'))?.value.details, 'With evidence');
+    });
+
     test('an order that ended or is gone leaves the copy', () async {
       await orders.myOrders();
       server.answers['/orders/1'] = _order('1', status: 'done');

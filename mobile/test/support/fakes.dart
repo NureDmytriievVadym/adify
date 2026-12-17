@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -5,6 +6,8 @@ import 'package:adify_mobile/core/api/api_exception.dart';
 import 'package:adify_mobile/core/auth/token_store.dart';
 import 'package:adify_mobile/core/chats/chat.dart';
 import 'package:adify_mobile/core/chats/chats_repository.dart';
+import 'package:adify_mobile/core/device/device_file.dart';
+import 'package:adify_mobile/core/device/device_files.dart';
 import 'package:adify_mobile/core/listings/listing.dart';
 import 'package:adify_mobile/core/listings/listing_filters.dart';
 import 'package:adify_mobile/core/listings/listings_repository.dart';
@@ -460,6 +463,8 @@ Order sampleOrder({
   String? chatId = 'chat-1',
   bool isListingOwner = true,
   String listingTitle = 'Banner on a technology blog',
+  List<OrderEvidence> evidence = const [],
+  bool creativeUploadAllowed = false,
 }) => Order(
   id: id,
   status: status,
@@ -499,6 +504,8 @@ Order sampleOrder({
   workStartedAt: DateTime.utc(2026, 12, 2, 10),
   completedAt: null,
   canceledAt: null,
+  evidence: evidence,
+  creativeUploadAllowed: creativeUploadAllowed,
 );
 
 class FakeOrdersRepository implements OrdersRepository {
@@ -511,6 +518,61 @@ class FakeOrdersRepository implements OrdersRepository {
   int listCalls = 0;
   int detailCalls = 0;
   String? lastId;
+
+  /// Thrown by the two uploads only.
+  ApiException? uploadError;
+
+  /// Holds the uploads back until completed, to look at the progress state.
+  Completer<void>? uploadGate;
+  CreativeUpload creativeAnswer = const CreativeUpload(
+    accepted: true,
+    report: [],
+  );
+  final List<({String orderId, String note, List<String> files})> sentEvidence =
+      [];
+  final List<({String orderId, String? file, String text})> sentCreatives = [];
+
+  @override
+  Future<Order> addEvidence(
+    String orderId, {
+    String note = '',
+    List<DeviceFile> files = const [],
+  }) async {
+    sentEvidence.add((
+      orderId: orderId,
+      note: note,
+      files: [for (final file in files) file.name],
+    ));
+    await uploadGate?.future;
+    if (uploadError != null) throw uploadError!;
+    return sampleOrder(
+      id: orderId,
+      evidence: [
+        OrderEvidence(
+          id: 'evidence-1',
+          author: _providerParty,
+          note: note.isEmpty ? null : note,
+          files: [
+            for (final file in files)
+              EvidenceFile(filename: file.name, size: file.size),
+          ],
+          createdAt: DateTime.utc(2026, 12, 3, 12),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<CreativeUpload> uploadCreative(
+    String orderId, {
+    DeviceFile? file,
+    String text = '',
+  }) async {
+    sentCreatives.add((orderId: orderId, file: file?.name, text: text));
+    await uploadGate?.future;
+    if (uploadError != null) throw uploadError!;
+    return creativeAnswer;
+  }
 
   @override
   Future<List<Order>> myOrders() async {
@@ -545,4 +607,47 @@ class FakeOrdersRepository implements OrdersRepository {
       message: 'This order is not available.',
     );
   }
+}
+
+// ---------------------------------------------------------------- device
+
+/// A file that exists only by name; deleting it is a no-op.
+DeviceFile sampleDeviceFile([String name = 'screenshot.png']) =>
+    DeviceFile(path: 'missing/$name', name: name, size: 2048);
+
+class FakeDeviceFiles implements DeviceFiles {
+  DeviceFile? photo;
+  CameraProblem? cameraProblem;
+  SharedContent? shared;
+  int photosTaken = 0;
+  int settingsOpened = 0;
+
+  void Function()? _onShared;
+
+  @override
+  set onShared(void Function()? listener) => _onShared = listener;
+
+  /// Another app shares [content] while Adify is running.
+  void share(SharedContent content) {
+    shared = content;
+    _onShared?.call();
+  }
+
+  @override
+  Future<DeviceFile?> takePhoto() async {
+    photosTaken++;
+    final problem = cameraProblem;
+    if (problem != null) throw CameraException(problem);
+    return photo;
+  }
+
+  @override
+  Future<SharedContent?> takeShared() async {
+    final content = shared;
+    shared = null;
+    return content;
+  }
+
+  @override
+  Future<void> openAppSettings() async => settingsOpened++;
 }

@@ -106,17 +106,23 @@ class ApiClient {
     throw _error(response.statusCode, decoded);
   }
 
-  /// `multipart/form-data` upload, used by chat attachments.
+  /// `multipart/form-data` upload. [uploadTimeout] limits the whole exchange,
+  /// for uploads that must not hang when the connection stalls halfway.
   Future<Map<String, dynamic>> postMultipart(
     String path, {
     Map<String, String> fields = const {},
     List<http.MultipartFile> files = const [],
     bool authenticated = true,
+    Duration? uploadTimeout,
   }) async {
     final request = http.MultipartRequest('POST', resolve(path));
     request.fields.addAll(fields);
     request.files.addAll(files);
-    final response = await _execute(request, authenticated: authenticated);
+    final response = await _execute(
+      request,
+      authenticated: authenticated,
+      totalTimeout: uploadTimeout,
+    );
     final decoded = _decode(response.body);
     if (_isSuccess(response.statusCode)) return _asObject(decoded, path);
     throw _error(response.statusCode, decoded);
@@ -138,6 +144,7 @@ class ApiClient {
   Future<http.Response> _execute(
     http.BaseRequest request, {
     required bool authenticated,
+    Duration? totalTimeout,
   }) async {
     request.headers['accept'] = 'application/json';
     if (authenticated) {
@@ -148,7 +155,8 @@ class ApiClient {
     }
     final answersBefore = _answers;
     try {
-      final response = await _sendAndRead(request).timeout(timeout);
+      final response = await _sendAndRead(request)
+          .timeout(totalTimeout ?? timeout);
       _answers++;
       onReachability?.call(reachable: true);
       return response;

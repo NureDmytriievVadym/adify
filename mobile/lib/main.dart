@@ -7,6 +7,8 @@ import 'core/auth/auth_repository.dart';
 import 'core/auth/token_store.dart';
 import 'core/chats/chats_repository.dart';
 import 'core/config/app_config.dart';
+import 'core/device/device_files.dart';
+import 'core/device/incoming_share.dart';
 import 'core/listings/listings_repository.dart';
 import 'core/offline/connection_monitor.dart';
 import 'core/offline/offline_cache.dart';
@@ -36,6 +38,9 @@ Future<void> main() async {
   final theme = ThemeController(PreferencesThemeStore());
   await theme.load();
 
+  final device = ChannelDeviceFiles();
+  final incoming = IncomingShare(device);
+
   runApp(
     AdifyApp(
       api: api,
@@ -45,10 +50,13 @@ Future<void> main() async {
       listings: ApiListingsRepository(api: api),
       chats: ApiChatsRepository(api: api, offline: offline),
       orders: ApiOrdersRepository(api: api, offline: offline),
+      device: device,
+      incoming: incoming,
     ),
   );
 
   // Runs after the first frame so the splash screen is visible while the
-  // keystore is read and the refresh token is rotated.
-  await auth.restoreSession();
+  // keystore is read and the refresh token is rotated. Adify may also have been
+  // started from another app's share menu (ADY-061).
+  await Future.wait([auth.restoreSession(), incoming.receive()]);
 }

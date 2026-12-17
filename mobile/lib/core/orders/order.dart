@@ -20,6 +20,9 @@ class Order {
     required this.workStartedAt,
     required this.completedAt,
     required this.canceledAt,
+    this.evidence = const [],
+    this.creatives = const [],
+    this.creativeUploadAllowed = false,
   });
 
   factory Order.fromJson(Map<String, dynamic> json) {
@@ -59,6 +62,15 @@ class Order {
       workStartedAt: _optionalDate(json['work_started_at']),
       completedAt: _optionalDate(json['completed_at']),
       canceledAt: _optionalDate(json['canceled_at']),
+      evidence: _list(json['evidence'])
+          .whereType<Map<String, dynamic>>()
+          .map(OrderEvidence.fromJson)
+          .toList(growable: false),
+      creatives: _list(json['creatives'])
+          .whereType<Map<String, dynamic>>()
+          .map(OrderCreative.fromJson)
+          .toList(growable: false),
+      creativeUploadAllowed: json['creative_upload_allowed'] == true,
     );
   }
 
@@ -81,6 +93,15 @@ class Order {
   final DateTime? workStartedAt;
   final DateTime? completedAt;
   final DateTime? canceledAt;
+
+  /// Evidence from both participants, oldest first (FR-041).
+  final List<OrderEvidence> evidence;
+
+  /// Creatives that passed validation, oldest first (FR-120).
+  final List<OrderCreative> creatives;
+
+  /// Whether the API accepts a creative from this viewer now.
+  final bool creativeUploadAllowed;
 
   int get completedStages => stages.where((stage) => stage.isCompleted).length;
 }
@@ -119,6 +140,9 @@ enum OrderStatus {
   };
 
   bool get isEnded => this == done || this == canceled || this == rejected;
+
+  /// The states in which the API takes evidence, as on the web (FR-041).
+  bool get acceptsEvidence => this == inProgress || this == inReview;
 }
 
 class OrderParty {
@@ -193,6 +217,119 @@ class OrderStage {
   final OrderParty? completedBy;
 
   bool get isCompleted => completedAt != null;
+}
+
+/// A note, files, or both from one participant (FR-041).
+class OrderEvidence {
+  const OrderEvidence({
+    required this.id,
+    required this.author,
+    required this.note,
+    required this.files,
+    required this.createdAt,
+  });
+
+  factory OrderEvidence.fromJson(Map<String, dynamic> json) {
+    final author = json['author'];
+    return OrderEvidence(
+      id: _string(json, 'id'),
+      author: OrderParty.fromJson(
+        author is Map<String, dynamic>
+            ? author
+            : throw const FormatException('Missing evidence author.'),
+      ),
+      note: json['note'] as String?,
+      files: _list(json['files'])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (file) => EvidenceFile(
+              filename: _string(file, 'filename'),
+              size: file['size'] as int,
+            ),
+          )
+          .toList(growable: false),
+      createdAt: _date(json, 'created_at'),
+    );
+  }
+
+  final String id;
+  final OrderParty author;
+  final String? note;
+  final List<EvidenceFile> files;
+  final DateTime createdAt;
+}
+
+class EvidenceFile {
+  const EvidenceFile({required this.filename, required this.size});
+
+  final String filename;
+  final int size;
+}
+
+/// A creative version that passed every check (ADY-055).
+class OrderCreative {
+  const OrderCreative({
+    required this.id,
+    required this.version,
+    required this.text,
+    required this.filename,
+    required this.size,
+    required this.createdAt,
+  });
+
+  factory OrderCreative.fromJson(Map<String, dynamic> json) => OrderCreative(
+    id: _string(json, 'id'),
+    version: json['version'] as int,
+    text: json['text'] as String?,
+    filename: json['filename'] as String?,
+    size: json['size'] as int?,
+    createdAt: _date(json, 'created_at'),
+  );
+
+  final String id;
+  final int version;
+  final String? text;
+  final String? filename;
+  final int? size;
+  final DateTime createdAt;
+}
+
+/// The answer to a creative upload. The creative is stored only when
+/// [accepted]; [report] explains every check either way (FR-123).
+class CreativeUpload {
+  const CreativeUpload({required this.accepted, required this.report});
+
+  factory CreativeUpload.fromJson(Map<String, dynamic> json) => CreativeUpload(
+    accepted: json['accepted'] == true,
+    report: _list(json['report'])
+        .whereType<Map<String, dynamic>>()
+        .map(
+          (check) => CreativeCheck(
+            label: _string(check, 'label'),
+            passed: check['passed'] == true,
+            actual: _string(check, 'actual'),
+            allowed: _string(check, 'allowed'),
+          ),
+        )
+        .toList(growable: false),
+  );
+
+  final bool accepted;
+  final List<CreativeCheck> report;
+}
+
+class CreativeCheck {
+  const CreativeCheck({
+    required this.label,
+    required this.passed,
+    required this.actual,
+    required this.allowed,
+  });
+
+  final String label;
+  final bool passed;
+  final String actual;
+  final String allowed;
 }
 
 String _string(Map<String, dynamic> json, String key) {

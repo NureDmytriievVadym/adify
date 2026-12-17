@@ -4,6 +4,7 @@ import 'package:adify_mobile/core/api/api_exception.dart';
 import 'package:adify_mobile/core/auth/auth_controller.dart';
 import 'package:adify_mobile/core/auth/auth_repository.dart';
 import 'package:adify_mobile/core/chats/chat.dart';
+import 'package:adify_mobile/core/device/incoming_share.dart';
 import 'package:adify_mobile/core/format.dart';
 import 'package:adify_mobile/core/offline/offline_cache.dart';
 import 'package:adify_mobile/core/orders/order.dart';
@@ -61,6 +62,7 @@ void main() {
       baseUrl: Uri.parse('http://api.test/api/v1'),
       httpClient: MockClient((_) async => http.Response(tokensJson(), 200)),
     );
+    final device = FakeDeviceFiles();
     final auth = AuthController(
       AuthRepository(api: api, tokens: MemoryTokenStore('refresh-1')),
     );
@@ -73,6 +75,8 @@ void main() {
         listings: FakeListingsRepository(),
         chats: chats,
         orders: orders,
+        device: device,
+        incoming: IncomingShare(device),
       ),
     );
     await auth.restoreSession();

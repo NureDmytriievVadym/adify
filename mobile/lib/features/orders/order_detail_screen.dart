@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/device/device_file.dart';
+import '../../core/device/device_files.dart';
 import '../../core/format.dart';
 import '../../core/offline/connection_monitor.dart';
 import '../../core/offline/loaded.dart';
@@ -8,6 +10,7 @@ import '../../core/orders/order.dart';
 import '../../core/orders/orders_repository.dart';
 import '../../core/widgets/message_view.dart';
 import '../../core/widgets/offline_banner.dart';
+import 'order_evidence_section.dart';
 import 'order_status_badge.dart';
 
 /// One order with its terms, participants, timeline, and agreed stages.
@@ -16,14 +19,22 @@ class OrderDetailScreen extends StatefulWidget {
     super.key,
     required this.orderId,
     required this.repository,
+    this.device,
     this.onOpenChat,
+    this.onHome,
   });
 
   final String orderId;
   final OrdersRepository repository;
 
+  /// The camera for evidence; without it the evidence is only shown.
+  final DeviceFiles? device;
+
   /// Opens the conversation this order was created in.
   final ValueChanged<String>? onOpenChat;
+
+  /// The way out when no screen is below this one, as after a share.
+  final VoidCallback? onHome;
 
   @override
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
@@ -36,9 +47,79 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   bool _loading = true;
   int _requestId = 0;
 
+  // The photo being added as evidence. It lives here, not in the section, so
+  // that scrolling or refreshing the order cannot lose it.
+  DeviceFile? _photo;
+  ApiException? _uploadError;
+  CameraProblem? _cameraProblem;
+
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    // An upload in progress removes its photo itself.
+    if (_uploadError != null) _photo?.delete();
+    super.dispose();
+  }
+
+  Future<void> _takePhoto() async {
+    final device = widget.device;
+    if (device == null || _photo != null) return;
+    setState(() => _cameraProblem = null);
+    try {
+      final photo = await device.takePhoto();
+      if (photo == null) return;
+      if (!mounted) {
+        photo.delete();
+        return;
+      }
+      setState(() => _photo = photo);
+      await _uploadPhoto();
+    } on CameraException catch (error) {
+      if (mounted) setState(() => _cameraProblem = error.problem);
+    }
+  }
+
+  Future<void> _uploadPhoto() async {
+    final photo = _photo;
+    if (photo == null) return;
+    setState(() => _uploadError = null);
+    try {
+      final order = await widget.repository.addEvidence(
+        widget.orderId,
+        files: [photo],
+      );
+      photo.delete();
+      if (!mounted) return;
+      // A refresh that is still running would bring back the older order.
+      _requestId++;
+      setState(() {
+        _order = Loaded(order, updatedAt: DateTime.now());
+        _loading = false;
+        _photo = null;
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Evidence attached.')));
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() => _uploadError = error);
+      } else {
+        photo.delete();
+      }
+    }
+  }
+
+  void _discardPhoto() {
+    _photo?.delete();
+    setState(() {
+      _photo = null;
+      _uploadError = null;
+    });
+    // The upload may have been refused because the order has moved on.
     _load();
   }
 
@@ -78,7 +159,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Order')),
+      appBar: AppBar(
+        leading: widget.onHome == null || Navigator.of(context).canPop()
+            ? null
+            : IconButton(
+                tooltip: 'Home',
+                onPressed: widget.onHome,
+                icon: const Icon(Icons.home_outlined),
+              ),
+        title: const Text('Order'),
+      ),
       body: Column(
         children: [
           OfflineBanner(data: _order),
@@ -106,6 +196,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final scheme = theme.colorScheme;
     final chatId = order.chatId;
     final onOpenChat = widget.onOpenChat;
+    final device = widget.device;
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -296,6 +387,44 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 ),
               ),
             ),
+          if (order.creatives.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            _Section(
+              title: 'Creatives',
+              child: Card(
+                child: Column(
+                  children: [
+                    for (final creative in order.creatives)
+                      ListTile(
+                        leading: const Icon(Icons.image_outlined),
+                        title: Text(
+                          creative.filename ?? creative.text ?? 'Text',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          'Version ${creative.version} · '
+                          '${formatDay(creative.createdAt.toLocal())}',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 24),
+          OrderEvidenceSection(
+            evidence: order.evidence,
+            photo: _photo,
+            uploadError: _uploadError,
+            cameraProblem: _cameraProblem,
+            onAddPhoto: device != null && order.status.acceptsEvidence
+                ? _takePhoto
+                : null,
+            onRetry: _uploadPhoto,
+            onDiscard: _discardPhoto,
+            onOpenSettings: () => device?.openAppSettings(),
+          ),
           if (chatId != null && onOpenChat != null) ...[
             const SizedBox(height: 24),
             FilledButton.icon(

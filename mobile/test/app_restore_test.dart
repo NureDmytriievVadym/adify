@@ -2,6 +2,7 @@ import 'package:adify_mobile/app.dart';
 import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/auth_controller.dart';
 import 'package:adify_mobile/core/auth/auth_repository.dart';
+import 'package:adify_mobile/core/device/incoming_share.dart';
 import 'package:adify_mobile/core/theme/theme_controller.dart';
 import 'package:adify_mobile/features/auth/sign_in_screen.dart';
 import 'package:adify_mobile/features/shell/home_shell.dart';
@@ -15,6 +16,8 @@ import 'support/fakes.dart';
 /// Launching the app with a stored refresh token must move from the splash
 /// to the shell without relying on a route change (same location `/`).
 void main() {
+  final device = FakeDeviceFiles();
+
   AdifyApp buildApp(FakeApi api, AuthController auth) => AdifyApp(
     api: api.client,
     auth: auth,
@@ -23,6 +26,8 @@ void main() {
     listings: FakeListingsRepository(),
     chats: FakeChatsRepository(),
     orders: FakeOrdersRepository(),
+    device: device,
+    incoming: IncomingShare(device),
   );
 
   AuthController controllerFor(FakeApi api, MemoryTokenStore store) {

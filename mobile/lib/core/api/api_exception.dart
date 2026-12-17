@@ -42,6 +42,13 @@ class ApiException implements Exception {
   /// The item does not exist any more, or not for this account.
   bool get isGone => statusCode == 403 || statusCode == 404;
 
+  /// Whether sending the same request again can help: the server was not
+  /// reached, failed, or was busy. A refused file stays refused.
+  bool get canRetry {
+    final status = statusCode;
+    return status == null || status >= 500 || status == 401 || status == 429;
+  }
+
   @override
   String toString() => 'ApiException(${statusCode ?? 'network'}): $message';
 }
