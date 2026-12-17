@@ -1,3 +1,5 @@
+param([switch]$EndToEnd)
+
 $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -32,6 +34,17 @@ finally {
     'ADIFY_BACKUP_TIME_UTC=00:00'
 ) | Set-Content -LiteralPath $envFile -Encoding ascii
 $compose = @('compose', '--env-file', $envFile, '-p', $project, '-f', (Join-Path $root 'deploy/compose.yml'), '-f', $overrideFile)
+if ($EndToEnd) {
+    $trust = New-Item -ItemType Directory -Path (Join-Path $workspace 'trust')
+    $archive = New-Item -ItemType Directory -Path (Join-Path $workspace 'files')
+    @(
+        "DRILL_TRUST=$($trust.FullName.Replace('\', '/'))"
+        "DRILL_ARCHIVE=$($archive.FullName.Replace('\', '/'))"
+        "DRILL_S3_KEY=$jwt"
+        "DRILL_S3_SECRET=$databasePassword"
+    ) | Add-Content -LiteralPath $envFile -Encoding ascii
+    $compose[($compose.Length - 1)] = Join-Path $PSScriptRoot 'recovery.compose.yml'
+}
 
 function Invoke-DrillCompose {
     & docker @compose @args
@@ -48,9 +61,10 @@ function Invoke-DrillSql($Database, $Sql) {
     if ($LASTEXITCODE -ne 0) { throw "Drill SQL failed (exit $LASTEXITCODE)." }
 }
 
+try {
 Write-Host "Drill project: $project"
 Write-Host "Temporary test environment: $envFile"
-Write-Host "Temporary test override: $overrideFile"
+Write-Host "Test override: $($compose[-1])"
 Invoke-DrillCompose config --quiet
 Invoke-DrillCompose build backup
 Invoke-DrillCompose up -d --build --wait --wait-timeout 120 backend
@@ -147,3 +161,14 @@ if ($source -cne $restored) { throw 'Restored contents or relations differ from 
 
 Write-Host "PASS: daily and manual backup, retention, failed and corrupt backups, restore into a fresh database."
 Write-Host "Restored $($counts.accounts) accounts, $($counts.orders) orders, $($counts.payments) payments, $($counts.messages) messages, $($counts.attachments) attachments and $($counts.foreign_keys) foreign keys at revision $($counts.revision)."
+
+if ($EndToEnd) {
+    . (Join-Path $PSScriptRoot 'recovery.ps1')
+}
+} finally {
+    if ($EndToEnd) {
+        & docker @compose stop
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Stop the isolated project $project when finished." }
+        Remove-Item Env:DRILL_PROXY_IP -ErrorAction SilentlyContinue
+    }
+}

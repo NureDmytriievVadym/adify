@@ -1,0 +1,44 @@
+global:
+  scrape_interval: 60s
+  scrape_timeout: 10s
+  evaluation_interval: 5s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+  - job_name: adify-metrics
+    static_configs:
+      - targets: ['textfile:9100']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: adify_r2_.+
+        action: drop
+  - job_name: adify-r2
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['textfile:9100']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: adify_r2_.+
+        action: keep
+  - job_name: adify-uptime
+    metrics_path: /probe
+    file_sd_configs:
+      - files: [/etc/prometheus/uptime-targets.yml]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [hostname]
+        target_label: __param_hostname
+      - target_label: __address__
+        replacement: blackbox:9115

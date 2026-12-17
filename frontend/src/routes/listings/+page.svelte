@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy } from 'svelte';
   import Icon from '#lib/components/Icon.svelte';
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
   import FilterSidebar from '#lib/components/FilterSidebar.svelte';
@@ -18,11 +18,22 @@
   import { session } from '#lib/accounts/session.svelte.ts';
   import { canModerate } from '#lib/moderation/api.ts';
 
-  const initial = untrack(() => filtersFromParams(page.url.searchParams));
-  let filters = $state<ListingFilters>(initial);
+  const pageSize = 50;
+  const filters = $derived(filtersFromParams(page.url.searchParams));
+  const pageNumber = $derived.by(() => {
+    const raw = page.url.searchParams.get('page') ?? '';
+    const number = Number(raw);
+    return /^\d+$/.test(raw) &&
+      number > 0 &&
+      Number.isSafeInteger(number) &&
+      (number - 1) * pageSize <= 2_147_483_647
+      ? number
+      : 1;
+  });
+  const appliedSearch = $derived(filters.q);
   // What is typed in the search box; it becomes `filters.q` after the debounce or on submit,
   // so a keystroke does not start a request of its own.
-  let searchText = $state(initial.q);
+  let searchText = $derived(appliedSearch);
   let live: ListResult | null = $state(null);
   // Bumped by "Try again" to repeat the request for the same filters.
   let attempt = $state(0);
@@ -33,6 +44,7 @@
   // failure (or a late success) is discarded instead of replacing what the newer one shows.
   $effect(() => {
     const query = { ...filters, traits: [...filters.traits] };
+    const currentPage = pageNumber;
     void attempt;
     const controller = new AbortController();
     live = null;
@@ -50,20 +62,30 @@
       socioeconomic: query.socioeconomic,
       traits: query.traits,
       sort: query.sort,
+      limit: pageSize,
+      offset: (currentPage - 1) * pageSize,
     }).then((result) => {
-      if (!controller.signal.aborted) live = result;
+      if (controller.signal.aborted) return;
+      const lastPage = result.ok ? Math.max(1, Math.ceil(result.total / pageSize)) : currentPage;
+      if (currentPage > lastPage) {
+        void goto(resultsHref(query, lastPage), { replace: true });
+        return;
+      }
+      live = result;
     });
     return () => controller.abort();
   });
 
   onDestroy(() => clearTimeout(timer));
 
+  function resultsHref(next: ListingFilters, number = 1) {
+    const query = paramsFromFilters(next);
+    const search = number > 1 ? `${query}${query ? '&' : ''}page=${number}` : query;
+    return `/listings${search ? `?${search}` : ''}`;
+  }
+
   function sync(next: ListingFilters) {
-    // Show a term set elsewhere (clear, chips); keep text still being typed as it is.
-    if (next.q !== filters.q && next.q !== searchText.trim()) searchText = next.q;
-    filters = next;
-    const search = paramsFromFilters(next);
-    goto(`${page.url.pathname}${search ? `?${search}` : ''}`, { replace: true, reset: false });
+    void goto(resultsHref(next), { replace: true, reset: false });
   }
 
   function applyFilters(next: ListingFilters) {
@@ -286,7 +308,36 @@
         <div class="listing-grid marketplace-grid">
           {#each live.items as listing (listing.id)}<LiveListingCard {listing} />{/each}
         </div>
+        {@const pageCount = Math.ceil(live.total / pageSize)}
+        {#if pageCount > 1}
+          <nav class="marketplace-pagination" aria-label="Marketplace pagination">
+            {#if pageNumber > 1}
+              <a
+                class="button button-outline button-small"
+                href={resultsHref(filters, pageNumber - 1)}>Previous</a
+              >
+            {/if}
+            <span class="field-hint">Page {pageNumber} of {pageCount}</span>
+            {#if pageNumber < pageCount}
+              <a
+                class="button button-outline button-small"
+                href={resultsHref(filters, pageNumber + 1)}>Next</a
+              >
+            {/if}
+          </nav>
+        {/if}
       {/if}
     </section>
   </div>
 </div>
+
+<style>
+  .marketplace-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+</style>

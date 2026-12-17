@@ -4,6 +4,12 @@ Both Compose configurations run the same `backup` service with PostgreSQL 18
 client tools. This procedure covers ADY-045-T4 and can be reused for the
 ADY-046-T4 restore drill.
 
+The [ADY-046 verification guide](ady-046-operational-nfr.md) defines the
+acceptance checks for SRS v1.5 NFR-REL-002, NFR-REL-003, NFR-MNT-001 and
+§3.8 (4). The existing database drill provides a starting point for the
+monthly isolated drill, including verification of required external files
+and reconciliation with Mono.
+
 ## Schedule and retention
 
 - The service runs daily at **03:00 UTC** by default. Set
@@ -24,7 +30,9 @@ ADY-046-T4 restore drill.
 - Job logs include UTC time, the archive ID and the stage of a failure. Raw
   PostgreSQL diagnostics are omitted from job logs because they can include
   statements or row values. Monitor the logs and the age of the last successful
-  archive on the deployment. This schedule does not establish an agreed RPO or RTO.
+  archive on the deployment. The scheduler tracks successful backups by UTC
+  date. Verify actual intervals between automatic backups against the SRS
+  limit of 24 hours and measure RPO and RTO separately in a timed drill.
 
 ## Backup access and coverage
 
@@ -111,3 +119,54 @@ Use those values to stop the test services without removing their volumes:
 ```powershell
 docker compose --env-file $drillEnv -p $drillProject -f deploy/compose.yml -f $drillOverride stop
 ```
+
+## ADY-046-T4 end-to-end exercise
+
+Run the isolated application recovery exercise from the repository root:
+
+```powershell
+& .\deploy\backup\drill.ps1 -EndToEnd
+```
+
+The extended exercise runs the existing database scheduler, retention,
+corruption and fresh-database restore checks first. Its additional services
+have private Docker networking and publish no host ports. Existing application
+and monitoring projects are outside the drill. Caddy serves HTTPS using a
+disposable CA. The backend trusts only the test Caddy proxy address. The only
+configured payment and object storage routes point to the drill's Mono mock
+and SeaweedFS.
+
+The exercise uses synthetic accounts and creates orders, payments, a message
+and private attachments through the application. With the fixture writes
+quiescent, it exports the referenced SeaweedFS keys and object headers into
+a separate SHA-256 verified archive and publishes a PostgreSQL backup via
+the existing backup tool. A committed database marker identifies this paired
+recovery point. The drill then writes deliberate post-backup markers and
+confirms a held payment in the Mono mock after publication.
+
+RPO is the difference between the simulated outage timestamp and the paired
+marker recovered from the database. RTO starts at the simulated outage, before
+stopping the source API and SeaweedFS, and includes database restore,
+checksum verification, importing files into an empty bucket on a different
+volume, switching the API to the recovered database and storage, verifying
+authenticated downloads, and reconciling financial records. The drill
+checks that the post-backup markers are absent from the recovered data.
+
+The drill uses the existing Mono mock for holds, charges and refunds. A
+drill-only wrapper captures the signed callbacks and replays duplicate and
+older events after recovery, including the payment confirmed after backup.
+It compares the provider's invoice and refund details against restored rows
+and checks that retries add no provider
+mutations or local payout records. Actual payout transfers are outside the
+implemented application and mock interface. Their recovery verification
+requires a payout integration that can execute and reconcile a transfer.
+
+The run prints a redacted summary and saves `files/result.json` in its
+temporary workspace. The workspace and Docker volumes retain synthetic
+recovery evidence. Keep the temporary environment and archives outside Git.
+The extended exercise stops its own services on completion. Run the drill
+serially to keep memory low. Its immediate scheduler and retention boundary
+checks do not establish actual 24-hour backup intervals, seven-day retention
+or monthly restore cadence in production. See the
+[local drill report](backup-restore-drill-results.md) for measured results
+and outstanding production checks.

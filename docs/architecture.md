@@ -2,8 +2,9 @@
 
 ## Decisions
 
-The supplied **Adify – SRS v1.2.md**, especially §2.6 and §3.7, is authoritative.
-The provided diagram references have not been reconstructed or assumed.
+The supplied **Adify – SRS.pdf**, v1.5 (16 December 2026), is the requirements
+baseline. The [ADY-046 verification guide](ady-046-operational-nfr.md) maps
+the operational requirements in §3.5 and §3.8 to verification criteria.
 
 | Area        | Baseline                                                             | Reason                                                                                     |
 | ----------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -44,9 +45,9 @@ Do not add a second business API in SvelteKit route handlers.
 
 Time-based listing expiry is already in
 `adify_api.jobs` and runs once per cron invocation (see [story #15](story-015.md)).
-The current `/api/v1/health` route reports liveness, not dependency readiness.
-Introduce a separate readiness check when the application acquires mandatory
-dependencies.
+The current `/api/v1/health` route reports process liveness. Availability
+verification under NFR-AVA-001 also requires automated checks of the public
+application and its critical backend services.
 
 ## Local services
 
@@ -62,9 +63,8 @@ Only web and API ports are published, bound to loopback. PostgreSQL 18 stores it
 volume at `/var/lib/postgresql` using the version-specific internal layout; uploads,
 PostgreSQL, and Redis use named volumes, not host paths. `just e2e` builds a
 separate Playwright image with source baked in, so tests need neither host
-browsers nor a bind mount. CI starts the same stack without watch. Production
-images are not defined yet; they belong to deployment work. Local Compose traffic
-is HTTP. No external services are needed for the preview.
+browsers nor a bind mount. CI starts the same stack without watch. The local
+development stack serves HTTP. No external services are needed for the preview.
 
 The development and deployment Compose stacks use the same PostgreSQL backup
 job and restore drill. See [backup and recovery](backup-restore.md) for scheduling,
