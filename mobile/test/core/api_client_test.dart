@@ -146,4 +146,52 @@ void main() {
       ),
     );
   });
+
+  test('reports whether the server answered, whatever it said', () async {
+    var up = true;
+    final reports = <bool>[];
+    final api = ApiClient(
+      baseUrl: Uri.parse('http://api.test/api/v1'),
+      httpClient: MockClient((_) async {
+        if (!up) throw http.ClientException('offline');
+        return http.Response('{}', 500);
+      }),
+    )..onReachability = ({required reachable}) => reports.add(reachable);
+
+    await expectLater(api.getJson('/orders'), throwsA(isA<ApiException>()));
+    up = false;
+    await expectLater(
+      api.getJson('/orders'),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.isNoConnection,
+          'isNoConnection',
+          isTrue,
+        ),
+      ),
+    );
+
+    expect(reports, [true, false]);
+  });
+
+  test('a lost request does not outweigh a later answer', () async {
+    final lost = Completer<http.Response>();
+    final reports = <bool>[];
+    final api = ApiClient(
+      baseUrl: Uri.parse('http://api.test/api/v1'),
+      httpClient: MockClient(
+        (request) => request.url.path.endsWith('/slow')
+            ? lost.future
+            : Future.value(http.Response('{}', 200)),
+      ),
+    )..onReachability = ({required reachable}) => reports.add(reachable);
+
+    final slow = api.getJson('/slow');
+    final failed = expectLater(slow, throwsA(isA<ApiException>()));
+    await api.getJson('/health');
+    lost.completeError(http.ClientException('reset'));
+    await failed;
+
+    expect(reports, [true]);
+  });
 }

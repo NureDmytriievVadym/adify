@@ -11,6 +11,9 @@ import 'package:adify_mobile/core/device/device_files.dart';
 import 'package:adify_mobile/core/listings/listing.dart';
 import 'package:adify_mobile/core/listings/listing_filters.dart';
 import 'package:adify_mobile/core/listings/listings_repository.dart';
+import 'package:adify_mobile/core/offline/connection_monitor.dart';
+import 'package:adify_mobile/core/offline/offline_cache.dart';
+import 'package:adify_mobile/core/offline/offline_store.dart';
 import 'package:adify_mobile/core/orders/order.dart';
 import 'package:adify_mobile/core/orders/orders_repository.dart';
 import 'package:adify_mobile/core/theme/theme_store.dart';
@@ -46,6 +49,67 @@ class MemoryThemeStore implements ThemeStore {
   Future<void> write(ThemeMode value) async {
     mode = value;
     writes++;
+  }
+}
+
+/// In-memory stand-in for the files in the app's private storage.
+class MemoryOfflineStore implements OfflineStore {
+  final Map<String, String> documents = {};
+
+  /// Makes every operation fail, as a full or broken storage would.
+  bool broken = false;
+
+  void _check() {
+    if (broken) throw StateError('storage is broken');
+  }
+
+  @override
+  Future<String?> read(String key) async {
+    _check();
+    return documents[key];
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    _check();
+    documents[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _check();
+    documents.remove(key);
+  }
+
+  @override
+  Future<List<String>> keys() async {
+    _check();
+    return documents.keys.toList();
+  }
+
+  @override
+  Future<void> clear() async {
+    _check();
+    documents.clear();
+  }
+}
+
+/// A connection that a test switches off and on. The probe answers according
+/// to [networkUp].
+class FakeConnection {
+  bool networkUp = true;
+  int probes = 0;
+
+  late final ConnectionMonitor monitor = ConnectionMonitor(
+    probe: () async {
+      probes++;
+      if (!networkUp) throw const ApiException.noConnection();
+    },
+  );
+
+  void goOffline() {
+    networkUp = false;
+    monitor.report(reachable: false);
   }
 }
 
@@ -258,12 +322,19 @@ class FakeChatsRepository implements ChatsRepository {
   UnreadSummary unreadData;
   ChatThread threadData;
   ApiException? error;
+  Saved<List<Chat>>? savedChatList;
+  Saved<ChatThread>? savedThreadData;
+  UnreadSummary? savedUnread;
   bool failSend = false;
+
+  /// Thrown instead of the general [failSend] error.
+  ApiException? sendError;
   Uint8List attachmentData = Uint8List.fromList([1, 2, 3, 4]);
   Chat? startChatResult;
 
   int chatsCalls = 0;
   int threadCalls = 0;
+  int saveThreadsCalls = 0;
   final List<List<String>> markedRead = [];
   final List<String> sentTexts = [];
   final List<List<OutgoingAttachment>> sentFiles = [];
@@ -291,7 +362,23 @@ class FakeChatsRepository implements ChatsRepository {
   }
 
   @override
+  Future<Saved<List<Chat>>?> savedChats() async => savedChatList;
+
+  @override
+  Future<UnreadSummary?> savedUnreadSummary() async => savedUnread;
+
+  @override
+  Future<Saved<ChatThread>?> savedThread(String chatId) async =>
+      savedThreadData;
+
+  @override
+  Future<void> saveThreads(List<Chat> chats, {UnreadSummary? unread}) async {
+    saveThreadsCalls++;
+  }
+
+  @override
   Future<ChatMessage> sendText(String chatId, String text) async {
+    if (sendError != null) throw sendError!;
     if (failSend) {
       throw const ApiException(message: 'Your message could not be sent.');
     }
@@ -427,7 +514,9 @@ class FakeOrdersRepository implements OrdersRepository {
 
   List<Order> orderList;
   ApiException? error;
+  Saved<List<Order>>? savedOrderList;
   int listCalls = 0;
+  int detailCalls = 0;
   String? lastId;
 
   /// Thrown by the two uploads only.
@@ -493,7 +582,21 @@ class FakeOrdersRepository implements OrdersRepository {
   }
 
   @override
+  Future<Saved<List<Order>>?> savedOrders() async => savedOrderList;
+
+  @override
+  Future<Saved<Order>?> savedOrder(String id) async {
+    final saved = savedOrderList;
+    if (saved == null) return null;
+    for (final order in saved.value) {
+      if (order.id == id) return Saved(order, saved.savedAt);
+    }
+    return null;
+  }
+
+  @override
   Future<Order> byId(String id) async {
+    detailCalls++;
     lastId = id;
     if (error != null) throw error!;
     for (final order in orderList) {

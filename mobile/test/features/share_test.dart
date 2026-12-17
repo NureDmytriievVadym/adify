@@ -72,6 +72,7 @@ void main() {
         api: api,
         auth: auth,
         theme: ThemeController(MemoryThemeStore()),
+        connection: FakeConnection().monitor,
         listings: FakeListingsRepository(),
         chats: FakeChatsRepository(),
         orders: orders,

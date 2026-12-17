@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:adify_mobile/core/offline/offline_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Guard rails for T1: this client must stay native.
@@ -34,6 +35,18 @@ void main() {
   test('ships as app.adify.android with internet access', () {
     expect(gradle, contains('applicationId = "app.adify.android"'));
     expect(manifest, contains('android.permission.INTERNET'));
+  });
+
+  test('leaves offline copies of chats and orders out of backups', () {
+    const excluded =
+        '<exclude domain="file" path="${FileOfflineStore.folder}/"/>';
+    String rules(String name) =>
+        File('android/app/src/main/res/xml/$name.xml').readAsStringSync();
+
+    expect(manifest, contains('@xml/backup_rules'));
+    expect(manifest, contains('@xml/data_extraction_rules'));
+    expect(rules('backup_rules'), contains(excluded));
+    expect(excluded.allMatches(rules('data_extraction_rules')), hasLength(2));
   });
 
   test('is in the share menu and can open the camera (ADY-061)', () {

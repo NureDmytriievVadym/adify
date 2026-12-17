@@ -4,9 +4,12 @@ import '../../core/api/api_exception.dart';
 import '../../core/device/device_file.dart';
 import '../../core/device/device_files.dart';
 import '../../core/format.dart';
+import '../../core/offline/connection_monitor.dart';
+import '../../core/offline/loaded.dart';
 import '../../core/orders/order.dart';
 import '../../core/orders/orders_repository.dart';
 import '../../core/widgets/message_view.dart';
+import '../../core/widgets/offline_banner.dart';
 import 'order_evidence_section.dart';
 import 'order_status_badge.dart';
 
@@ -37,8 +40,9 @@ class OrderDetailScreen extends StatefulWidget {
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
 }
 
-class _OrderDetailScreenState extends State<OrderDetailScreen> {
-  Order? _order;
+class _OrderDetailScreenState extends State<OrderDetailScreen>
+    with OfflineAware<OrderDetailScreen> {
+  Loaded<Order>? _order;
   String? _error;
   bool _loading = true;
   int _requestId = 0;
@@ -94,7 +98,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       // A refresh that is still running would bring back the older order.
       _requestId++;
       setState(() {
-        _order = order;
+        _order = Loaded(order, updatedAt: DateTime.now());
         _loading = false;
         _photo = null;
       });
@@ -119,18 +123,29 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  @override
+  void onReconnected() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
     final requestId = ++_requestId;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final order = await widget.repository.byId(widget.orderId);
+      final order = await loadOrSaved(
+        connection: ConnectionScope.maybeRead(context),
+        current: _order,
+        fetch: () => widget.repository.byId(widget.orderId),
+        saved: () => widget.repository.savedOrder(widget.orderId),
+      );
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _order = order;
         _loading = false;
+        _error = null;
       });
     } on ApiException catch (error) {
       if (!mounted || requestId != _requestId) return;
@@ -154,7 +169,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ),
         title: const Text('Order'),
       ),
-      body: _buildBody(),
+      body: Column(
+        children: [
+          OfflineBanner(data: _order),
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 
@@ -162,7 +182,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    final order = _order;
+    final order = _order?.value;
     if (_error != null || order == null) {
       return MessageView(
         icon: Icons.receipt_long_outlined,
