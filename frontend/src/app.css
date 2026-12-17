@@ -1968,11 +1968,12 @@ main:focus {
   line-height: 1.5;
   cursor: pointer;
 }
-.consent-option input {
+.consent-option input[type='checkbox'] {
   flex: none;
   width: 18px;
   height: 18px;
   margin: 1px 0 0;
+  padding: 0;
 }
 .consent-option span {
   min-width: 0;
