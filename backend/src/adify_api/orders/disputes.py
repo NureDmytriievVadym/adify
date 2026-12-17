@@ -19,13 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.audit import service as audit
-from adify_api.core import storage
+from adify_api.core import private_files
 from adify_api.orders.dispute_models import OrderDispute
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import DisputeOutcome, Order, OrderEvidence
 from adify_api.orders.price_changes import close_pending_price_change
 from adify_api.orders.state_machine import OrderAction, check_transition
-from adify_api.orders.work import prepare_evidence_files
+from adify_api.orders.work import prepare_evidence_files, save_evidence_files
 from adify_api.payments import refunds
 from adify_api.payments.models import RefundReason
 from adify_api.payments.mono import MonoClient, MonoError
@@ -79,21 +79,19 @@ async def open_dispute(
         evidence=evidence,
         created_at=now,
     )
-    saved: list[uuid.UUID] = []
+    saved: list[tuple[uuid.UUID, str | None]] = []
     try:
-        for item, (_, data) in zip(prepared, files, strict=True):
-            await storage.save(item.id, data)
-            saved.append(item.id)
+        await save_evidence_files(prepared, files, saved)
         if evidence is not None:
             order.evidence.append(evidence)
         session.add(dispute)
         order.status = target
-        await session.commit()
+        await session.flush()
     except Exception:
         await session.rollback()
-        for file_id in saved:
-            await storage.remove(file_id)
+        await private_files.discard(saved)
         raise
+    await session.commit()
     return dispute
 
 

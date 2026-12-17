@@ -41,7 +41,7 @@ def bearer(response) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-async def test_signs_in_and_opens_own_account(client: AsyncClient):
+async def test_signs_in_and_opens_own_account(client: AsyncClient, sessionmaker):
     response = await client.post(SIGN_IN, json=CREDENTIALS | {"email": "Olena@Example.com"})
 
     assert response.status_code == 200
@@ -60,6 +60,11 @@ async def test_signs_in_and_opens_own_account(client: AsyncClient):
     me = await client.get(ME, headers=bearer(response))
     assert me.status_code == 200
     assert me.json()["email"] == "olena@example.com"
+    async with sessionmaker() as session:
+        stored_hash = await session.scalar(select(Account.password_hash))
+    for account_response in (response, me):
+        assert CREDENTIALS["password"] not in account_response.text
+        assert stored_hash not in account_response.text
 
 
 async def test_unverified_account_can_sign_in(client: AsyncClient):
@@ -75,6 +80,9 @@ async def test_unverified_account_can_sign_in(client: AsyncClient):
         CREDENTIALS | {"password": "secret124"},
         CREDENTIALS | {"password": ""},
         CREDENTIALS | {"email": "nobody@example.com"},
+        CREDENTIALS | {"password": "a" * 73},
+        CREDENTIALS | {"password": "ї" * 35 + "a12"},
+        {"email": "nobody@example.com", "password": "ї" * 35 + "a12"},
     ],
 )
 async def test_invalid_credentials_share_one_error(client: AsyncClient, credentials):
@@ -131,6 +139,29 @@ async def test_refresh_rotates_the_cookie_token(client: AsyncClient):
     client.cookies.set("adify_refresh", old_token)
     replay = await client.post(REFRESH)
     assert (replay.status_code, error_type(replay)) == (401, "invalid_refresh_token")
+
+
+@pytest.mark.parametrize("cookie_name", ["adify_refresh", "__Secure-adify_integration_refresh"])
+async def test_secure_refresh_cookie_is_set_rotated_and_cleared(client, monkeypatch, cookie_name):
+    monkeypatch.setattr(get_settings(), "refresh_cookie_secure", True)
+    monkeypatch.setattr(get_settings(), "refresh_cookie_name", cookie_name)
+    client.cookies.set("another_adify_refresh", "other-stand-token")
+    sign_in = await client.post(f"https://test{SIGN_IN}", json=CREDENTIALS)
+    old_cookie = client.cookies[cookie_name]
+    refresh = await client.post(f"https://test{REFRESH}")
+    assert client.cookies[cookie_name] != old_cookie
+    sign_out = await client.post(f"https://test{SIGN_OUT}")
+    assert cookie_name not in client.cookies
+    assert client.cookies["another_adify_refresh"] == "other-stand-token"
+    absent = await client.post(f"https://test{REFRESH}")
+
+    for response, status in ((sign_in, 200), (refresh, 200), (sign_out, 204), (absent, 401)):
+        assert response.status_code == status
+        cookie = response.headers["set-cookie"]
+        assert cookie.startswith(f"{cookie_name}=")
+        assert "Secure" in cookie and "HttpOnly" in cookie and "Path=/api/v1/auth" in cookie
+    assert "Max-Age=0" in sign_out.headers["set-cookie"]
+    assert "Max-Age=0" in absent.headers["set-cookie"]
 
 
 async def test_native_clients_receive_refresh_token_in_body(client: AsyncClient):
