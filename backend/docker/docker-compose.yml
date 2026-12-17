@@ -11,6 +11,7 @@ services:
       # every API response (listings included) is blocked by CORS although the API sent it.
       ADIFY_CORS_ORIGINS: '["http://localhost:${WEB_PORT:-5173}","http://127.0.0.1:${WEB_PORT:-5173}"]'
       ADIFY_WEB_BASE_URL: http://localhost:${WEB_PORT:-5173}
+      ADIFY_REFRESH_COOKIE_NAME: ${ADIFY_REFRESH_COOKIE_NAME:-adify_refresh}
       # Mailpit catches every email and dev SMS; set these in .env to send through Gmail.
       ADIFY_SMTP_HOST: ${ADIFY_SMTP_HOST:-mailpit}
       ADIFY_SMTP_PORT: ${ADIFY_SMTP_PORT:-1025}
@@ -28,6 +29,15 @@ services:
       # with ClamAV. An empty host uses the built-in EICAR check only.
       ADIFY_CLAMAV_HOST: ${ADIFY_CLAMAV_HOST:-}
       ADIFY_CLAMAV_PORT: ${ADIFY_CLAMAV_PORT:-3310}
+      ADIFY_R2_ENDPOINT_URL: ${ADIFY_R2_ENDPOINT_URL:-}
+      ADIFY_R2_PUBLIC_ENDPOINT_URL: ${ADIFY_R2_PUBLIC_ENDPOINT_URL:-}
+      ADIFY_R2_BUCKET: ${ADIFY_R2_BUCKET:-}
+      ADIFY_R2_ACCESS_KEY_ID: ${ADIFY_R2_ACCESS_KEY_ID:-}
+      ADIFY_R2_SECRET_ACCESS_KEY: ${ADIFY_R2_SECRET_ACCESS_KEY:-}
+      ADIFY_R2_SIGNED_URL_TTL_SECONDS: ${ADIFY_R2_SIGNED_URL_TTL_SECONDS:-120}
+      # SW-007 demo: .example and .test lookups go to the dev DNS zone; real domains use
+      # normal DNS. An explicitly empty value sends every lookup to normal DNS.
+      ADIFY_DNS_TEST_NAMESERVER: ${ADIFY_DNS_TEST_NAMESERVER-dns-zone:5353}
     init: true
     depends_on:
       postgres:
@@ -37,6 +47,8 @@ services:
       mailpit:
         condition: service_started
       mono-mock:
+        condition: service_healthy
+      dns-zone:
         condition: service_healthy
     healthcheck:
       test:
@@ -111,6 +123,36 @@ services:
           path: ../../backend/src/adify_api/dev
           target: /app/src/adify_api/dev
 
+  # Development DNS zone for website verification (ADY-042): publish TXT records for names
+  # under .example and .test on its page, then verify them from the account page.
+  dns-zone:
+    build:
+      context: ../..
+      dockerfile: backend/docker/Dockerfile
+    command: ['uvicorn', 'adify_api.dev.dns_zone:app', '--host', '0.0.0.0', '--port', '8000']
+    ports:
+      - '127.0.0.1:${DNS_ZONE_PORT:-8053}:8000'
+      # For a backend run on the host: ADIFY_DNS_TEST_NAMESERVER=127.0.0.1:8054.
+      - '127.0.0.1:${DNS_ZONE_UDP_PORT:-8054}:5353/udp'
+    init: true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          '.venv/bin/python',
+          '-c',
+          "import socket; socket.create_connection(('localhost', 8000), 2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    develop:
+      watch:
+        - action: sync+restart
+          path: ../../backend/src/adify_api/dev
+          target: /app/src/adify_api/dev
+
   postgres:
     image: postgres:18-bookworm
     environment:
@@ -129,6 +171,24 @@ services:
     image: axllent/mailpit:v1.27.10
     ports:
       - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
+
+  backup:
+    build:
+      context: ../../deploy/backup
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-adify}
+      PGUSER: ${POSTGRES_USER:-adify}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-adify-local-only}
+      ADIFY_BACKUP_TIME_UTC: ${ADIFY_BACKUP_TIME_UTC:-03:00}
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - postgres_backups:/backups
+    tmpfs: [/var/lib/postgresql]
+    init: true
+    restart: unless-stopped
 
   redis:
     image: redis:8-bookworm
@@ -154,5 +214,6 @@ services:
 volumes:
   uploads_data:
   postgres_data:
+  postgres_backups:
   redis_data:
   clamav_data:

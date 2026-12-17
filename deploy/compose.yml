@@ -1,0 +1,150 @@
+name: adify-tls
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    ports:
+      - '${ADIFY_BIND_ADDRESS:-127.0.0.1}:${ADIFY_HTTP_PORT:-80}:${ADIFY_HTTP_PORT:-80}'
+      - '${ADIFY_BIND_ADDRESS:-127.0.0.1}:${ADIFY_HTTPS_PORT:-443}:${ADIFY_HTTPS_PORT:-443}'
+    environment:
+      ADIFY_SITE_HOST: ${ADIFY_SITE_HOST:-localhost}
+      ADIFY_HTTP_PORT: ${ADIFY_HTTP_PORT:-80}
+      ADIFY_HTTPS_PORT: ${ADIFY_HTTPS_PORT:-443}
+      ADIFY_PUBLIC_ORIGIN: ${ADIFY_PUBLIC_ORIGIN:-https://localhost}
+      ADIFY_TLS_DIRECTIVE: ${ADIFY_TLS_DIRECTIVE-tls internal}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: ${ADIFY_PROXY_IP:-172.31.245.2}
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/docker/Dockerfile
+      target: production
+    environment:
+      ADIFY_ENVIRONMENT: production
+      ORIGIN: ${ADIFY_PUBLIC_ORIGIN:-https://localhost}
+      PUBLIC_API_BASE_URL: ${ADIFY_PUBLIC_ORIGIN:-https://localhost}
+    networks: [edge]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/docker/Dockerfile
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec uvicorn adify_api.main:app --host 0.0.0.0 --port 8000 --proxy-headers --workers 1
+    environment:
+      ADIFY_ENVIRONMENT: production
+      ADIFY_HTTP_METRICS_FILE: /tmp/adify-http-metrics.prom
+      ADIFY_WEB_BASE_URL: ${ADIFY_PUBLIC_ORIGIN:-https://localhost}
+      ADIFY_API_PUBLIC_URL: ${ADIFY_PUBLIC_ORIGIN:-https://localhost}
+      ADIFY_CORS_ORIGINS: '["${ADIFY_PUBLIC_ORIGIN:-https://localhost}"]'
+      ADIFY_JWT_SECRET: ${ADIFY_JWT_SECRET:?Set ADIFY_JWT_SECRET}
+      ADIFY_REFRESH_COOKIE_NAME: ${ADIFY_REFRESH_COOKIE_NAME:-adify_refresh}
+      ADIFY_DATABASE_URL: postgresql+psycopg://adify:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/adify
+      ADIFY_MONO_TOKEN: ${ADIFY_MONO_TOKEN:-}
+      ADIFY_R2_ENDPOINT_URL: ${ADIFY_R2_ENDPOINT_URL:-}
+      ADIFY_R2_BUCKET: ${ADIFY_R2_BUCKET:-}
+      ADIFY_R2_ACCESS_KEY_ID: ${ADIFY_R2_ACCESS_KEY_ID:-}
+      ADIFY_R2_SECRET_ACCESS_KEY: ${ADIFY_R2_SECRET_ACCESS_KEY:-}
+      ADIFY_R2_SIGNED_URL_TTL_SECONDS: ${ADIFY_R2_SIGNED_URL_TTL_SECONDS:-120}
+      ADIFY_SMTP_HOST: ${ADIFY_SMTP_HOST:-localhost}
+      ADIFY_SMTP_PORT: ${ADIFY_SMTP_PORT:-587}
+      ADIFY_SMTP_STARTTLS: ${ADIFY_SMTP_STARTTLS:-true}
+      ADIFY_SMTP_USERNAME: ${ADIFY_SMTP_USERNAME:-}
+      ADIFY_SMTP_PASSWORD: ${ADIFY_SMTP_PASSWORD:-}
+      ADIFY_MAIL_FROM: ${ADIFY_MAIL_FROM:-Adify <no-reply@adify.local>}
+      FORWARDED_ALLOW_IPS: ${ADIFY_PROXY_IP:-172.31.245.2}
+    networks: [edge, database]
+    volumes:
+      - uploads_data:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-bookworm
+    environment:
+      POSTGRES_USER: adify
+      POSTGRES_DB: adify
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks: [database]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'adify', '-d', 'adify']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  backup:
+    build:
+      context: ./backup
+    environment:
+      PGHOST: postgres
+      PGDATABASE: adify
+      PGUSER: adify
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      ADIFY_BACKUP_TIME_UTC: ${ADIFY_BACKUP_TIME_UTC:-03:00}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [database]
+    volumes:
+      - postgres_backups:/backups
+    tmpfs: [/var/lib/postgresql]
+    init: true
+    restart: unless-stopped
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${ADIFY_PROXY_SUBNET:-172.31.245.0/24}
+          ip_range: ${ADIFY_PROXY_DYNAMIC_RANGE:-172.31.245.128/25}
+  database:
+    internal: true
+
+volumes:
+  postgres_data:
+  postgres_backups:
+  uploads_data:
+  caddy_data:
+  caddy_config:

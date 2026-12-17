@@ -1,0 +1,93 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 5s
+
+tests:
+  - interval: 60s
+    input_series:
+      - series: 'adify_r2_status{job="adify-r2"}'
+        values: '-1 2 0 0 1 0 0 0 1'
+      - series: 'adify_r2_consecutive_failures{job="adify-r2"}'
+        values: '0 0 1 2 0 1 2 3 0'
+      - series: 'adify_r2_observed_timestamp_seconds{job="adify-r2"}'
+        values: '0+60x8'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AdifyR2Unavailable
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: AdifyR2Unavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AdifyR2Unavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AdifyR2Unavailable
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AdifyR2Unavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: cloudflare_r2
+              job: adify-r2
+            exp_annotations:
+              summary: Cloudflare R2 failed three consecutive bucket metadata checks
+      - eval_time: 8m
+        alertname: AdifyR2Unavailable
+        exp_alerts: []
+
+  - interval: 60s
+    input_series:
+      - series: 'adify_r2_status{job="adify-r2"}'
+        values: '0 0 0 0'
+      - series: 'adify_r2_consecutive_failures{job="adify-r2"}'
+        values: '3 3 3 3'
+      - series: 'adify_r2_observed_timestamp_seconds{job="adify-r2"}'
+        values: '0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AdifyR2Unavailable
+        exp_alerts: []
+
+  - interval: 60s
+    input_series:
+      - series: 'probe_success{job="adify-uptime",component="fixture",instance="fixture"}'
+        values: '1 0 0 0 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AdifyEndpointUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AdifyEndpointUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: adify-uptime
+              component: fixture
+              instance: fixture
+              severity: critical
+            exp_annotations:
+              summary: fixture failed three consecutive HTTPS availability checks
+      - eval_time: 3m45s
+        alertname: AdifyEndpointUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: adify-uptime
+              component: fixture
+              instance: fixture
+              severity: critical
+            exp_annotations:
+              summary: fixture failed three consecutive HTTPS availability checks
+      - eval_time: 4m20s
+        alertname: AdifyEndpointUnavailable
+        exp_alerts: []
+
+  - interval: 60s
+    input_series:
+      - series: 'probe_success{job="adify-uptime",component="fixture",instance="fixture"}'
+        values: '0 0 1 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AdifyEndpointUnavailable
+        exp_alerts: []

@@ -53,7 +53,9 @@ async def test_reset_replaces_password_and_link_works_once(client, outbox):
     assert (await client.post(REQUEST, json={"email": "Olena@Example.com"})).status_code == 202
     token = reset_token(outbox)
 
-    assert (await client.post(CONFIRM, json={"token": token, "password": NEW})).status_code == 204
+    confirmed = await client.post(CONFIRM, json={"token": token, "password": NEW})
+    assert confirmed.status_code == 204
+    assert confirmed.content == b""
     assert await sign_in(client, NEW) == 200
     assert await sign_in(client, OLD) == 401
 
@@ -61,6 +63,12 @@ async def test_reset_replaces_password_and_link_works_once(client, outbox):
     assert again.status_code == 400
     assert error_type(again) == "reset_link_invalid"
     assert again.json()["detail"][0]["msg"].startswith("This link has expired or has already")
+
+
+async def test_reset_email_uses_the_configured_https_web_origin(client, outbox, monkeypatch):
+    monkeypatch.setattr(get_settings(), "web_base_url", "https://web.example.test")
+    assert (await client.post(REQUEST, json={"email": EMAIL})).status_code == 202
+    assert "https://web.example.test/reset-password?token=" in outbox[-1].get_content()
 
 
 async def test_reset_signs_out_every_session(client, outbox, sessionmaker):
@@ -159,6 +167,8 @@ async def test_new_password_follows_the_registration_policy(client, outbox):
 
     assert response.status_code == 422
     assert error_type(response) == "password_policy"
+    assert "short1" not in response.text
+    assert "input" not in response.json()["detail"][0]
     # A rejected password does not use up the link.
     ok = await client.post(CONFIRM, json={"token": token, "password": NEW})
     assert ok.status_code == 204

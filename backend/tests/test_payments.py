@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 from decimal import Decimal
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
@@ -9,10 +10,13 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from httpx import AsyncClient
+from sqlalchemy import select
 from test_orders import OFFER, order_body, sign_up
 
 from adify_api.core.config import get_settings
+from adify_api.orders.models import Order, OrderStatus
 from adify_api.payments import mono as mono_module
+from adify_api.payments.models import Payment, PaymentStatus, Refund
 from adify_api.payments.mono import MonoClient, MonoError, get_mono, verify_signature
 
 pytestmark = pytest.mark.anyio
@@ -160,12 +164,14 @@ async def test_the_webhook_url_uses_the_public_api_url(
     client: AsyncClient, mono, customer, order, monkeypatch
 ):
     monkeypatch.setattr(get_settings(), "api_public_url", "https://api.adify.example/")
+    monkeypatch.setattr(get_settings(), "web_base_url", "https://web.example.test")
 
     await client.post(f"/api/v1/orders/{order}/payment", headers=customer)
 
     assert mono.invoices[0]["webhook_url"] == (
         "https://api.adify.example/api/v1/payments/mono/webhook"
     )
+    assert mono.invoices[0]["redirect_url"].startswith("https://web.example.test/orders/")
 
 
 async def test_paying_again_reuses_the_open_invoice(client: AsyncClient, mono, customer, order):
@@ -277,13 +283,37 @@ async def test_a_failed_payment_keeps_the_order_payable(client: AsyncClient, mon
     assert retry.json()["page_url"] == "https://pay.mbnk.biz/inv2"
 
 
-async def test_reading_the_payment_syncs_it_from_mono(client: AsyncClient, mono, customer, order):
-    await client.post(f"/api/v1/orders/{order}/payment", headers=customer)
+async def test_only_order_participants_can_read_and_sync_payment(
+    client: AsyncClient, mono, customer, order, sessionmaker, monkeypatch
+):
+    url = f"/api/v1/orders/{order}/payment"
+    created = await client.post(url, headers=customer)
+    assert created.status_code == 201
     mono.statuses["inv1"] = invoice("inv1", "hold")
+    invoice_status = AsyncMock(wraps=mono.invoice_status)
+    monkeypatch.setattr(mono, "invoice_status", invoice_status)
+    outsider = await sign_up(client, sessionmaker, "customer", "other@example.com", "+380673333333")
 
-    payment = (await client.get(f"/api/v1/orders/{order}/payment", headers=customer)).json()
+    denied = await client.get(url, headers=outsider)
 
-    assert payment["status"] == "hold"
+    assert (denied.status_code, error_type(denied)) == (403, "not_order_participant")
+    assert set(denied.json()) == {"detail"}
+    assert created.json()["page_url"] not in denied.text
+    invoice_status.assert_not_called()
+    assert len(mono.invoices) == 1
+    assert mono.finalized == mono.cancel_requests == mono.removed == []
+    async with sessionmaker() as session:
+        stored_order = await session.get(Order, UUID(order))
+        [stored_payment] = (await session.scalars(select(Payment))).all()
+        assert stored_order.status == OrderStatus.AWAITING_PAYMENT
+        assert stored_payment.status == PaymentStatus.CREATED
+        assert stored_payment.charged_amount is None
+        assert (await session.scalars(select(Refund))).first() is None
+
+    payment = await client.get(url, headers=customer)
+    assert payment.status_code == 200
+    assert payment.json()["status"] == "hold"
+    invoice_status.assert_awaited_once_with("inv1")
     opened = (await client.get(f"/api/v1/orders/{order}", headers=customer)).json()
     assert opened["status"] == "paid"
 
