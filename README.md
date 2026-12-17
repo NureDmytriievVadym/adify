@@ -18,6 +18,7 @@ just up-detached --wait  # background stack for checks, without live sync
 - API health: http://localhost:8000/api/v1/health
 - Mailpit (verification emails and development SMS): http://localhost:8025
 - Mono mock (order payments without a Mono token): http://localhost:8095
+- Test DNS zone (TXT records for website verification under `.example` and `.test`): http://localhost:8053
 
 Open the website on `localhost`. The API also accepts `http://127.0.0.1:5173`, so
 public pages load there too, but the sign-in cookie belongs to the `localhost` API
@@ -153,11 +154,28 @@ edits the host tree directly. The e2e image is rebuilt from the current source,
 so it needs neither the frontend container nor a bind mount. Dependency versions
 are recorded in `package-lock.json` and `backend/uv.lock`.
 
+## Android app
+
+`mobile/` holds the native Flutter client (ADY-002). It runs on the host, not in
+the Compose stack, and needs Flutter 3.50 plus the Android SDK. See
+[mobile/README.md](mobile/README.md) for SDK setup, API base URLs, and release
+signing.
+
+```sh
+just mobile-get      # dependencies
+just mobile-check    # format check, analyze, tests
+just mobile-run      # emulator, API at http://10.0.2.2:8000/api/v1
+just mobile-apk      # release APK for the acceptance pass
+```
+
+CI runs the same checks and uploads the release APK as an artifact.
+
 ## Repository
 
 ```text
 frontend/        Svelte 5 + SvelteKit, TypeScript, adapter-node
   docker/        Dockerfile, Playwright Dockerfile, and Compose service
+mobile/          Native Android client: Flutter 3.50, Dart, Android 9+
 backend/         FastAPI, versioned REST API, uv-managed Python package
   docker/        Dockerfile and Compose services for API, PostgreSQL 18, Redis
 docs/            Architecture, contribution guide, story #1 scope and acceptance
@@ -169,7 +187,7 @@ justfile         Developer commands
 Start with [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md),
 [story #1](docs/story-01.md), [story #3](docs/story-03.md),
 [story #4](docs/story-04.md), [story #7](docs/story-07.md),
-[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #28](docs/story-28.md), [story #33](docs/story-33.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #65](docs/story-65.md), [story #66](docs/story-66.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md), [story #24](docs/story-24.md), [story #29](docs/story-29.md),
+[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #28](docs/story-28.md), [story #33](docs/story-33.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #65](docs/story-65.md), [story #66](docs/story-66.md), [story #42](docs/story-42.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #61](docs/story-61.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md), [story #24](docs/story-24.md), [story #29](docs/story-29.md),
 [listings ADY-008–010](docs/story-08-10.md),
 [editing listings](docs/story-edit-listing.md),
 [password reset](docs/story-password-reset.md),

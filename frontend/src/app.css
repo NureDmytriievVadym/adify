@@ -2082,8 +2082,28 @@ main:focus {
 }
 
 .verification-card,
-.payout-card {
+.payout-card,
+.websites-card {
   scroll-margin-top: 24px;
+}
+
+/* ADY-042: the TXT record a user publishes to verify a website's domain. */
+.txt-record {
+  width: 100%;
+  margin: 0;
+}
+.txt-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+.website-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.website-add {
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
 }
 
 /* ADY-028: the saved payout IBAN, grouped in fours like a bank prints it. */

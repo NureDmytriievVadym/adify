@@ -4,6 +4,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import { session, signOut } from '#lib/accounts/session.svelte.ts';
   import VerificationStep from '#lib/components/VerificationStep.svelte';
+  import ConnectedWebsites from '#lib/components/ConnectedWebsites.svelte';
   import { fetchStatus, type VerificationStatus } from '#lib/accounts/verification.ts';
   import { formatIban, savePayoutIban, validateIban } from '#lib/accounts/payout.ts';
   import { canModerate } from '#lib/moderation/api.ts';
@@ -195,6 +196,9 @@
             >
           </form>
         </section>
+      {/if}
+      {#if session.account.role === 'customer' || session.account.role === 'provider'}
+        <ConnectedWebsites />
       {/if}
     </div>
   {:else if session.restored}
