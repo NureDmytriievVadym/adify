@@ -15,9 +15,11 @@ const mock = __ENV.LOAD_MONO_ORIGIN || '';
 const store = __ENV.LOAD_STORE_ORIGIN || '';
 const runId = __ENV.LOAD_RUN_ID || '';
 const fixturePath = __ENV.LOAD_FIXTURES || './fixtures.json';
-const fixtures = new SharedArray('fixtures', () => [
-  JSON.parse(open(fixturePath).replace(/^\uFEFF/, '')),
-])[0];
+const readFixtures = () => JSON.parse(open(fixturePath).replace(/^\uFEFF/, ''));
+// SharedArray materializes one element at a time in each VU.
+const pairs = new SharedArray('fixture pairs', () => readFixtures().pairs);
+const listings = new SharedArray('fixture listings', () => readFixtures().listings);
+const fixtureCounts = new SharedArray('fixture counts', () => [readFixtures().counts])[0];
 const sizes = [1, 5, 10];
 const png = store ? await Promise.all(sizes.map((size) => openFile(`./payload-${size}.png`))) : [];
 
@@ -65,11 +67,11 @@ if (
     'Dedicated loopback HTTPS origin, synthetic password and five-digit run ID required',
   );
 }
-if (fixtures.pairs.length * 2 < Math.max(...stages.map((stage) => stage.target))) {
+if (pairs.length * 2 < Math.max(...stages.map((stage) => stage.target))) {
   throw new Error('Insufficient distinct synthetic accounts');
 }
 const ownersOnly = ['smoke', 'local-short', 'orders', 'accelerated'].includes(profile);
-if (ownersOnly && fixtures.pairs.length < Math.max(...stages.map((stage) => stage.target))) {
+if (ownersOnly && pairs.length < Math.max(...stages.map((stage) => stage.target))) {
   throw new Error('Insufficient distinct listing owners');
 }
 if (mock && !/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(mock)) {
@@ -514,7 +516,7 @@ export default async function () {
   phase = currentPhase();
   const slot = exec.vu.idInTest - 1;
   if (turns === 0) randomSeed(46000 + slot);
-  const pair = fixtures.pairs[ownersOnly ? slot : Math.floor(slot / 2)];
+  const pair = pairs[ownersOnly ? slot : Math.floor(slot / 2)];
   const ownerAction = ownersOnly || slot % 2 === 0;
   if (ownerAction) owner = session(pair.provider, owner);
   else customer = session(pair.customer, customer);
@@ -541,7 +543,7 @@ export default async function () {
   if (smoke || (turns === 10 && slot >= 20 && slot % 20 === 0)) register();
   if (smoke || (!volumeOrder && roll < 35)) {
     request('browse', 'GET', `${origin}/listings`);
-    const listing = fixtures.listings[(slot * 31 + turns) % fixtures.listings.length];
+    const listing = listings[(slot * 31 + turns) % listings.length];
     const viewed = api('listing_view', 'GET', `/listings/${listing}`, {
       token: primary,
       valid: id,
@@ -634,7 +636,7 @@ export default async function () {
 export function handleSummary(data) {
   return report(data, {
     profile,
-    counts: fixtures.counts,
+    counts: fixtureCounts,
     operations,
     core,
     businessKinds,

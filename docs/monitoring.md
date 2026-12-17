@@ -127,6 +127,37 @@ Set `--project` and `--origin` to match the running deployment. For
 SeaweedFS integration. Stop the foreground sampler with Ctrl+C before
 stopping the monitoring containers.
 
+On Windows, use Task Scheduler for a sampler that survives terminal and
+IDE sessions. Stop any foreground sampler for the same metrics directory
+first. Register and start the task as the Windows user running Docker Desktop:
+
+```powershell
+& ./deploy/monitoring/start-collector-task.ps1 -Project adify-tls-check -Origin https://localhost:5173 -Ca .env.monitoring-ca.pem -OutputDirectory test-results/adify-monitoring -Python ./.venv/Scripts/python.exe
+```
+
+The task uses console-free `pythonw.exe` while that user is signed in.
+It starts at logon and has a minute trigger that starts a new supervisor
+if the previous instance exited. Concurrent triggers are ignored. Check it with
+`Get-ScheduledTaskInfo -TaskName 'Adify Collector (adify-tls-check)'`.
+To stop the sampler without stopping Grafana, disable the task with
+`Disable-ScheduledTask -TaskName 'Adify Collector (adify-tls-check)'`, then
+stop it with `Stop-ScheduledTask -TaskName 'Adify Collector (adify-tls-check)'`.
+Re-run the installer to enable and start it again.
+
+The supervisor starts a new worker after exit and terminates a worker that
+goes 125 seconds without publishing. The worker exits if the supervisor's
+pipe closes, and output locks prevent two publishers using the same
+directory. Check bounded `supervisor.log` and `collector.log` files in
+that directory. A transient Windows lock is retried without refreshing
+the previous timestamp. A failed write leaves the previous snapshot and
+the next cycle tries again. Docker CLI calls have a six-second timeout
+and the WSS handshake read has a four-second deadline.
+
+On other systems, a user service or process manager can invoke
+`python deploy/monitoring/supervise.py` with the same project, origin, CA
+and output arguments as the sampler. This keeps the existing read-only
+Compose mount and keeps Docker CLI access on the host.
+
 ### Stage 2 verification
 
 The provisioned dashboard rendered in Edge after sign-in. PostgreSQL, Redis,
@@ -150,6 +181,46 @@ The existing Prometheus reloaded its configuration and Blackbox Exporter
 stayed running. Grafana was recreated once to mount dashboard provisioning,
 retaining its volume. Only the backend was rebuilt for HTTP instrumentation.
 Redis and SeaweedFS were started from their existing containers.
+
+## Cloudflare R2 availability
+
+The sampler defaults to **Disabled** for R2. SeaweedFS retains its own
+probe for local and legacy files. To monitor R2 in production, run one
+sampler for the deployed project and add the two flags to the existing
+collector command:
+
+```powershell
+python deploy/monitoring/collect.py --project adify-tls --origin https://localhost --ca $env:ADIFY_MONITORING_CA_FILE --output $env:ADIFY_MONITORING_METRICS_DIR --r2-enabled --r2-interval 60
+```
+
+Set the project, HTTPS listener, CA and metrics directory for the deployment.
+The interval is configurable from 15 to 60 seconds. The production example
+uses 60 seconds under NFR-AVA-002.
+
+The sampler calls `docker exec` on the existing backend. A single signed
+`HeadBucket` uses the backend's primary R2 endpoint, bucket and credentials,
+with no SDK retries. The probe checks metadata and never transfers objects.
+Its export contains numeric observations only. See the
+[Cloudflare R2 S3 compatibility reference](https://developers.cloudflare.com/r2/api/s3/api/).
+
+- **Up** means the metadata check succeeded.
+- **Down** means the metadata request failed.
+- **Unknown** means the backend configuration or probe produced no usable
+  result, or the latest observation is at least 150 seconds old.
+- **Disabled** means the sampler was started without `--r2-enabled`.
+
+The sampler counts distinct failed requests. A successful or unusable
+observation resets the streak. Prometheus reads the local R2 metrics every
+10 seconds and fires `AdifyR2Unavailable` after the third consecutive
+failure. The scrape itself makes no request to R2. The existing
+Alertmanager route sends firing and resolved notifications. Check the
+current panel state when handling a resolution, since removing the probe
+or losing observations can also clear an availability alert.
+
+For a bounded check against a personal account, pause the regular sampler
+and run one invocation with `--once --r2-enabled`. Inspect the result in
+Grafana, then restart the regular sampler with the R2 flag omitted. The
+two samplers use the same output directory and must run serially.
 
 ## Stage 3 incidents and retention
 

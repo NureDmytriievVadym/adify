@@ -23,7 +23,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -33,7 +33,7 @@
             "type": "prometheus",
             "uid": "adify-prometheus"
           },
-          "expr": "probe_success{job=\"adify-uptime\",component=\"frontend\"} and on(instance) (up{job=\"adify-uptime\"} == 1)",
+          "expr": "(probe_success{job=\"adify-uptime\",component=\"frontend\"} and on(instance) (up{job=\"adify-uptime\"} == 1)) or on() vector(2)",
           "legendFormat": "Frontend",
           "instant": true,
           "range": false
@@ -56,6 +56,11 @@
                   "text": "Up",
                   "color": "green",
                   "index": 1
+                },
+                "2": {
+                  "text": "Unknown",
+                  "color": "yellow",
+                  "index": 3
                 }
               }
             }
@@ -84,9 +89,9 @@
         "uid": "adify-prometheus"
       },
       "gridPos": {
-        "x": 4,
+        "x": 3,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -96,7 +101,7 @@
             "type": "prometheus",
             "uid": "adify-prometheus"
           },
-          "expr": "probe_success{job=\"adify-uptime\",component=\"backend\"} and on(instance) (up{job=\"adify-uptime\"} == 1)",
+          "expr": "(probe_success{job=\"adify-uptime\",component=\"backend\"} and on(instance) (up{job=\"adify-uptime\"} == 1)) or on() vector(2)",
           "legendFormat": "Backend",
           "instant": true,
           "range": false
@@ -119,6 +124,11 @@
                   "text": "Up",
                   "color": "green",
                   "index": 1
+                },
+                "2": {
+                  "text": "Unknown",
+                  "color": "yellow",
+                  "index": 3
                 }
               }
             }
@@ -147,9 +157,9 @@
         "uid": "adify-prometheus"
       },
       "gridPos": {
-        "x": 8,
+        "x": 6,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -159,7 +169,7 @@
             "type": "prometheus",
             "uid": "adify-prometheus"
           },
-          "expr": "adify_dependency_up{component=\"postgresql\"} and on() (time() - adify_collector_timestamp_seconds < 150)",
+          "expr": "(adify_dependency_up{component=\"postgresql\"} and on() (time() - adify_collector_timestamp_seconds < 150)) or on() vector(2)",
           "legendFormat": "PostgreSQL",
           "instant": true,
           "range": false
@@ -182,6 +192,11 @@
                   "text": "Up",
                   "color": "green",
                   "index": 1
+                },
+                "2": {
+                  "text": "Unknown",
+                  "color": "yellow",
+                  "index": 3
                 }
               }
             }
@@ -210,9 +225,9 @@
         "uid": "adify-prometheus"
       },
       "gridPos": {
-        "x": 12,
+        "x": 9,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -222,7 +237,7 @@
             "type": "prometheus",
             "uid": "adify-prometheus"
           },
-          "expr": "adify_dependency_up{component=\"redis\"} and on() (time() - adify_collector_timestamp_seconds < 150)",
+          "expr": "(adify_dependency_up{component=\"redis\"} and on() (time() - adify_collector_timestamp_seconds < 150)) or on() vector(2)",
           "legendFormat": "Redis",
           "instant": true,
           "range": false
@@ -245,6 +260,11 @@
                   "text": "Up",
                   "color": "green",
                   "index": 1
+                },
+                "2": {
+                  "text": "Unknown",
+                  "color": "yellow",
+                  "index": 3
                 }
               }
             }
@@ -273,7 +293,7 @@
         "uid": "adify-prometheus"
       },
       "gridPos": {
-        "x": 16,
+        "x": 12,
         "y": 0,
         "w": 4,
         "h": 4
@@ -285,7 +305,7 @@
             "type": "prometheus",
             "uid": "adify-prometheus"
           },
-          "expr": "adify_dependency_up{component=\"seaweedfs\"} and on() (time() - adify_collector_timestamp_seconds < 150)",
+          "expr": "(adify_dependency_up{component=\"seaweedfs\"} and on() (time() - adify_collector_timestamp_seconds < 150)) or on() vector(2)",
           "legendFormat": "SeaweedFS",
           "instant": true,
           "range": false
@@ -308,6 +328,84 @@
                   "text": "Up",
                   "color": "green",
                   "index": 1
+                },
+                "2": {
+                  "text": "Unknown",
+                  "color": "yellow",
+                  "index": 3
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value_and_name"
+      }
+    },
+    {
+      "id": 19,
+      "title": "Cloudflare R2",
+      "description": "Signed bucket metadata check. Unknown when no fresh observation is available.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "adify-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "adify-prometheus"
+          },
+          "expr": "(adify_r2_status{job=\"adify-r2\",target=\"\"} and (time() - adify_r2_observed_timestamp_seconds{target=\"\"} < 150)) or on() vector(2)",
+          "legendFormat": "Cloudflare R2",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Up",
+                  "color": "green",
+                  "index": 1
+                },
+                "-1": {
+                  "text": "Disabled",
+                  "color": "gray",
+                  "index": 2
+                },
+                "2": {
+                  "text": "Unknown",
+                  "color": "yellow",
+                  "index": 3
                 }
               }
             }
@@ -348,7 +446,7 @@
             "type": "prometheus",
             "uid": "adify-prometheus"
           },
-          "expr": "adify_dependency_up{component=\"socketio_wss\"} and on() (time() - adify_collector_timestamp_seconds < 150)",
+          "expr": "(adify_dependency_up{component=\"socketio_wss\"} and on() (time() - adify_collector_timestamp_seconds < 150)) or on() vector(2)",
           "legendFormat": "Socket.IO / WSS",
           "instant": true,
           "range": false
@@ -371,6 +469,11 @@
                   "text": "Up",
                   "color": "green",
                   "index": 1
+                },
+                "2": {
+                  "text": "Unknown",
+                  "color": "yellow",
+                  "index": 3
                 }
               }
             }

@@ -5,6 +5,7 @@ import base64
 import ctypes
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -12,15 +13,52 @@ import socket
 import ssl
 import struct
 import subprocess
+import sys
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from threading import Thread
 from urllib.parse import urlsplit
 
 SERVICES = ("frontend", "backend", "caddy", "postgres", "redis", "object-store", "backup")
 MONITORING = ("grafana", "prometheus", "blackbox", "textfile", "alertmanager")
 BYTE_UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
 BACKUP_NAME = re.compile(r"adify-(\d{8}T\d{6}Z)-[a-zA-Z0-9]{8}")
+logger = logging.getLogger(__name__)
+R2_CHECK = """
+from contextlib import closing
+from urllib.parse import urlsplit
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+from adify_api.core.config import get_settings
+
+s = get_settings()
+endpoint = urlsplit(s.r2_endpoint_url)
+if (endpoint.scheme != "https"
+    or not (endpoint.hostname or "").endswith(".r2.cloudflarestorage.com")
+    or not all((s.r2_bucket, s.r2_access_key_id.get_secret_value(),
+                s.r2_secret_access_key.get_secret_value()))):
+    print("unknown")
+    raise SystemExit
+
+try:
+    with closing(boto3.client(
+        "s3", endpoint_url=s.r2_endpoint_url, region_name="auto",
+        aws_access_key_id=s.r2_access_key_id.get_secret_value(),
+        aws_secret_access_key=s.r2_secret_access_key.get_secret_value(),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
+                      connect_timeout=2, read_timeout=3,
+                      retries={"total_max_attempts": 1}),
+    )) as client:
+        client.head_bucket(Bucket=s.r2_bucket)
+except (BotoCoreError, ClientError):
+    print("down")
+else:
+    print("up")
+"""
 HTTP_LINE = re.compile(
     r"(?:adify_http_requests_total\{status_class=\"[1-5]xx\"\}|"
     r"adify_http_request_duration_seconds_(?:bucket\{le=\"(?:[\d.]+|\+Inf)\"\}|sum|count)) "
@@ -74,7 +112,7 @@ def docker(*args: str) -> str | None:
             check=True,
             capture_output=True,
             text=True,
-            timeout=12,
+            timeout=6,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
@@ -85,6 +123,67 @@ def docker(*args: str) -> str | None:
 def bytes_from_docker(value: str) -> float:
     number, unit = re.fullmatch(r"([\d.]+)\s*([A-Za-z]+)", value.strip()).groups()
     return float(number) * BYTE_UNITS[unit]
+
+
+@contextmanager
+def output_lock(path: Path):
+    """Keep one process per output directory even after an unclean exit."""
+    with path.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise SystemExit("Another process already owns the monitoring directory.") from error
+        yield
+
+
+def publish_textfile(destination: Path, content: bytes) -> None:
+    pending = destination.with_name(f".{destination.stem}.tmp")
+    pending.write_bytes(content)
+    for attempt in range(6):
+        try:
+            pending.replace(destination)
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.2)
+
+
+def r2_loop(args: argparse.Namespace) -> None:
+    failures = 0
+    while True:
+        start = time.monotonic()
+        result = (
+            docker("exec", f"{args.project}-backend-1", "python", "-c", R2_CHECK)
+            if args.r2_enabled
+            else "disabled"
+        )
+        state = {"disabled": -1, "down": 0, "up": 1}.get(result, 2)
+        failures = min(3, failures + 1) if state == 0 else 0
+        try:
+            publish_textfile(
+                args.output / "r2.prom",
+                (
+                    f"adify_r2_status {state}\n"
+                    f"adify_r2_consecutive_failures {failures}\n"
+                    f"adify_r2_observed_timestamp_seconds {time.time():.3f}\n"
+                ).encode("ascii"),
+            )
+        except OSError as error:
+            logger.warning("R2 snapshot publication failed (%s)", type(error).__name__)
+            if args.once:
+                raise
+        if args.once:
+            return
+        time.sleep(max(0, args.r2_interval - (time.monotonic() - start)))
 
 
 def wss_probe(origin: str, context: ssl.SSLContext) -> bool:
@@ -106,17 +205,27 @@ def wss_probe(origin: str, context: ssl.SSLContext) -> bool:
                     f"Sec-WebSocket-Key: {nonce}\r\nSec-WebSocket-Version: 13\r\n\r\n"
                 ).encode("ascii")
             )
-            with sock.makefile("rb") as stream:
-                status = stream.readline(4096).split()
-                if len(status) < 2 or status[1] != b"101":
+            deadline = time.monotonic() + 4
+            response = bytearray()
+            while b"\r\n\r\n" not in response and len(response) < 16_384:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     return False
-                for _ in range(32):
-                    line = stream.readline(4096)
-                    if line in (b"\r\n", b""):
-                        break
-                    key, _, value = line.partition(b":")
-                    if key.lower() == b"sec-websocket-accept":
-                        return value.strip().decode("ascii") == accept
+                sock.settimeout(remaining)
+                chunk = sock.recv(4096)
+                if not chunk:
+                    return False
+                response.extend(chunk)
+            headers, separator, _ = response.partition(b"\r\n\r\n")
+            if not separator:
+                return False
+            status, *fields = headers.split(b"\r\n")
+            if status.split()[1:2] != [b"101"]:
+                return False
+            for line in fields:
+                key, _, value = line.partition(b":")
+                if key.lower() == b"sec-websocket-accept":
+                    return value.strip().decode("ascii") == accept
     except (OSError, UnicodeError):
         return False
     return False
@@ -264,6 +373,16 @@ def main() -> None:
     parser.add_argument("--ca", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--r2-enabled", action="store_true")
+    parser.add_argument(
+        "--r2-interval",
+        type=int,
+        choices=range(15, 61),
+        default=60,
+        metavar="SECONDS",
+        help="R2 check interval from 15 to 60 seconds",
+    )
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.project) or not re.fullmatch(
         r"https://(?:localhost|127\.0\.0\.1)(?::[0-9]+)?", args.origin
@@ -271,18 +390,53 @@ def main() -> None:
         parser.error("Use the existing Compose project and its local HTTPS origin.")
     tls = ssl.create_default_context(cafile=str(args.ca))
     args.output.mkdir(parents=True, exist_ok=True)
-    pending = args.output / ".adify.tmp"
-    published = args.output / "adify.prom"
+    with output_lock(args.output / ".collector.lock"):
+        run(args, tls)
+
+
+def run(args: argparse.Namespace, tls: ssl.SSLContext) -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[
+            RotatingFileHandler(
+                args.output / "collector.log", maxBytes=1024 * 1024, backupCount=2, encoding="utf-8"
+            )
+        ],
+    )
+    logger.info("Sampler started (R2 %s)", "enabled" if args.r2_enabled else "disabled")
+    if args.supervised:
+        Thread(target=watch_supervisor, daemon=True).start()
+    if args.once:
+        r2_loop(args)
+    else:
+        Thread(target=r2_loop, args=(args,), daemon=True).start()
     while True:
         start = time.monotonic()
         lines = collect(args.project, args.origin, tls, args.output)
         snapshot = "\n".join(lines) + "\n"
-        pending.write_bytes(snapshot.encode("ascii"))
-        pending.replace(published)
-        journal_sample(args.output / "operations", lines, datetime.now(UTC))
+        try:
+            publish_textfile(args.output / "adify.prom", snapshot.encode("ascii"))
+            journal_sample(args.output / "operations", lines, datetime.now(UTC))
+        except OSError as error:
+            logger.warning(
+                "Operational snapshot or journal write failed (%s)", type(error).__name__
+            )
+            if args.once:
+                raise
         if args.once:
             break
         time.sleep(max(0, 60 - (time.monotonic() - start)))
+
+
+def watch_supervisor() -> None:
+    """The supervisor owns the write end until it exits."""
+    if sys.stdin is not None:
+        try:
+            sys.stdin.buffer.read(1)
+        except OSError:
+            pass
+    os._exit(1)
 
 
 if __name__ == "__main__":

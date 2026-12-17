@@ -2,7 +2,9 @@
 
 Baseline: **Adify – SRS.pdf**, v1.5 (16 December 2026), §3.5.1–3.5.5,
 pp. 58–61, and §3.8 (4), p. 64. The SRS defines the MVP targets. This guide
-defines how ADY-046 will verify them. Observed results are pending.
+defines how ADY-046 verifies them. The
+[integration report](ady-046-integration-results.md) records local results
+and outstanding acceptance checks.
 
 ## Requirements and acceptance criteria
 

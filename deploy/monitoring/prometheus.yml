@@ -15,6 +15,18 @@ scrape_configs:
   - job_name: adify-metrics
     static_configs:
       - targets: ['textfile:9100']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: adify_r2_.+
+        action: drop
+  - job_name: adify-r2
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['textfile:9100']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: adify_r2_.+
+        action: keep
   - job_name: adify-uptime
     metrics_path: /probe
     file_sd_configs:

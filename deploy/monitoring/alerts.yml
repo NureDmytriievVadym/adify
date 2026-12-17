@@ -35,6 +35,17 @@ groups:
         annotations:
           summary: 'Monitoring scrape has failed three consecutive checks'
 
+      - alert: AdifyR2Unavailable
+        expr: |
+          (adify_r2_consecutive_failures{job="adify-r2"} >= 3)
+          and (adify_r2_status == 0)
+          and (time() - adify_r2_observed_timestamp_seconds < 150)
+        labels:
+          severity: critical
+          component: cloudflare_r2
+        annotations:
+          summary: 'Cloudflare R2 failed three consecutive bucket metadata checks'
+
       - alert: AdifyCollectorStale
         expr: (time() - adify_collector_timestamp_seconds >= 180) or absent_over_time(adify_collector_timestamp_seconds[3m])
         labels:
