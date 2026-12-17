@@ -137,6 +137,9 @@ the evidence window when assigning PASS or FAIL.
 The [load-testing runbook](load-testing.md) describes the T2 suite, profiles
 and report artifacts.
 
+The [monitoring runbook](monitoring.md) covers the T3 stage 1 local probes
+and Grafana data source.
+
 - **T2 — Performance baseline.** Run the local stages, accelerated order
   throughput check and bulk file scenarios on SeaweedFS. Run bounded R2
   checks separately. Keep per-operation evidence and label the environment.

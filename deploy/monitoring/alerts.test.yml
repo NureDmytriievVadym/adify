@@ -1,0 +1,46 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 5s
+
+tests:
+  - interval: 60s
+    input_series:
+      - series: 'probe_success{job="adify-uptime",component="fixture",instance="fixture"}'
+        values: '1 0 0 0 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AdifyEndpointUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AdifyEndpointUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: adify-uptime
+              component: fixture
+              instance: fixture
+              severity: critical
+            exp_annotations:
+              summary: fixture failed three consecutive HTTPS availability checks
+      - eval_time: 3m45s
+        alertname: AdifyEndpointUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: adify-uptime
+              component: fixture
+              instance: fixture
+              severity: critical
+            exp_annotations:
+              summary: fixture failed three consecutive HTTPS availability checks
+      - eval_time: 4m20s
+        alertname: AdifyEndpointUnavailable
+        exp_alerts: []
+
+  - interval: 60s
+    input_series:
+      - series: 'probe_success{job="adify-uptime",component="fixture",instance="fixture"}'
+        values: '0 0 1 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AdifyEndpointUnavailable
+        exp_alerts: []

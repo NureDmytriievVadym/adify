@@ -1,0 +1,109 @@
+groups:
+  - name: adify-incidents
+    rules:
+      - alert: AdifyEndpointUnavailable
+        expr: |
+          (max_over_time(probe_success{job="adify-uptime"}[3m]) == 0)
+          and (count_over_time(probe_success{job="adify-uptime"}[3m]) >= 3)
+          and (probe_success{job="adify-uptime"} == 0)
+        keep_firing_for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.component }} failed three consecutive HTTPS availability checks'
+
+      - alert: AdifyDependencyUnavailable
+        expr: |
+          (max_over_time(adify_dependency_up[3m]) == 0)
+          and (count_over_time(adify_dependency_up[3m]) >= 3)
+          and (adify_dependency_up == 0)
+          and on() (time() - adify_collector_timestamp_seconds < 130)
+        keep_firing_for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.component }} failed three consecutive dependency checks'
+
+      - alert: AdifyMonitoringScrapeUnavailable
+        expr: |
+          (max_over_time(up{job=~"adify-uptime|adify-metrics"}[3m]) == 0)
+          and (count_over_time(up{job=~"adify-uptime|adify-metrics"}[3m]) >= 3)
+          and (up{job=~"adify-uptime|adify-metrics"} == 0)
+        keep_firing_for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Monitoring scrape has failed three consecutive checks'
+
+      - alert: AdifyCollectorStale
+        expr: (time() - adify_collector_timestamp_seconds >= 180) or absent_over_time(adify_collector_timestamp_seconds[3m])
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Operational sampler has produced no fresh data for three minutes'
+
+      - alert: AdifyApiP95High
+        expr: |
+          (histogram_quantile(0.95, sum by (le) (rate(adify_http_request_duration_seconds_bucket[5m]))) >= 2)
+          and on() (time() - adify_collector_timestamp_seconds < 130)
+        for: 2m
+        labels:
+          severity: warning
+          component: backend
+        annotations:
+          summary: 'Sampled backend HTTP p95 is at least two seconds'
+
+      - alert: AdifyApi5xxHigh
+        expr: |
+          (sum(rate(adify_http_requests_total{status_class="5xx"}[5m])) / sum(rate(adify_http_requests_total[5m])) >= 0.01)
+          and on() (time() - adify_collector_timestamp_seconds < 130)
+        for: 2m
+        labels:
+          severity: warning
+          component: backend
+        annotations:
+          summary: 'At least 1% of sampled backend responses are 5xx'
+
+      - alert: AdifyCpuPressure
+        expr: (adify_container_cpu_percent >= 90) and on() (time() - adify_collector_timestamp_seconds < 130)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.component }} uses at least 90% of a logical CPU'
+
+      - alert: AdifyMemoryPressure
+        expr: |
+          ((adify_container_memory_bytes / adify_container_memory_limit_bytes >= 0.9)
+          or (adify_host_memory_available_bytes < 805306368))
+          and on() (time() - adify_collector_timestamp_seconds < 130)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Container memory or Windows host memory exceeds an operational pressure threshold'
+
+      - alert: AdifyDiskPressure
+        expr: (adify_disk_used_bytes / adify_disk_total_bytes >= 0.95) and on() (time() - adify_collector_timestamp_seconds < 130)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A monitored filesystem is at least 95% full'
+
+      - alert: AdifyBackupNotFresh
+        expr: (adify_backup_recent == 0) and on() (time() - adify_collector_timestamp_seconds < 130)
+        for: 2m
+        labels:
+          severity: critical
+          component: postgresql-backup
+        annotations:
+          summary: 'No published PostgreSQL backup within the last 24 hours'
+
+      - alert: AdifyBackupObservationMissing
+        expr: absent_over_time(adify_backup_recent[3m]) and on() (time() - adify_collector_timestamp_seconds < 130)
+        labels:
+          severity: warning
+          component: postgresql-backup
+        annotations:
+          summary: 'PostgreSQL backup status has not been observed for three minutes'
