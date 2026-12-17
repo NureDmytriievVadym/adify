@@ -250,7 +250,7 @@ function request(
   let value;
   try {
     if (response.status === status) value = valid(response);
-  } catch (_) {
+  } catch {
     // Never emit response bodies or URLs in diagnostics.
   }
   unexpected.add(!value, tags);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy } from 'svelte';
   import Icon from '#lib/components/Icon.svelte';
   import LiveListingCard from '#lib/components/LiveListingCard.svelte';
   import FilterSidebar from '#lib/components/FilterSidebar.svelte';
@@ -33,16 +33,12 @@
   const appliedSearch = $derived(filters.q);
   // What is typed in the search box; it becomes `filters.q` after the debounce or on submit,
   // so a keystroke does not start a request of its own.
-  let searchText = $state(untrack(() => appliedSearch));
+  let searchText = $derived(appliedSearch);
   let live: ListResult | null = $state(null);
   // Bumped by "Try again" to repeat the request for the same filters.
   let attempt = $state(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let panel = $state(false);
-
-  $effect(() => {
-    searchText = appliedSearch;
-  });
 
   // Only the newest request may set the results: a superseded one is aborted, and its
   // failure (or a late success) is discarded instead of replacing what the newer one shows.
@@ -83,9 +79,8 @@
   onDestroy(() => clearTimeout(timer));
 
   function resultsHref(next: ListingFilters, number = 1) {
-    const params = new URLSearchParams(paramsFromFilters(next));
-    if (number > 1) params.set('page', String(number));
-    const search = params.toString();
+    const query = paramsFromFilters(next);
+    const search = number > 1 ? `${query}${query ? '&' : ''}page=${number}` : query;
     return `/listings${search ? `?${search}` : ''}`;
   }
 
