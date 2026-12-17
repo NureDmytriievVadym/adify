@@ -35,4 +35,13 @@ void main() {
     expect(gradle, contains('applicationId = "app.adify.android"'));
     expect(manifest, contains('android.permission.INTERNET'));
   });
+
+  test('is in the share menu and can open the camera (ADY-061)', () {
+    expect(manifest, contains('android:label="Share to Adify"'));
+    expect(manifest, contains('android.intent.action.SEND"'));
+    expect(manifest, contains('android.intent.action.SEND_MULTIPLE"'));
+    expect(manifest, contains('android.permission.CAMERA'));
+    // A second instance would rotate the refresh token of the first one.
+    expect(manifest, contains('android:launchMode="singleTask"'));
+  });
 }
