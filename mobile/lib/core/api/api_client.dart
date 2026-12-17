@@ -141,8 +141,7 @@ class ApiClient {
       }
     }
     try {
-      return await http.Response.fromStream(await _http.send(request))
-          .timeout(timeout);
+      return await _sendAndRead(request).timeout(timeout);
     } on TimeoutException {
       throw const ApiException(
         message: 'The server did not respond in time. Try again.',
@@ -156,6 +155,13 @@ class ApiClient {
         message: 'Cannot reach the Adify server. Check your connection.',
       );
     }
+  }
+
+  /// The timeout wraps sending as well as reading; `send` alone can hang while
+  /// a dropped connection is being retried by the OS.
+  Future<http.Response> _sendAndRead(http.BaseRequest request) async {
+    final streamed = await _http.send(request);
+    return http.Response.fromStream(streamed);
   }
 
   static bool _isSuccess(int statusCode) =>

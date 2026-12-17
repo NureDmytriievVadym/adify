@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../features/auth/sign_in_screen.dart';
 import '../../features/chats/chat_screen.dart';
@@ -10,7 +11,6 @@ import '../api/api_client.dart';
 import '../auth/auth_controller.dart';
 import '../chats/chats_refresh.dart';
 import '../chats/chats_repository.dart';
-import '../config/app_config.dart';
 import '../listings/listings_repository.dart';
 import '../orders/orders_repository.dart';
 import '../theme/theme_controller.dart';
@@ -29,7 +29,6 @@ abstract final class AppRoutes {
 GoRouter buildRouter({
   required AuthController auth,
   required ApiClient api,
-  required AppConfig config,
   required ThemeController theme,
   required ListingsRepository listings,
   required ChatsRepository chats,
@@ -51,26 +50,32 @@ GoRouter buildRouter({
     routes: [
       GoRoute(
         path: AppRoutes.home,
-        builder: (context, state) {
-          final account = auth.account;
-          if (auth.status == AuthStatus.restoring || account == null) {
-            return const SplashScreen();
-          }
-          return HomeShell(
-            account: account,
-            api: api,
-            apiBaseUrl: config.apiBaseUrl,
-            repository: listings,
-            chats: chats,
-            chatsRefresh: chatsRefresh,
-            orders: orders,
-            theme: theme,
-            onSignOut: auth.signOut,
-            onOpenListing: (id) => context.push(AppRoutes.listing(id)),
-            onOpenChat: (id) => context.push(AppRoutes.chat(id)),
-            onOpenOrder: (id) => context.push(AppRoutes.order(id)),
-          );
-        },
+        // The root route stays at `/` while a stored session is restored, so
+        // refreshListenable only re-runs redirect and would not rebuild this
+        // builder. Listening to auth here moves the splash to the shell once
+        // restore finishes without needing a location change.
+        builder: (context, state) => ListenableBuilder(
+          listenable: auth,
+          builder: (context, _) {
+            if (auth.status == AuthStatus.restoring) {
+              return const SplashScreen();
+            }
+            final account = auth.account;
+            if (account == null) return const SizedBox.shrink();
+            return HomeShell(
+              account: account,
+              repository: listings,
+              chats: chats,
+              chatsRefresh: chatsRefresh,
+              orders: orders,
+              theme: theme,
+              onSignOut: auth.signOut,
+              onOpenListing: (id) => context.push(AppRoutes.listing(id)),
+              onOpenChat: (id) => context.push(AppRoutes.chat(id)),
+              onOpenOrder: (id) => context.push(AppRoutes.order(id)),
+            );
+          },
+        ),
       ),
       GoRoute(
         path: '/listings/:id',

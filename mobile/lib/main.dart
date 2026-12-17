@@ -27,7 +27,6 @@ Future<void> main() async {
 
   runApp(
     AdifyApp(
-      config: config,
       api: api,
       auth: auth,
       theme: theme,

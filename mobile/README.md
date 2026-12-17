@@ -16,9 +16,10 @@ This directory currently contains the foundation of the story:
   local sign-out, and an expired session that returns the user to sign-in.
   Verified against the live API contract and covered by controller and
   main-wiring tests.
-- **T4 — Native listings screens:** browse, debounced search, the full filter
-  sheet (type, category, price, delivery, audience, sort), paging, and listing
-  detail against `/api/v1/listings`.
+- **T4 — Native listings screens:** browse with debounced search (the filter
+  and sort controls sit inside the search field), the full filter sheet (type,
+  category, price, delivery, audience, sort), paging, and listing detail
+  against `/api/v1/listings`.
 - **T5 — Native chat screens:** conversation list with unread badges, message
   thread with day separators and read marking, text + attachment composer
   (up to 5 JPG/PNG/PDF files, 10 MB each), in-app image preview, system
@@ -150,7 +151,7 @@ lib/
     chats/                   conversations, thread, composer, attachment viewer
     orders/                  order list, detail, stages, status badge
     listings/                browse, filters, card, detail, empty/error states
-    profile/                 account, appearance, connection diagnostics
+    profile/                 account, appearance, sign out
     shell/                   bottom navigation (Browse, Profile)
 test/                        unit + widget tests
 ```

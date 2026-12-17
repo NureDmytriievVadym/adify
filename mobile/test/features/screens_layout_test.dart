@@ -1,4 +1,3 @@
-import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/account.dart';
 import 'package:adify_mobile/core/chats/chat.dart';
 import 'package:adify_mobile/core/chats/chats_refresh.dart';
@@ -13,8 +12,6 @@ import 'package:adify_mobile/features/orders/order_detail_screen.dart';
 import 'package:adify_mobile/features/orders/orders_screen.dart';
 import 'package:adify_mobile/features/profile/profile_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fakes.dart';
@@ -37,13 +34,6 @@ void main() {
     theme: themeFor(brightness),
     home: ProfileScreen(
       account: Account.fromJson(accountJson()),
-      apiBaseUrl: Uri.parse('http://10.0.2.2:8000/api/v1'),
-      api: ApiClient(
-        baseUrl: Uri.parse('http://api.test/api/v1'),
-        httpClient: MockClient(
-          (_) async => http.Response('{"status":"ok"}', 200),
-        ),
-      ),
       theme: theme,
       onSignOut: () async {},
     ),
@@ -207,5 +197,8 @@ void main() {
     expect(controller.mode, ThemeMode.dark);
     expect(store.mode, ThemeMode.dark);
     expect(tester.takeException(), isNull);
+    expect(find.text('Connection'), findsNothing);
+    expect(find.text('Server health'), findsNothing);
+    expect(find.textContaining('api/v1'), findsNothing);
   });
 }

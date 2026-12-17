@@ -1,60 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/api/api_client.dart';
-import '../../core/api/api_exception.dart';
 import '../../core/auth/account.dart';
 import '../../core/theme/theme_controller.dart';
 
-/// The signed-in account, appearance, and connection diagnostics.
-class ProfileScreen extends StatefulWidget {
+/// The signed-in account and appearance settings.
+class ProfileScreen extends StatelessWidget {
   const ProfileScreen({
     super.key,
     required this.account,
-    required this.apiBaseUrl,
-    required this.api,
     required this.theme,
     required this.onSignOut,
   });
 
   final Account account;
-  final Uri apiBaseUrl;
-  final ApiClient api;
   final ThemeController theme;
   final Future<void> Function() onSignOut;
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends State<ProfileScreen> {
-  bool _checking = false;
-  bool? _healthy;
-  String? _healthError;
-
-  Future<void> _checkApi() async {
-    setState(() {
-      _checking = true;
-      _healthError = null;
-    });
-    try {
-      final json = await widget.api.getJson('/health');
-      if (mounted) setState(() => _healthy = json['status'] == 'ok');
-    } on ApiException catch (error) {
-      if (mounted) {
-        setState(() {
-          _healthy = false;
-          _healthError = error.message;
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _checking = false);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final account = widget.account;
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
@@ -68,7 +33,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   CircleAvatar(
                     radius: 26,
-                    backgroundColor: theme.colorScheme.primary,
+                    backgroundColor: scheme.primary,
                     child: Text(
                       account.initials,
                       style: const TextStyle(
@@ -85,15 +50,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         Text(
                           account.displayName,
-                          style: theme.textTheme.titleMedium?.copyWith(
+                          style: textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           account.email,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -103,12 +68,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerHighest,
+                            color: scheme.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             account.role.label,
-                            style: theme.textTheme.labelSmall,
+                            style: textTheme.labelSmall,
                           ),
                         ),
                       ],
@@ -121,9 +86,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 24),
           Text(
             'Appearance',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
+            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 12),
           Card(
@@ -133,7 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ListenableBuilder(
-                    listenable: widget.theme,
+                    listenable: theme,
                     builder: (context, _) => SegmentedButton<ThemeMode>(
                       segments: const [
                         ButtonSegment(
@@ -149,17 +112,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           label: Text('Dark'),
                         ),
                       ],
-                      selected: {widget.theme.mode},
+                      selected: {theme.mode},
                       showSelectedIcon: false,
                       onSelectionChanged: (selection) =>
-                          widget.theme.setMode(selection.first),
+                          theme.setMode(selection.first),
                     ),
                   ),
                   const SizedBox(height: 10),
                   Text(
                     'Rotation and dark mode apply to every screen; the choice survives a restart.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -167,57 +130,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 24),
-          Text(
-            'Connection',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.dns_outlined),
-                  title: const Text('API base URL'),
-                  subtitle: Text(widget.apiBaseUrl.toString()),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.monitor_heart_outlined),
-                  title: const Text('Server health'),
-                  subtitle: Text(
-                    _healthError ??
-                        (_healthy == null
-                            ? 'Not checked yet'
-                            : _healthy!
-                            ? 'Reachable'
-                            : 'Unexpected response'),
-                  ),
-                  trailing: _checking
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
-                        )
-                      : TextButton(
-                          onPressed: _checkApi,
-                          child: const Text('Check'),
-                        ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Chats and orders arrive with the next tasks of ADY-002.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 24),
           OutlinedButton.icon(
-            onPressed: widget.onSignOut,
+            onPressed: onSignOut,
             icon: const Icon(Icons.logout),
             label: const Text('Sign out'),
           ),

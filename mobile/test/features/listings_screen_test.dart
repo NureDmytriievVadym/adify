@@ -106,7 +106,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.lastFilters?.priceMin, '100');
-    expect(find.text('Filters · 1'), findsOneWidget);
+    expect(find.byTooltip('Filters · 1 active'), findsOneWidget);
+    expect(find.byKey(const ValueKey('filter-badge')), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+  });
+
+  testWidgets('filters and sort sit inside the search field', (tester) async {
+    await tester.pumpWidget(harness(FakeListingsRepository()));
+    await tester.pumpAndSettle();
+
+    final search = find.byKey(const ValueKey('listing-search'));
+    expect(
+      find.descendant(
+        of: search,
+        matching: find.byKey(const ValueKey('listing-filters')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: search, matching: find.byIcon(Icons.swap_vert)),
+      findsOneWidget,
+    );
+    expect(find.text('Filters'), findsNothing);
   });
 
   testWidgets('rejects an inverted price range without closing the sheet', (

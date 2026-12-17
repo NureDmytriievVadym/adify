@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:adify_mobile/core/api/api_client.dart';
@@ -104,6 +105,25 @@ void main() {
         isA<ApiException>()
             .having((e) => e.isUnauthorized, 'isUnauthorized', true)
             .having((e) => e.message, 'message', 'Invalid email or password'),
+      ),
+    );
+  });
+
+  test('times out when the server never answers', () async {
+    final client = ApiClient(
+      baseUrl: Uri.parse('http://api.test/api/v1'),
+      httpClient: MockClient((_) => Completer<http.Response>().future),
+      timeout: const Duration(milliseconds: 50),
+    );
+
+    await expectLater(
+      client.getJson('/health'),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.message,
+          'message',
+          'The server did not respond in time. Try again.',
+        ),
       ),
     );
   });
