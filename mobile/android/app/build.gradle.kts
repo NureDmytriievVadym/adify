@@ -69,3 +69,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // FileProvider, through which the camera app writes its photo (ADY-061).
+    implementation("androidx.core:core:1.16.0")
+}
