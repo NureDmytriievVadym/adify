@@ -305,8 +305,14 @@ def check_transition(
         raise OrderError(403, type_, msg)
 
     # FR-046, FR-047, FR-053: the first Start work closes cancellation and rejection for
-    # good, even if a later price change returns the order to awaiting payment.
-    if action in (OrderAction.CANCEL, OrderAction.REJECT) and order.work_started_at is not None:
+    # good, even if a later price change returns the order to awaiting payment. FIX-005: an
+    # order in review, done, disputed, or already ended has nothing left to stop, so only
+    # an order still being worked on points to a dispute.
+    if (
+        action in (OrderAction.CANCEL, OrderAction.REJECT)
+        and order.work_started_at is not None
+        and order.status in transition.sources | {OrderStatus.IN_PROGRESS}
+    ):
         verb = "canceled" if action == OrderAction.CANCEL else "rejected"
         raise OrderError(
             409,

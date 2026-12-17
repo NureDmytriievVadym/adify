@@ -7,6 +7,7 @@
   import OrderDestination from '#lib/components/OrderDestination.svelte';
   import OrderDispute from '#lib/components/OrderDispute.svelte';
   import OrderEnd from '#lib/components/OrderEnd.svelte';
+  import OrderPayout from '#lib/components/OrderPayout.svelte';
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderPriceChange from '#lib/components/OrderPriceChange.svelte';
   import OrderRefunds from '#lib/components/OrderRefunds.svelte';
@@ -54,7 +55,15 @@
     paying = true;
     paymentError = null;
     const started = await startPayment(order.id);
-    if (started.ok && started.value.page_url) return window.location.assign(started.value.page_url);
+    const checkout =
+      started.ok && started.value.page_url ? URL.parse(started.value.page_url) : null;
+    if (
+      checkout &&
+      (checkout.protocol === 'https:' ||
+        (window.location.protocol === 'http:' && checkout.protocol === 'http:'))
+    ) {
+      return window.location.assign(checkout.href);
+    }
     paying = false;
     paymentError = started.ok ? 'The payment could not be started. Try again.' : started.message;
   }
@@ -133,6 +142,13 @@
           </div>
         </dl>
       </header>
+
+      {#if order.funds_frozen}
+        <p class="form-alert" role="status">
+          A chargeback for this payment is open at monobank. The funds are frozen and the payout is
+          on hold until it is resolved.
+        </p>
+      {/if}
 
       <div class="order-columns">
         <div class="order-column">
@@ -265,6 +281,12 @@
           {:else if order.status === 'canceled' || order.status === 'rejected'}
             <section class="order-panel" aria-label="Order outcome">
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
+            </section>
+          {/if}
+
+          {#if order.payout}
+            <section class="order-panel" aria-label="Payout">
+              <OrderPayout payout={order.payout} />
             </section>
           {/if}
 

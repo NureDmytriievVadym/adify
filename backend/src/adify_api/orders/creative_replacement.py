@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
-from adify_api.core import storage
+from adify_api.core import private_files
 from adify_api.orders.creative_checks import Inspection
 from adify_api.orders.creative_upload import candidate, content, inspect, store
 from adify_api.orders.creatives import (
@@ -106,7 +106,7 @@ async def request_replacement(
     )
     await store(
         session,
-        replacement.id,
+        replacement,
         upload.data,
         lambda: order.creative_replacements.append(replacement),
     )
@@ -161,14 +161,13 @@ async def answer_replacement(
     )
     data = None
     if replacement.filename is not None:
-        path = storage.path_of(replacement.id)
-        if not path.is_file():
+        data = await private_files.read(replacement.id, replacement.r2_key)
+        if data is None:
             raise OrderError(
                 409,
                 "creative_replacement_file_missing",
                 "The proposed file is no longer available. Ask the customer to send it again.",
             )
-        data = path.read_bytes()
 
     def take_effect() -> None:
         order.creatives.append(creative)
@@ -177,7 +176,7 @@ async def answer_replacement(
         replacement.new_creative = creative
 
     # The proposal keeps its own copy, so the request stays downloadable as history.
-    await store(session, creative.id, data, take_effect)
+    await store(session, creative, data, take_effect)
     return order
 
 

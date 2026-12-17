@@ -41,6 +41,29 @@ async def test_registers_account_with_one_role(client: AsyncClient, sessionmaker
         account = await session.scalar(select(Account))
     assert account.password_hash.startswith("$2b$")
     assert verify_password("secret123", account.password_hash)
+    assert "secret123" not in response.text and account.password_hash not in response.text
+
+
+async def test_same_multibyte_password_gets_distinct_salts(client: AsyncClient, sessionmaker):
+    password = "ї" * 35 + "a1"
+    assert len(password.encode()) == 72
+    first = await client.post(URL, json=payload(password=password))
+    second = await client.post(
+        URL, json=payload(email="second@example.com", phone="+380671234568", password=password)
+    )
+    assert first.status_code == second.status_code == 201
+
+    async with sessionmaker() as session:
+        hashes = (await session.scalars(select(Account.password_hash))).all()
+    assert len(set(hashes)) == 2
+    assert all(verify_password(password, stored_hash) for stored_hash in hashes)
+
+    credentials = {"email": "olena@example.com", "password": password}
+    assert (await client.post("/api/v1/auth/sign-in", json=credentials)).status_code == 200
+    too_long = await client.post(
+        "/api/v1/auth/sign-in", json=credentials | {"password": password + "2"}
+    )
+    assert too_long.status_code == 401
 
 
 async def test_normalizes_email_and_phone(client: AsyncClient):
@@ -67,13 +90,26 @@ async def test_rejects_password_outside_policy(client: AsyncClient, password: st
 
     assert response.status_code == 422
     assert error_types(response) == {"password": "password_policy"}
+    assert all("input" not in error for error in response.json()["detail"])
 
 
-async def test_rejects_password_bcrypt_cannot_hash(client: AsyncClient):
-    response = await client.post(URL, json=payload(password="a1" * 37))
+@pytest.mark.parametrize("password", ["a1" * 37, "ї" * 35 + "a12"])
+async def test_rejects_password_bcrypt_cannot_hash(client: AsyncClient, password: str):
+    response = await client.post(URL, json=payload(password=password))
 
     assert response.status_code == 422
     assert error_types(response) == {"password": "password_too_long"}
+    assert password not in response.text
+
+
+async def test_invalid_registration_body_does_not_echo_password(client: AsyncClient):
+    response = await client.post(URL, json=[payload()])
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["loc"] == ["body"]
+    assert set(detail) == {"loc", "msg", "type"}
+    assert "secret123" not in response.text
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,8 @@
     title: string;
     message: string;
     confirmLabel: string;
+    // The safe choice; "Cancel" reads badly next to a confirm label such as "Cancel order".
+    cancelLabel?: string;
     // Red confirm button for steps that turn something down.
     danger?: boolean;
     run: () => void;
@@ -56,7 +58,7 @@
         onclick={confirm}>{confirmation.confirmLabel}</button
       >
       <button type="button" class="button button-outline" bind:this={cancel} onclick={onclose}
-        >Cancel</button
+        >{confirmation.cancelLabel ?? 'Cancel'}</button
       >
     </div>
   {/if}

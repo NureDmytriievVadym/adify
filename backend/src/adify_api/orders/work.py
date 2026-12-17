@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
-from adify_api.core import malware, storage
+from adify_api.core import malware, private_files, storage
 from adify_api.core.config import get_settings
 from adify_api.orders.models import (
     Order,
@@ -163,6 +163,16 @@ async def prepare_evidence_files(files: list[tuple[str, bytes]]) -> list[OrderEv
     return prepared
 
 
+async def save_evidence_files(
+    prepared: list[OrderEvidenceFile],
+    files: list[tuple[str, bytes]],
+    saved: list[tuple[uuid.UUID, str | None]],
+) -> None:
+    for item, (_, data) in zip(prepared, files, strict=True):
+        item.r2_key = await private_files.save(item.id, data, item.filename, item.content_type)
+        saved.append((item.id, item.r2_key))
+
+
 async def add_evidence(
     session: AsyncSession,
     order: Order,
@@ -189,18 +199,16 @@ async def add_evidence(
         files=prepared,
         created_at=datetime.now(UTC),
     )
-    saved: list[uuid.UUID] = []
+    saved: list[tuple[uuid.UUID, str | None]] = []
     try:
-        for item, (_, data) in zip(prepared, files, strict=True):
-            await storage.save(item.id, data)
-            saved.append(item.id)
+        await save_evidence_files(prepared, files, saved)
         order.evidence.append(evidence)
-        await session.commit()
+        await session.flush()
     except Exception:
         await session.rollback()
-        for file_id in saved:
-            await storage.remove(file_id)
+        await private_files.discard(saved)
         raise
+    await session.commit()
     return order
 
 

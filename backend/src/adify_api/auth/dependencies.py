@@ -35,6 +35,10 @@ async def get_current_account(
         raise auth_error(
             401, "invalid_access_token", "Your session has ended. Sign in again."
         ) from None
+    return await get_active_account(session, account_id)
+
+
+async def get_active_account(session: AsyncSession, account_id: uuid.UUID) -> Account:
     account = await session.get(Account, account_id)
     if account is None:
         raise auth_error(401, "invalid_access_token", "Your session has ended. Sign in again.")

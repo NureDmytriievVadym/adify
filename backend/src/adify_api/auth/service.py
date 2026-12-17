@@ -9,6 +9,7 @@ from adify_api.auth.models import PasswordResetToken, RefreshToken
 from adify_api.core.config import get_settings
 from adify_api.core.mail import send_email
 from adify_api.core.security import (
+    BCRYPT_MAX_PASSWORD_BYTES,
     dummy_password_hash,
     hash_password,
     hash_token,
@@ -78,6 +79,8 @@ async def _issue_refresh_token(session: AsyncSession, account: Account) -> str:
 
 
 async def sign_in(session: AsyncSession, email: str, password: str) -> tuple[Account, str]:
+    if len(password.encode()) > BCRYPT_MAX_PASSWORD_BYTES:
+        raise INVALID_CREDENTIALS
     account = await session.scalar(select(Account).where(Account.email == email))
     if account is None:
         verify_password(password, dummy_password_hash())

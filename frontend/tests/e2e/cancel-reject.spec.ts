@@ -107,7 +107,7 @@ test('the customer cancels a paid order and the hold is released', async ({ page
   await page.getByRole('button', { name: 'Cancel order' }).click();
   const dialog = page.getByRole('dialog', { name: 'Cancel this order?' });
   await expect(dialog).toContainText('Mono will release the held 3,000 UAH back to your card.');
-  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Keep order' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Cancel order' }).click();
 
   await expect(page.locator('.order-state')).toHaveText('Canceled');

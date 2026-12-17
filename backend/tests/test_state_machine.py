@@ -241,6 +241,18 @@ def test_work_start_history_closes_cancellation_and_rejection():
 
 
 @pytest.mark.parametrize(
+    "status",
+    [OrderStatus.IN_REVIEW, OrderStatus.DONE, OrderStatus.DISPUTED, OrderStatus.CANCELED],
+)
+def test_an_order_past_the_work_cannot_be_ended(status):
+    started = datetime(2026, 12, 1, tzinfo=UTC)
+    for action, who in ((OrderAction.CANCEL, customer()), (OrderAction.REJECT, provider())):
+        with pytest.raises(OrderError) as raised:
+            check_transition(order(status=status, work_started_at=started), action, who)
+        assert [raised.value.status_code, error(raised.value)] == [409, "order_not_endable"]
+
+
+@pytest.mark.parametrize(
     "return_status", [OrderStatus.PAID, OrderStatus.IN_PROGRESS, OrderStatus.IN_REVIEW]
 )
 def test_an_additional_payment_returns_to_the_recorded_state(return_status):

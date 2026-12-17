@@ -13,6 +13,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
+from adify_api.notifications import events
 from adify_api.orders.creatives import work_start_blocker
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import (
@@ -106,6 +107,14 @@ async def start_work(
     order.status = target
     order.work_started_at = datetime.now(UTC)
     await session.commit()
+    await events.to_customer(
+        session,
+        order,
+        "work_started",
+        "Work has started on your order",
+        f"The provider started work on “{events.title_of(order)}”, and Mono charged the payment. "
+        "You will be asked to review the work when it is submitted.",
+    )
     return order
 
 
@@ -143,7 +152,7 @@ async def cancel_order(
     session: AsyncSession, order: Order, account: Account, mono: MonoClient | None
 ) -> Order:
     """FR-046 (ADY-025): the customer cancels an order awaiting payment or paid."""
-    return await _end_before_work(
+    order = await _end_before_work(
         session,
         order,
         account,
@@ -151,13 +160,22 @@ async def cancel_order(
         action=OrderAction.CANCEL,
         reason=CancelReason.CUSTOMER_CANCELED,
     )
+    await events.to_provider(
+        session,
+        order,
+        "order_canceled",
+        "The customer canceled the order",
+        f"The customer canceled “{events.title_of(order)}” before work started."
+        + (" Mono released the held funds to them." if order.paid_at else ""),
+    )
+    return order
 
 
 async def reject_order(
     session: AsyncSession, order: Order, account: Account, mono: MonoClient | None
 ) -> Order:
     """FR-047 (ADY-026): the provider rejects an order awaiting payment or paid."""
-    return await _end_before_work(
+    order = await _end_before_work(
         session,
         order,
         account,
@@ -165,6 +183,15 @@ async def reject_order(
         action=OrderAction.REJECT,
         reason=CancelReason.PROVIDER_REJECTED,
     )
+    await events.to_customer(
+        session,
+        order,
+        "order_rejected",
+        "The provider rejected your order",
+        f"The provider rejected “{events.title_of(order)}” before starting work."
+        + (" Mono released the held funds back to your card." if order.paid_at else ""),
+    )
+    return order
 
 
 async def release_stray_hold(session: AsyncSession, payment: Payment, mono: MonoClient) -> None:
@@ -347,4 +374,10 @@ async def cancel_unstarted_orders(
         )
         if changed is not None:
             canceled.append(changed)
+            body = (
+                f"“{events.title_of(changed)}” was canceled because work did not start within "
+                f"{timeout} days of payment. Mono released the held funds to the customer."
+            )
+            for send in (events.to_customer, events.to_provider):
+                await send(session, changed, "order_timed_out", "The order was canceled", body)
     return canceled

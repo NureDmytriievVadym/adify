@@ -54,6 +54,8 @@ class Account(Base):
     # FR-111: when an administrator deactivated this staff account. A moderation
     # suspension leaves it empty, so the staff panel never reactivates a suspended user.
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-093: where a provider's payouts go, a checked Ukrainian IBAN without spaces.
+    payout_iban: Mapped[str | None] = mapped_column(String(34))
     # FR-067 (ADY-038): when a moderation suspension ends. Empty for a ban and for a staff
     # deactivation, neither of which ends by itself.
     suspended_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

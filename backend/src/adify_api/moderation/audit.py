@@ -8,7 +8,7 @@ from adify_api.core.db import Base
 
 
 class ModerationAction(Base):
-    """Durable action records for the moderation audit log (FR-070)."""
+    """Archived content-removal records from before moderation used the shared audit log."""
 
     __tablename__ = "moderation_actions"
     __table_args__ = (Index("ix_moderation_actions_target", "target_type", "target_id"),)

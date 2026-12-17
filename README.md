@@ -18,6 +18,7 @@ just up-detached --wait  # background stack for checks, without live sync
 - API health: http://localhost:8000/api/v1/health
 - Mailpit (verification emails and development SMS): http://localhost:8025
 - Mono mock (order payments without a Mono token): http://localhost:8095
+- Test DNS zone (TXT records for website verification under `.example` and `.test`): http://localhost:8053
 
 Open the website on `localhost`. The API also accepts `http://127.0.0.1:5173`, so
 public pages load there too, but the sign-in cookie belongs to the `localhost` API
@@ -31,6 +32,9 @@ trigger a rebuild. Generated files (`node_modules`, `.svelte-kit`, `.venv`) stay
 inside the containers. Compose uses local development defaults; optional overrides
 are documented in `.env.example`. PostgreSQL 18 and Redis run on the internal
 Compose network; the backend applies database migrations on start.
+
+For a separate deployment with Caddy, HTTPS and real-time chat over WSS,
+see [Production HTTPS and local TLS](docs/architecture.md#production-https).
 
 ## Demo data
 
@@ -63,7 +67,8 @@ http://localhost:5173/sign-in.
 | administrator | `admin@demo.adify.app`              | Adify Admin        |
 
 Sign in as Demo Moderator to remove listings from the listing details page or reviews
-from a public profile's **Rating** tab.
+from a public profile's **Rating** tab. Sign in as Adify Admin to change platform
+settings or open **Audit log**.
 
 Demo data is development-only. The CLI refuses to run unless
 `ADIFY_ALLOW_SEED=true`; the `just seed` recipe sets it only for the local backend
@@ -86,7 +91,15 @@ database uses its demo administrator instead. Staff sign in on the web and land 
 **Reports**. Moderators can open the staff panel at `/staff`, and administrators can
 also open the administration pages. See [story #52](docs/story-052.md).
 
+## Protected file storage
+
+See [private file storage](docs/private-file-storage.md) for Cloudflare R2 setup,
+signed downloads, retention and a local PowerShell verification drill.
+
 ## Scheduled jobs
+
+PostgreSQL backups run daily in the Compose backup service. See
+[backup, retention and restore drill](docs/backup-restore.md) for operation and verification.
 
 The jobs run once per invocation and are intended for cron. They cover the order timeouts
 (FR-048–FR-050, FR-132) and listing expiry (FR-021–FR-023):
@@ -174,7 +187,7 @@ justfile         Developer commands
 Start with [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md),
 [story #1](docs/story-01.md), [story #3](docs/story-03.md),
 [story #4](docs/story-04.md), [story #7](docs/story-07.md),
-[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #66](docs/story-66.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md), [story #24](docs/story-24.md), [story #29](docs/story-29.md),
+[story #11](docs/story-11.md), [story #5](docs/story-05.md), [story #15](docs/story-015.md), [story #16](docs/story-16.md), [story #17](docs/story-17.md), [story #19](docs/story-19.md), [story #20](docs/story-20.md), [story #21](docs/story-21.md), [story #22](docs/story-022.md), [story #23](docs/story-23.md), [story #28](docs/story-28.md), [story #33](docs/story-33.md), [story #38](docs/story-38.md), [story #44](docs/story-44.md), [story #65](docs/story-65.md), [story #66](docs/story-66.md), [story #42](docs/story-42.md), [story #52](docs/story-052.md), [story #55](docs/story-55.md), [story #56](docs/story-56.md), [story #58](docs/story-58.md), [story #64](docs/story-64.md), [stories #25–26](docs/story-25-26.md), [story #24](docs/story-24.md), [story #29](docs/story-29.md),
 [listings ADY-008–010](docs/story-08-10.md),
 [editing listings](docs/story-edit-listing.md),
 [password reset](docs/story-password-reset.md),

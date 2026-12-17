@@ -344,20 +344,59 @@ async def test_evidence_is_limited_to_working_states(
     assert error_type(disputed) == "order_not_workable"
 
 
-async def test_evidence_download_is_for_participants_only(
-    client: AsyncClient, sessionmaker, customer, provider, started
+async def test_evidence_download_requires_participation_and_matching_order_and_submission(
+    client: AsyncClient, sessionmaker, mono, customer, provider, started
 ):
     created = await evidence(
-        client, started, provider, files=[("files", ("banner.png", PNG, "image/png"))]
+        client, started, provider, files=[("files", ("private-report.png", PNG, "image/png"))]
     )
-    url = created.json()["evidence"][0]["files"][0]["url"]
+    assert created.status_code == 201
+    entries = (await get_order(client, started, customer))["evidence"]
+    private_file = entries[0]["files"][0]
     outsider = await sign_up(client, sessionmaker, "customer", "other@example.com", "+380673333333")
+    other_order = await create_order(client, outsider, provider)
+    await pay(client, mono, outsider, other_order)
+    start = await client.post(f"/api/v1/orders/{other_order}/start", headers=provider)
+    assert start.status_code == 200
+    other = await evidence(
+        client, other_order, provider, files=[("files", ("own-report.txt", TEXT, "text/plain"))]
+    )
+    assert other.status_code == 201
+    other_entries = (await get_order(client, other_order, outsider))["evidence"]
+    own_url = other_entries[0]["files"][0]["url"]
 
-    guest = await client.get(url)
-    stranger = await client.get(url, headers=outsider)
+    guest = await client.get(private_file["url"])
+    stranger = await client.get(private_file["url"], headers=outsider)
+    wrong_order = await client.get(
+        private_file["url"].replace(started, other_order), headers=outsider
+    )
+    wrong_submission = await client.get(
+        f"{own_url.rsplit('/', 1)[0]}/{private_file['id']}", headers=outsider
+    )
 
     assert guest.status_code == 401
-    assert stranger.status_code == 403
+    assert (stranger.status_code, error_type(stranger)) == (403, "not_order_participant")
+    assert (wrong_order.status_code, error_type(wrong_order)) == (404, "evidence_not_found")
+    assert (wrong_submission.status_code, error_type(wrong_submission)) == (
+        404,
+        "evidence_file_not_found",
+    )
+    for response in (stranger, wrong_order, wrong_submission):
+        assert set(response.json()) == {"detail"}
+        assert "private-report.png" not in response.text
+        assert "content-disposition" not in response.headers
+
+    for order_id, headers, url, data, expected in (
+        (started, customer, private_file["url"], PNG, entries),
+        (other_order, outsider, own_url, TEXT, other_entries),
+    ):
+        download = await client.get(url, headers=headers)
+        assert (download.status_code, download.content) == (200, data)
+        order = await get_order(client, order_id, headers)
+        assert order["evidence"] == expected
+        assert order["status"] == "in_progress"
+    assert len(mono.invoices) == len(mono.finalized) == 2
+    assert mono.cancel_requests == mono.removed == []
 
 
 async def test_a_file_of_any_type_is_stored_as_an_attachment(
