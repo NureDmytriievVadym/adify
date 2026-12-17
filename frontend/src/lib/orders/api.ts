@@ -326,7 +326,12 @@ export const cancelOrder = (orderId: string) => request<Order>(`/orders/${orderI
 export const rejectOrder = (orderId: string) => request<Order>(`/orders/${orderId}/reject`, {});
 
 // FR-040–FR-044: review of the submitted work.
-export const submitForReview = (orderId: string) => request<Order>(`/orders/${orderId}/review`, {});
+// FR-127: the provider may add the URL where the ad was published; the API checks it.
+export const submitForReview = (orderId: string, publicationUrl = '') =>
+  request<Order>(
+    `/orders/${orderId}/review`,
+    publicationUrl.trim() ? { publication_url: publicationUrl.trim() } : {},
+  );
 export const acceptWork = (orderId: string) => request<Order>(`/orders/${orderId}/accept`, {});
 export const requestChanges = (orderId: string, message: string) =>
   request<Order>(`/orders/${orderId}/change-requests`, { message: message.trim() });

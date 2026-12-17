@@ -11,6 +11,7 @@
   import OrderEvidence from '#lib/components/OrderEvidence.svelte';
   import OrderPriceChange from '#lib/components/OrderPriceChange.svelte';
   import OrderRefunds from '#lib/components/OrderRefunds.svelte';
+  import OrderPublication from '#lib/components/OrderPublication.svelte';
   import OrderReview from '#lib/components/OrderReview.svelte';
   import OrderStages from '#lib/components/OrderStages.svelte';
   import ParticipantReviewForm from '#lib/components/ParticipantReviewForm.svelte';
@@ -278,6 +279,7 @@
                 <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />
               {/if}
             </section>
+            <OrderPublication {order} />
           {:else if order.status === 'canceled' || order.status === 'rejected'}
             <section class="order-panel" aria-label="Order outcome">
               <OrderEnd {order} onchange={(next) => (result = { ok: true, value: next })} />

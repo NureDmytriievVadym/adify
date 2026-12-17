@@ -12,6 +12,7 @@
     type Order,
     type OrderResult,
   } from '#lib/orders/api.ts';
+  import { MAX_URL_LENGTH, validatePublicationUrl } from '#lib/orders/publication.ts';
 
   // FR-040–FR-044: submitting work, accepting it, and the change-request rounds. Every step
   // changes the order's state, so each one is confirmed first.
@@ -21,6 +22,7 @@
   let error: string | null = $state(null);
   let asking = $state(false);
   let message = $state('');
+  let publicationUrl = $state('');
   let confirmation: Confirmation | null = $state(null);
 
   const me = $derived(session.account?.id);
@@ -48,12 +50,22 @@
   }
 
   function confirmSubmit() {
+    const problem = validatePublicationUrl(publicationUrl);
+    if (problem) {
+      error = problem;
+      return;
+    }
+    error = null;
+    const url = publicationUrl.trim();
     confirmation = {
       title: 'Submit the work for review?',
-      message:
-        'The customer will be asked to accept the work or request changes. The order waits in review until they answer.',
+      message: `The customer will be asked to accept the work or request changes. The order waits in review until they answer.${
+        url
+          ? ' Adify checks the publication link and shows the customer anything that does not match.'
+          : ''
+      }`,
       confirmLabel: 'Submit for review',
-      run: () => run(() => submitForReview(order.id)),
+      run: () => run(() => submitForReview(order.id, url)),
     };
   }
 
@@ -107,6 +119,22 @@
 {#if order.status === 'in_progress'}
   {#if order.provider.id === me}
     <p class="field-hint">When the work is finished, submit it so the customer can review it.</p>
+    <div class="form-field">
+      <label for="publication-url">Where was the ad published? (optional)</label>
+      <input
+        id="publication-url"
+        type="url"
+        inputmode="url"
+        maxlength={MAX_URL_LENGTH}
+        placeholder="https://your-site.com/post"
+        aria-describedby="publication-url-hint"
+        bind:value={publicationUrl}
+      />
+      <p class="field-hint" id="publication-url-hint">
+        Adify checks that the page opens and belongs to a website you verified. A mismatch is only a
+        warning for the customer; it does not stop the review.
+      </p>
+    </div>
     {#if error}<p class="form-alert" role="alert">{error}</p>{/if}
     <button type="button" class="button button-dark" disabled={busy} onclick={confirmSubmit}
       >{busy ? 'Submitting…' : 'Submit for review'} <Icon name="arrow" /></button
