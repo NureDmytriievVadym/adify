@@ -1,0 +1,445 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:adify_mobile/core/api/api_exception.dart';
+import 'package:adify_mobile/core/auth/token_store.dart';
+import 'package:adify_mobile/core/chats/chat.dart';
+import 'package:adify_mobile/core/chats/chats_repository.dart';
+import 'package:adify_mobile/core/listings/listing.dart';
+import 'package:adify_mobile/core/listings/listing_filters.dart';
+import 'package:adify_mobile/core/listings/listings_repository.dart';
+import 'package:adify_mobile/core/orders/order.dart';
+import 'package:adify_mobile/core/orders/orders_repository.dart';
+import 'package:adify_mobile/core/theme/theme_store.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// In-memory stand-in for the Android Keystore.
+class MemoryTokenStore implements TokenStore {
+  MemoryTokenStore([this.token]);
+
+  String? token;
+
+  @override
+  Future<void> clear() async => token = null;
+
+  @override
+  Future<String?> read() async => token;
+
+  @override
+  Future<void> write(String value) async => token = value;
+}
+
+/// In-memory stand-in for the preferences-backed theme store.
+class MemoryThemeStore implements ThemeStore {
+  MemoryThemeStore([this.mode]);
+
+  ThemeMode? mode;
+  int writes = 0;
+
+  @override
+  Future<ThemeMode?> read() async => mode;
+
+  @override
+  Future<void> write(ThemeMode value) async {
+    mode = value;
+    writes++;
+  }
+}
+
+/// The account payload returned by `/auth/sign-in` and `/auth/refresh`.
+Map<String, dynamic> accountJson({String role = 'customer'}) => {
+  'id': '0f1b9c1e-0000-4000-8000-000000000001',
+  'display_name': 'Olena Marchenko',
+  'public_slug': null,
+  'email': 'olena.marchenko@demo.adify.app',
+  'phone': '+380671234567',
+  'role': role,
+  'status': 'active',
+  'email_verified': true,
+  'phone_verified': true,
+  'created_at': '2026-01-01T00:00:00Z',
+};
+
+/// A `TokenResponse` with `token_delivery: body`.
+String tokensJson({
+  String access = 'access-1',
+  String refresh = 'refresh-1',
+  int expiresIn = 900,
+  String role = 'customer',
+}) => jsonEncode({
+  'access_token': access,
+  'token_type': 'bearer',
+  'expires_in': expiresIn,
+  'refresh_token': refresh,
+  'account': accountJson(role: role),
+});
+
+const sampleCategories = [
+  Category(
+    slug: 'digital-banner',
+    name: 'Digital banner',
+    active: true,
+    position: 0,
+  ),
+  Category(
+    slug: 'sponsored-article',
+    name: 'Sponsored article',
+    active: true,
+    position: 1,
+  ),
+];
+
+Listing sampleListing({
+  String id = '0f1b9c1e-0000-4000-8000-000000000101',
+  ListingType type = ListingType.offer,
+  String category = 'digital-banner',
+  String title = 'Banner on a technology blog',
+  String description =
+      'A 728x90 banner above the fold on a technology blog for one month.',
+  double price = 2500,
+  int? deliveryDays = 3,
+  ListingStatus status = ListingStatus.active,
+  String ownerName = 'Digital Daily',
+}) => Listing(
+  id: id,
+  type: type,
+  category: category,
+  title: title,
+  description: description,
+  priceUah: price,
+  deliveryDays: deliveryDays,
+  specs: const [ListingSpec(label: 'Dimensions', value: '728 x 90 px')],
+  audience: const ListingAudience(
+    ageMin: 18,
+    ageMax: 34,
+    country: 'Ukraine',
+    traits: ['tech-savvy'],
+  ),
+  owner: ListingOwner(id: 'owner-1', displayName: ownerName, role: 'provider'),
+  attachments: const [],
+  createdAt: DateTime.utc(2026, 12, 1),
+  status: status,
+  expiryDate: DateTime.utc(2027, 1, 1),
+  expiresAt: DateTime.utc(2027, 1, 1, 21, 59),
+);
+
+class FakeListingsRepository implements ListingsRepository {
+  FakeListingsRepository({
+    List<Listing>? items,
+    this.total,
+    this.error,
+    List<Category>? categories,
+  }) : items = items ?? [sampleListing()],
+       categoryList = categories ?? sampleCategories;
+
+  List<Listing> items;
+  int? total;
+  ApiException? error;
+  List<Category> categoryList;
+
+  ListingFilters? lastFilters;
+  int browseCalls = 0;
+  int lastOffset = 0;
+  int lastLimit = 0;
+
+  @override
+  Future<ListingPage> browse(
+    ListingFilters filters, {
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    browseCalls++;
+    lastFilters = filters;
+    lastOffset = offset;
+    lastLimit = limit;
+    if (error != null) throw error!;
+    return ListingPage(items: items, total: total ?? items.length);
+  }
+
+  @override
+  Future<Listing> byId(String id) async {
+    if (error != null) throw error!;
+    for (final listing in items) {
+      if (listing.id == id) return listing;
+    }
+    throw const ApiException(
+      statusCode: 404,
+      message: 'This listing is not available',
+    );
+  }
+
+  @override
+  Future<List<Category>> categories() async => categoryList;
+}
+
+// ---------------------------------------------------------------- chats
+
+/// The smallest valid PNG, for attachment preview tests.
+final Uint8List onePixelPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXv0AAAAASUVORK5CYII=',
+);
+
+Chat sampleChat({
+  String id = 'chat-1',
+  String listingTitle = 'Banner on a technology blog',
+  String counterpartName = 'Digital Daily',
+  String role = 'provider',
+}) => Chat(
+  id: id,
+  listing: ChatListing(
+    id: 'listing-1',
+    ownerId: 'them',
+    title: listingTitle,
+    type: ListingType.offer,
+    status: ListingStatus.active,
+  ),
+  counterpart: ChatCounterpart(
+    id: 'them',
+    displayName: counterpartName,
+    role: role,
+  ),
+  createdAt: DateTime.utc(2026, 12, 1),
+);
+
+ChatAttachment sampleChatAttachment({
+  String id = 'att-1',
+  String filename = 'brief.pdf',
+  String contentType = 'application/pdf',
+  int size = 2048,
+}) => ChatAttachment(
+  id: id,
+  filename: filename,
+  contentType: contentType,
+  size: size,
+);
+
+ChatMessage sampleMessage({
+  String id = 'msg-1',
+  String authorId = 'them',
+  String text = 'Hello there',
+  List<ChatAttachment> attachments = const [],
+  bool unread = false,
+  DateTime? createdAt,
+}) => ChatMessage(
+  id: id,
+  authorId: authorId,
+  text: text,
+  createdAt: createdAt ?? DateTime.utc(2026, 12, 1, 10, 30),
+  attachments: attachments,
+  unread: unread,
+);
+
+class FakeChatsRepository implements ChatsRepository {
+  FakeChatsRepository({
+    List<Chat>? chatList,
+    UnreadSummary? unreadSummary,
+    ChatThread? thread,
+    this.error,
+  }) : chatList = chatList ?? [sampleChat()],
+       unreadData = unreadSummary ?? const UnreadSummary(count: 0, byChat: {}),
+       threadData =
+           thread ??
+           ChatThread(
+             chat: sampleChat(),
+             messages: [
+               sampleMessage(id: 'msg-1', unread: true),
+               sampleMessage(
+                 id: 'msg-2',
+                 authorId: 'me',
+                 text: 'Hi, is the banner still available?',
+               ),
+             ],
+           );
+
+  List<Chat> chatList;
+  UnreadSummary unreadData;
+  ChatThread threadData;
+  ApiException? error;
+  bool failSend = false;
+  Uint8List attachmentData = Uint8List.fromList([1, 2, 3, 4]);
+  Chat? startChatResult;
+
+  int chatsCalls = 0;
+  int threadCalls = 0;
+  final List<List<String>> markedRead = [];
+  final List<String> sentTexts = [];
+  final List<List<OutgoingAttachment>> sentFiles = [];
+  final List<String> fetchedAttachments = [];
+  String? startedListingId;
+
+  @override
+  Future<List<Chat>> chats() async {
+    chatsCalls++;
+    if (error != null) throw error!;
+    return chatList;
+  }
+
+  @override
+  Future<UnreadSummary> unreadSummary() async {
+    if (error != null) throw error!;
+    return unreadData;
+  }
+
+  @override
+  Future<ChatThread> thread(String chatId) async {
+    threadCalls++;
+    if (error != null) throw error!;
+    return threadData;
+  }
+
+  @override
+  Future<ChatMessage> sendText(String chatId, String text) async {
+    if (failSend) {
+      throw const ApiException(message: 'Your message could not be sent.');
+    }
+    sentTexts.add(text);
+    return sampleMessage(
+      id: 'sent-${sentTexts.length}',
+      authorId: 'me',
+      text: text,
+      createdAt: DateTime.utc(2026, 12, 1, 11),
+    );
+  }
+
+  @override
+  Future<ChatMessage> sendWithAttachments(
+    String chatId, {
+    required String text,
+    required List<OutgoingAttachment> files,
+  }) async {
+    if (failSend) {
+      throw const ApiException(message: 'Your message could not be sent.');
+    }
+    sentFiles.add(files);
+    return sampleMessage(
+      id: 'sent-file-${sentFiles.length}',
+      authorId: 'me',
+      text: text,
+      createdAt: DateTime.utc(2026, 12, 1, 11, 5),
+      attachments: [
+        for (var i = 0; i < files.length; i++)
+          ChatAttachment(
+            id: 'upload-$i',
+            filename: files[i].filename,
+            contentType: 'application/octet-stream',
+            size: files[i].bytes.length,
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<void> markRead(String chatId, List<String> messageIds) async {
+    markedRead.add(messageIds);
+  }
+
+  @override
+  Future<Uint8List> attachmentBytes(String chatId, String attachmentId) async {
+    fetchedAttachments.add(attachmentId);
+    if (error != null) throw error!;
+    return attachmentData;
+  }
+
+  @override
+  Future<Chat> startChat(String listingId) async {
+    startedListingId = listingId;
+    if (error != null) throw error!;
+    return startChatResult ?? sampleChat();
+  }
+}
+
+// ---------------------------------------------------------------- orders
+
+const _customerParty = OrderParty(
+  id: 'me',
+  displayName: 'Olena Marchenko',
+  role: 'customer',
+);
+const _providerParty = OrderParty(
+  id: 'them',
+  displayName: 'Digital Daily',
+  role: 'provider',
+);
+
+Order sampleOrder({
+  String id = 'order-1',
+  OrderStatus status = OrderStatus.inProgress,
+  String details = 'A 728x90 banner above the fold for one month.',
+  double price = 2500,
+  double? amountDueUah,
+  DateTime? deadline,
+  bool noDeadline = false,
+  List<OrderStage>? stages,
+  String? chatId = 'chat-1',
+  bool isListingOwner = true,
+  String listingTitle = 'Banner on a technology blog',
+}) => Order(
+  id: id,
+  status: status,
+  details: details,
+  priceUah: price,
+  amountDueUah: amountDueUah,
+  deadline: noDeadline ? null : (deadline ?? DateTime.utc(2026, 12, 20)),
+  stages:
+      stages ??
+      [
+        OrderStage(
+          id: 'stage-1',
+          title: 'Design mockup',
+          deadline: DateTime.utc(2026, 12, 10),
+          completedAt: DateTime.utc(2026, 12, 9),
+          completedBy: _providerParty,
+        ),
+        OrderStage(
+          id: 'stage-2',
+          title: 'Publish the banner',
+          deadline: DateTime.utc(2026, 12, 18),
+          completedAt: null,
+          completedBy: null,
+        ),
+      ],
+  listing: OrderListing(
+    id: 'listing-1',
+    title: listingTitle,
+    type: ListingType.offer,
+  ),
+  chatId: chatId,
+  isListingOwner: isListingOwner,
+  customer: _customerParty,
+  provider: _providerParty,
+  createdAt: DateTime.utc(2026, 12, 1, 9),
+  paidAt: DateTime.utc(2026, 12, 1, 9, 30),
+  workStartedAt: DateTime.utc(2026, 12, 2, 10),
+  completedAt: null,
+  canceledAt: null,
+);
+
+class FakeOrdersRepository implements OrdersRepository {
+  FakeOrdersRepository({List<Order>? orderList, this.error})
+    : orderList = orderList ?? [sampleOrder()];
+
+  List<Order> orderList;
+  ApiException? error;
+  int listCalls = 0;
+  String? lastId;
+
+  @override
+  Future<List<Order>> myOrders() async {
+    listCalls++;
+    if (error != null) throw error!;
+    return orderList;
+  }
+
+  @override
+  Future<Order> byId(String id) async {
+    lastId = id;
+    if (error != null) throw error!;
+    for (final order in orderList) {
+      if (order.id == id) return order;
+    }
+    throw const ApiException(
+      statusCode: 404,
+      message: 'This order is not available.',
+    );
+  }
+}

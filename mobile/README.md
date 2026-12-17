@@ -1,0 +1,160 @@
+# Adify Android app
+
+Native Flutter client for Adify (ADY-002). It is a real Flutter application,
+not a WebView wrapper: there is no `webview_flutter` dependency, and every
+screen is built from Flutter widgets.
+
+This directory currently contains the foundation of the story:
+
+- **T1 — Bootstrap and release APK build:** project, Android 9+ targets, CI job
+  that builds and uploads `app-release.apk`.
+- **T2 — Theme foundation:** light and dark schemes built from the web palette,
+  a System/Light/Dark selector that survives a restart, and layout tests for
+  portrait, landscape, and small-phone sizes in both brightnesses.
+- **T3 — API client and auth/session:** shared API client, sign-in screen,
+  keystore-backed refresh token, silent access-token rotation, session restore,
+  local sign-out, and an expired session that returns the user to sign-in.
+  Verified against the live API contract and covered by controller and
+  main-wiring tests.
+- **T4 — Native listings screens:** browse with debounced search (the filter
+  and sort controls sit inside the search field), the full filter sheet (type,
+  category, price, delivery, audience, sort), paging, and listing detail
+  against `/api/v1/listings`.
+- **T5 — Native chat screens:** conversation list with unread badges, message
+  thread with day separators and read marking, text + attachment composer
+  (up to 5 JPG/PNG/PDF files, 10 MB each), in-app image preview, system
+  opener for PDFs, and "Message owner" from listing detail.
+- **T6 — Native order screens:** order list with status, amount, and deadline;
+  order detail with parties, timeline, agreed stages and progress, amount due
+  while payment is awaited, and an Open chat action. Guard tests pin the app
+  to participant routes and four tabs for every role, including moderator and
+  administrator accounts (FR-117, UI-007).
+
+The formal device acceptance pass (Android 9 emulator + physical Android 12+
+device) is the remaining step; the checklist and prerequisites are below.
+
+## Requirements
+
+- Flutter 3.50.x (Dart 3.14.x) — the version pinned in CI.
+- Android SDK with platform 36, build-tools, platform-tools, and an **API 28**
+  system image for the acceptance emulator.
+- JDK 21 or newer. Android Studio's bundled JBR works.
+- Android Studio is optional; it is just the easiest way to install the SDK and
+  create the Android 9 emulator.
+
+Point Flutter at the SDK once:
+
+```sh
+flutter config --android-sdk "$HOME/Develop/Android"
+flutter config --jdk-dir "$HOME/Develop/android-studio/jbr"
+flutter doctor
+```
+
+## Run against the local backend
+
+Start the stack from the repository root (`just up`), then:
+
+| Target           | API base URL                   | Notes                                       |
+| ---------------- | ------------------------------ | ------------------------------------------- |
+| Android emulator | `http://10.0.2.2:8000/api/v1`  | Default; `10.0.2.2` is the host loopback    |
+| Physical device  | `http://localhost:8000/api/v1` | Run `adb reverse tcp:8000 tcp:8000` first   |
+| Any other host   | —                              | Pass `--dart-define=ADIFY_API_BASE_URL=...` |
+
+Cleartext HTTP is allowed only for `10.0.2.2`, `localhost`, and `127.0.0.1`
+(`android/app/src/main/res/xml/network_security_config.xml`). Everything else
+must be HTTPS.
+
+```sh
+just mobile-run                                  # emulator, default URL
+just mobile-run --dart-define=ADIFY_API_BASE_URL=http://localhost:8000/api/v1
+```
+
+Sign in with a demo account from the root README, for example
+`olena.marchenko@demo.adify.app` / `AdifyDemo123`.
+
+## Checks and builds
+
+```sh
+just mobile-get      # flutter pub get
+just mobile-check    # format check, analyze, tests
+just mobile-apk      # release APK
+just mobile-install  # adb install -r on the connected device
+```
+
+The APK lands in `build/app/outputs/flutter-apk/app-release.apk`. CI runs the
+same checks in the `mobile` job of `.github/workflows/checks.yml` and uploads
+the APK as the `adify-release-apk` artifact. Set the repository variable
+`ADIFY_API_BASE_URL` to bake a different API URL into CI builds.
+
+## Release signing
+
+`app/build.gradle.kts` signs with `android/key.properties` when the file
+exists, and falls back to the debug key otherwise (so demos and
+`flutter run --release` work out of the box).
+
+For a real release build:
+
+```sh
+keytool -genkeypair -v -keystore adify-upload.jks -alias adify \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Then create `android/key.properties` (git-ignored):
+
+```properties
+storeFile=../adify-upload.jks
+storePassword=...
+keyAlias=adify
+keyPassword=...
+```
+
+## Acceptance pass (ADY-002)
+
+1. Install the release APK on an **Android 9 (API 28)** emulator and a physical
+   **Android 12+** device: `just mobile-install`.
+2. Sign in, browse listings, open a chat, and open an order; confirm the session
+   survives an app restart.
+3. Rotate the device and switch the system theme to dark mode on every tab and
+   detail screen.
+4. Open Flutter DevTools → Widget Inspector: the tree is Flutter widgets, with
+   no `AndroidView`/WebView.
+5. Confirm there are no moderator or administrator panels (UI-007); the role
+   policy tests assert a moderator or administrator account gets the same four
+   participant tabs.
+
+Item 1 needs the API 28 emulator; create it in Android Studio's Device Manager
+or with `sdkmanager "system-images;android-28;google_apis;x86_64"`.
+
+## Layout
+
+Visual overview: [mobile-diagrams.html](../docs/mobile-diagrams.html) — five
+diagrams of the layers, launch sequence, session lifecycle, folder map, and
+build pipeline.
+
+```
+lib/
+  main.dart                  dependency wiring + first frame
+  app.dart                   MaterialApp.router, light/dark themes
+  core/
+    api/                     JSON client, ApiException (FastAPI error mapping)
+    auth/                    account, session, token store, repository, controller
+    config/                  API base URL resolution
+    format.dart              UAH, dates, delivery, file sizes
+    chats/                   chat and message models, repository, refresh signal
+    orders/                  order model and repository
+    listings/                listing and category models, filters, repository
+    router/                  routes and the signed-in/signed-out redirect
+    theme/                   palette, theme mode, persisted choice
+  features/
+    splash/                  first frame while the session restores
+    auth/                    sign-in screen
+    chats/                   conversations, thread, composer, attachment viewer
+    orders/                  order list, detail, stages, status badge
+    listings/                browse, filters, card, detail, empty/error states
+    profile/                 account, appearance, sign out
+    shell/                   bottom navigation (Browse, Profile)
+test/                        unit + widget tests
+```
+
+The Android application ID is `app.adify.android`; `minSdk` is 28 per UI-005 and
+NFR-PORT-002.

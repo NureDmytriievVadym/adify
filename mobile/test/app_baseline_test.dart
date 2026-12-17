@@ -1,0 +1,38 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// Guard rails for T1: this client must stay native.
+///
+/// UI-001 and UI-007 require a native Flutter application, not a web view, and
+/// NFR-PORT-002 sets Android 9 (API 28) as the floor. These checks fail loudly
+/// if someone weakens either promise.
+void main() {
+  late String pubspec;
+  late String gradle;
+  late String manifest;
+
+  setUpAll(() {
+    pubspec = File('pubspec.yaml').readAsStringSync();
+    gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
+  });
+
+  test('has no WebView package in the dependency graph', () {
+    final forbidden = RegExp(
+      r'^\s*(webview_flutter|flutter_inappwebview|flutter_webview_plugin|webviewx)\s*:',
+      multiLine: true,
+    );
+    expect(pubspec, isNot(matches(forbidden)));
+  });
+
+  test('supports Android 9 (API level 28) and above', () {
+    expect(gradle, contains('minSdk = 28'));
+  });
+
+  test('ships as app.adify.android with internet access', () {
+    expect(gradle, contains('applicationId = "app.adify.android"'));
+    expect(manifest, contains('android.permission.INTERNET'));
+  });
+}
