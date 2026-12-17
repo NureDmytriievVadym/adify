@@ -1,5 +1,6 @@
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
+import '../offline/offline_cache.dart';
 import 'account.dart';
 import 'session.dart';
 import 'token_store.dart';
@@ -10,10 +11,13 @@ import 'token_store.dart';
 /// The web client keeps the refresh token in an HttpOnly cookie; the Android
 /// client asks for `token_delivery: "body"` and stores it in the keystore.
 class AuthRepository {
-  AuthRepository({required this.api, required this.tokens});
+  AuthRepository({required this.api, required this.tokens, this.offline});
 
   final ApiClient api;
   final TokenStore tokens;
+
+  /// The account's offline copy, which lives exactly as long as its session.
+  final OfflineCache? offline;
 
   Session? _session;
   String? _refreshToken;
@@ -42,10 +46,15 @@ class AuthRepository {
   }
 
   /// Rebuilds the session from the stored refresh token, or returns `null`
-  /// when the device has no usable session.
+  /// when the device has no usable session. Without a connection the account
+  /// saved on the device stays signed in, so that its offline copy can be read;
+  /// the first request that gets through rotates the token as usual.
   Future<Session?> restore() async {
     final token = await tokens.read();
-    if (token == null || token.isEmpty) return null;
+    if (token == null || token.isEmpty) {
+      await offline?.clear();
+      return null;
+    }
     _refreshToken = token;
     try {
       return await _refreshSession();
@@ -54,7 +63,23 @@ class AuthRepository {
         await _clear();
         return null;
       }
-      rethrow;
+      final session = error.isTemporary ? await _offlineSession() : null;
+      if (session == null) rethrow;
+      return _session = session;
+    }
+  }
+
+  Future<Session?> _offlineSession() async {
+    final account = await offline?.reopen();
+    if (account == null) return null;
+    try {
+      return Session(
+        account: Account.fromJson(account),
+        accessToken: '',
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(0),
+      );
+    } on FormatException {
+      return null;
     }
   }
 
@@ -137,6 +162,7 @@ class AuthRepository {
       expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
     );
     _session = session;
+    await offline?.open(accountJson);
     return session;
   }
 
@@ -144,5 +170,6 @@ class AuthRepository {
     _session = null;
     _refreshToken = null;
     await tokens.clear();
+    await offline?.clear();
   }
 }

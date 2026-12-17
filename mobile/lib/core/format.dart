@@ -43,6 +43,19 @@ String formatTime(DateTime time) {
   return '$hours:$minutes';
 }
 
+/// "14:05" today, "16 December 2026, 14:05" on any other day.
+String formatUpdated(DateTime time, {DateTime? now}) {
+  final local = time.toLocal();
+  final today = now ?? DateTime.now();
+  final sameDay =
+      local.year == today.year &&
+      local.month == today.month &&
+      local.day == today.day;
+  return sameDay
+      ? formatTime(local)
+      : '${formatDay(local)}, ${formatTime(local)}';
+}
+
 String formatDelivery(int? days) =>
     days == null ? 'To be agreed' : '$days ${days == 1 ? 'day' : 'days'}';
 

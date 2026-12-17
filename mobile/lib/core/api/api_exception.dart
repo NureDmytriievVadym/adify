@@ -8,7 +8,14 @@ class ApiException implements Exception {
     required this.message,
     this.statusCode,
     this.fieldErrors = const {},
-  });
+  }) : isNoConnection = false;
+
+  /// The server could not be reached at all.
+  const ApiException.noConnection([
+    this.message = 'Cannot reach the Adify server. Check your connection.',
+  ]) : statusCode = null,
+       fieldErrors = const {},
+       isNoConnection = true;
 
   final String message;
 
@@ -18,7 +25,22 @@ class ApiException implements Exception {
   /// Field name to message, for example `{'email': 'Invalid email address'}`.
   final Map<String, String> fieldErrors;
 
+  /// Set when there is no way to the server, as in airplane mode. A server that
+  /// is reached but answers too late is not this case: the request may have
+  /// been carried out.
+  final bool isNoConnection;
+
+  /// The server gave no answer, or had a problem of its own. Trying later can
+  /// help, and an earlier copy of the data is still worth showing.
+  bool get isTemporary {
+    final status = statusCode;
+    return status == null || status == 429 || status >= 500;
+  }
+
   bool get isUnauthorized => statusCode == 401;
+
+  /// The item does not exist any more, or not for this account.
+  bool get isGone => statusCode == 403 || statusCode == 404;
 
   @override
   String toString() => 'ApiException(${statusCode ?? 'network'}): $message';

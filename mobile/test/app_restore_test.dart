@@ -19,6 +19,7 @@ void main() {
     api: api.client,
     auth: auth,
     theme: ThemeController(MemoryThemeStore()),
+    connection: FakeConnection().monitor,
     listings: FakeListingsRepository(),
     chats: FakeChatsRepository(),
     orders: FakeOrdersRepository(),
