@@ -36,6 +36,18 @@ async def add_website(
     return service.to_response(website)
 
 
+@router.delete("/{website_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_website(
+    website_id: uuid.UUID, account: ParticipantAccount, session: SessionDep
+) -> None:
+    """Remove a website, verified or not (FR-108). It no longer counts for publication checks."""
+    try:
+        website = await service.get_website(session, account, website_id)
+        await service.remove_website(session, website)
+    except service.WebsiteError as error:
+        raise http_error(error) from None
+
+
 @router.post("/{website_id}/token", response_model=WebsiteResponse)
 async def reissue_token(
     website_id: uuid.UUID, account: ParticipantAccount, session: SessionDep

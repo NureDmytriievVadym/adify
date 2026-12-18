@@ -38,10 +38,15 @@ interface Options {
   websites?: Site[];
   // What the DNS check finds on each click, in order.
   checks?: ('not_found' | 'verified' | 'unavailable')[];
+  // ADY-043: the API refuses to remove a website with this message.
+  refuseRemoval?: string;
 }
 
 // The preview runs without the API; this mock answers like the website endpoints of ADY-042.
-async function mockApi(page: Page, { role = 'provider', websites = [], checks = [] }: Options) {
+async function mockApi(
+  page: Page,
+  { role = 'provider', websites = [], checks = [], refuseRemoval }: Options,
+) {
   const me = {
     id: '2',
     display_name: 'Digital Daily',
@@ -93,6 +98,19 @@ async function mockApi(page: Page, { role = 'provider', websites = [], checks = 
       const added = site(domain.replace(/^https?:\/\//, '').replace(/\/.*$/, ''));
       websites.push(added);
       return route.fulfill({ status: 201, headers, json: added });
+    }
+    const removal = path.match(/\/accounts\/me\/websites\/([^/]+)$/);
+    if (removal && request.method() === 'DELETE') {
+      if (refuseRemoval) {
+        return route.fulfill({
+          status: 404,
+          headers,
+          json: { detail: [{ msg: refuseRemoval, type: 'website_not_found' }] },
+        });
+      }
+      const index = websites.findIndex((item) => item.id === removal[1]);
+      if (index >= 0) websites.splice(index, 1);
+      return route.fulfill({ status: 204, headers });
     }
     const match = path.match(/\/accounts\/me\/websites\/([^/]+)\/(verify|token)$/);
     if (match) {
@@ -210,4 +228,63 @@ test('staff accounts have no websites section', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Verification' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Websites' })).toHaveCount(0);
   expect(calls).not.toContain('GET /api/v1/accounts/me/websites');
+});
+
+test('a provider removes a verified website after confirming', async ({ page }) => {
+  const calls = await mockApi(page, {
+    websites: [
+      site('test.example', { status: 'verified', verified_at: '2026-12-16T10:05:00Z' }),
+      site('other.example'),
+    ],
+  });
+  await page.goto('/account');
+  const card = page.locator('#websites');
+  await expect(card.getByTestId('website')).toHaveCount(2);
+
+  await card.getByRole('button', { name: 'Remove test.example' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove test.example?' });
+  await expect(dialog).toContainText('publication link on it will show the customer a warning');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card.getByTestId('website')).toHaveCount(2);
+  expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([]);
+
+  await card.getByRole('button', { name: 'Remove test.example' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove website' }).click();
+
+  await expect(card.getByRole('status').filter({ hasText: 'was removed' })).toHaveText(
+    'test.example was removed.',
+  );
+  await expect(card.getByTestId('website')).toHaveCount(1);
+  await expect(card.getByRole('heading', { name: 'other.example' })).toBeVisible();
+  expect(calls).toContain('DELETE /api/v1/accounts/me/websites/site-test.example');
+  const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag21a']).analyze();
+  expect(audit.violations).toEqual([]);
+});
+
+test('an unverified website is removed with its own explanation', async ({ page }) => {
+  await mockApi(page, { websites: [site('test.example')] });
+  await page.goto('/account');
+
+  await page.getByRole('button', { name: 'Remove test.example' }).click();
+  await expect(page.getByRole('dialog')).toContainText('The TXT token for this website stops');
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove website' }).click();
+
+  await expect(page.getByTestId('website')).toHaveCount(0);
+  await expect(page.getByLabel('Add a website')).toBeVisible();
+});
+
+test('a failed removal keeps the website and says why', async ({ page }) => {
+  await mockApi(page, {
+    websites: [site('test.example')],
+    refuseRemoval: 'This website is not connected to you.',
+  });
+  await page.goto('/account');
+
+  await page.getByRole('button', { name: 'Remove test.example' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove website' }).click();
+
+  const row = page.getByTestId('website');
+  await expect(row.getByRole('alert')).toHaveText('This website is not connected to you.');
+  await expect(row.getByRole('heading', { name: 'test.example' })).toBeVisible();
 });
