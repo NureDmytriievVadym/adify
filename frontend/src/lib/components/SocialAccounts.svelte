@@ -23,6 +23,7 @@
   let feedback: Record<string, string> = $state({});
   let flash: string | null = $state(null);
 
+  const SEPARATOR = ' · ';
   const chosenName = $derived(platforms.find((item) => item.key === chosen)?.name);
 
   $effect(() => {
@@ -98,14 +99,14 @@
         `Verified on ${formatDay(account.verified_at)}`,
       ]
         .filter(Boolean)
-        .join(' · ')}
+        .join(SEPARATOR)}
       <div class="verification-step social-account" data-testid="social-account">
         <div class="verification-heading">
           <h3><span class="social-platform">{account.platform_name}</span> {name}</h3>
           <span class="verification-badge verified">Ownership verified</span>
         </div>
         <p class="field-hint">
-          {details}{#if account.profile_url}{' · '}<a
+          {details}{#if account.profile_url}{SEPARATOR}<a
               href={account.profile_url}
               target="_blank"
               rel="noopener noreferrer">View on {account.platform_name}</a
