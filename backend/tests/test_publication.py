@@ -616,3 +616,87 @@ async def test_a_slow_lookup_cannot_hold_the_check_for_long(monkeypatch):
     monkeypatch.setattr(publication, "CHECK_TIMEOUT_SECONDS", 0.05)
 
     assert await publication.probe(PAGE, resolve=slow) == Probe(False, failure="timeout")
+
+
+# --- removed websites (ADY-043, FR-108) ----------------------------------------------------
+
+
+async def website_id(client, provider, domain: str) -> str:
+    sites = (await client.get("/api/v1/accounts/me/websites", headers=provider)).json()
+    return next(site["id"] for site in sites if site["domain"] == domain)
+
+
+async def test_a_removed_website_no_longer_matches_a_publication_url(
+    client, sessionmaker, customer, provider, started, fetches
+):
+    await verify_website(sessionmaker, client, started, provider, "example.com")
+    site = await website_id(client, provider, "example.com")
+
+    removed = await client.delete(f"/api/v1/accounts/me/websites/{site}", headers=provider)
+    await submit(client, started, provider)
+    body = (await read(client, started, customer)).json()
+
+    assert removed.status_code == 204
+    assert body["domain_result"] == "no_verified_websites"
+    assert body["matched_domain"] is None
+    assert [w["code"] for w in body["warnings"]] == ["domain_no_verified_websites"]
+
+
+async def test_removing_one_website_keeps_the_others_matching(
+    client, sessionmaker, customer, provider, started, fetches
+):
+    await verify_website(sessionmaker, client, started, provider, "example.com")
+    await verify_website(sessionmaker, client, started, provider, "other-site.com")
+    site = await website_id(client, provider, "other-site.com")
+
+    await client.delete(f"/api/v1/accounts/me/websites/{site}", headers=provider)
+    await submit(client, started, provider)
+    body = (await read(client, started, customer)).json()
+
+    assert body["domain_result"] == "matched"
+    assert body["matched_domain"] == "example.com"
+
+
+async def test_a_removed_parent_domain_leaves_a_more_specific_website_matching(
+    client, sessionmaker, customer, provider, started, fetches
+):
+    await verify_website(sessionmaker, client, started, provider, "example.com")
+    await verify_website(sessionmaker, client, started, provider, "blog.example.com")
+    site = await website_id(client, provider, "example.com")
+
+    await client.delete(f"/api/v1/accounts/me/websites/{site}", headers=provider)
+    await submit(client, started, provider)
+
+    assert (await read(client, started, customer)).json()["matched_domain"] == "blog.example.com"
+
+
+async def test_a_result_stored_before_the_removal_is_not_rewritten(
+    client, sessionmaker, customer, provider, started, fetches
+):
+    await verify_website(sessionmaker, client, started, provider, "example.com")
+    await submit(client, started, provider)
+    site = await website_id(client, provider, "example.com")
+
+    await client.delete(f"/api/v1/accounts/me/websites/{site}", headers=provider)
+    body = (await read(client, started, customer)).json()
+
+    # It records what was checked when the provider submitted the work.
+    assert body["domain_result"] == "matched"
+    assert body["warnings"] == []
+
+
+async def test_a_removed_website_added_again_must_be_verified_again(
+    client, sessionmaker, customer, provider, started, fetches
+):
+    await verify_website(sessionmaker, client, started, provider, "example.com")
+    site = await website_id(client, provider, "example.com")
+    await client.delete(f"/api/v1/accounts/me/websites/{site}", headers=provider)
+
+    added = await client.post(
+        "/api/v1/accounts/me/websites", json={"domain": "example.com"}, headers=provider
+    )
+    await submit(client, started, provider)
+    body = (await read(client, started, customer)).json()
+
+    assert added.json()["status"] == "pending"
+    assert body["domain_result"] == "no_verified_websites"
