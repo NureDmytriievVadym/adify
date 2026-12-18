@@ -19,7 +19,7 @@ def _day(moment: datetime) -> str:
     return f"{moment:%B} {moment.day}, {moment.year}"
 
 
-def _uah(amount: Decimal) -> str:
+def uah(amount: Decimal) -> str:
     return f"{amount:,.0f} UAH" if amount == amount.to_integral() else f"{amount:,.2f} UAH"
 
 
@@ -56,7 +56,7 @@ async def order_created(session: AsyncSession, *, order, listing: str, owner: Ac
         order.customer_id if customer_pays else order.provider_id,
         "order_created",
         "New order for you",
-        f"{owner.display_name} created an order for “{listing}” at {_uah(order.price)}. "
+        f"{owner.display_name} created an order for “{listing}” at {uah(order.price)}. "
         + (
             "Pay it so the provider can start work."
             if customer_pays
@@ -72,7 +72,7 @@ async def order_paid(session: AsyncSession, *, order, listing: str, start_by: da
         order.provider_id,
         "order_paid",
         "Your order was paid",
-        f"The customer paid {_uah(order.price)} for “{listing}”. Mono holds the funds until "
+        f"The customer paid {uah(order.price)} for “{listing}”. Mono holds the funds until "
         f"you start work. Start by {_day(start_by)}, or the order is canceled.",
         f"/orders/{order.id}",
     )

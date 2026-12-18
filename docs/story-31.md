@@ -11,7 +11,8 @@ business days; the moderator decides after that).
 
 Builds on opening a dispute ([story #30](story-30.md)), notifications
 ([story #44](story-44.md)), and the full-refund decision of [story #29](story-29.md). The
-other decision outcomes (full payout, a split, asking for more evidence) are ADY-032.
+other decision outcomes (full payout, a split, asking for more evidence) are
+[story #32](story-32.md).
 Android push for the dispute is #60.
 
 ## Rules
@@ -78,9 +79,10 @@ Migration `0047` adds `order_disputes.evidence_due_at` and the table
   by whom the dispute was opened, how many answers arrived, and either **From <deadline>** or
   **Ready to decide**.
 - **Dispute view** (`/staff/disputes/<order>`): the claim and its files, the counter-evidence,
-  all order evidence, and **Decision**. Until the period ends the reason field and **Resolve
-  with a full refund** are disabled and the deadline is shown above them (and is the
-  button's accessible description). After it, the moderator writes a reason and confirms.
+  all order evidence, and **Decision**. Until the period ends the reason field and the
+  decision button are disabled and the deadline is shown above them (and is the button's
+  accessible description). After it, the moderator writes a reason and confirms. The
+  decision options are [story #32](story-32.md).
 
 ## Open TBDs
 

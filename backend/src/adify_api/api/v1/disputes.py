@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from fastapi.responses import FileResponse, Response
@@ -19,7 +19,8 @@ from adify_api.listings.schemas import OwnerResponse
 from adify_api.orders import disputes, service, work
 from adify_api.orders.dispute_models import OrderDispute
 from adify_api.orders.errors import OrderError
-from adify_api.orders.models import Order, OrderEvidence, OrderStatus
+from adify_api.orders.fees import provider_share
+from adify_api.orders.models import DisputeOutcome, Order, OrderEvidence, OrderStatus
 from adify_api.orders.schemas import EvidenceFileResponse, EvidenceResponse
 from adify_api.payments.mono import MonoClient, get_mono
 from adify_api.payments.schemas import RefundResponse
@@ -75,6 +76,20 @@ def _evidence(evidence: OrderEvidence, urls: str) -> EvidenceResponse:
     )
 
 
+class EvidenceRequestResponse(BaseModel):
+    """ADY-032: a moderator asked both participants for more evidence until ``due_at``."""
+
+    id: uuid.UUID
+    note: str
+    created_at: datetime
+    due_at: datetime
+
+    @field_validator("created_at", "due_at")
+    @classmethod
+    def stored_as_utc(cls, value: datetime | None) -> datetime | None:
+        return _utc(value)
+
+
 class DisputeResponse(BaseModel):
     id: uuid.UUID
     opened_by: OwnerResponse
@@ -86,9 +101,16 @@ class DisputeResponse(BaseModel):
     evidence_due_at: datetime
     evidence_period_open: bool
     counter_evidence: list[EvidenceResponse]
-    # FR-054 (ADY-029): when a moderator decided and why; the outcome is on the order.
+    # ADY-032: the moderator's requests for more evidence, oldest first. After one, both
+    # participants can add evidence until ``evidence_due_at``.
+    evidence_requests: list[EvidenceRequestResponse]
+    # FR-054: when a moderator decided, how, and why. ``refund_uah`` goes back to the
+    # customer's card and the provider keeps ``provider_share_uah`` before the platform fee.
     resolved_at: datetime | None
     resolution_note: str | None
+    outcome: DisputeOutcome | None
+    refund_uah: Decimal | None
+    provider_share_uah: Decimal | None
 
     @field_validator("created_at", "evidence_due_at", "resolved_at")
     @classmethod
@@ -96,7 +118,10 @@ class DisputeResponse(BaseModel):
         return _utc(value)
 
     @classmethod
-    def from_model(cls, dispute: OrderDispute, urls: str = PARTICIPANT_FILES) -> "DisputeResponse":
+    def from_model(
+        cls, dispute: OrderDispute, order: Order, urls: str = PARTICIPANT_FILES
+    ) -> "DisputeResponse":
+        decided = order.dispute_outcome is not None
         return cls(
             id=dispute.id,
             opened_by=_party(dispute.opened_by),
@@ -106,8 +131,17 @@ class DisputeResponse(BaseModel):
             evidence_due_at=dispute.evidence_due_at,
             evidence_period_open=disputes.evidence_period_open(dispute),
             counter_evidence=[_evidence(e, urls) for e in dispute.counter_evidence],
+            evidence_requests=[
+                EvidenceRequestResponse(
+                    id=r.id, note=r.note, created_at=r.created_at, due_at=r.due_at
+                )
+                for r in dispute.evidence_requests
+            ],
             resolved_at=dispute.resolved_at,
             resolution_note=dispute.resolution_note,
+            outcome=order.dispute_outcome,
+            refund_uah=order.price - provider_share(order) if decided else None,
+            provider_share_uah=provider_share(order) if decided else None,
         )
 
 
@@ -118,6 +152,8 @@ class DisputedOrder(BaseModel):
     listing_title: str
     status: OrderStatus
     price_uah: Decimal
+    # FR-113: the fee taken from what the provider keeps, to preview a decision (ADY-032).
+    commission_percent: Decimal
     details: str
     customer: OwnerResponse
     provider: OwnerResponse
@@ -136,6 +172,7 @@ class DisputedOrder(BaseModel):
             listing_title=order.listing.title,
             status=order.status,
             price_uah=order.price,
+            commission_percent=order.commission_percent,
             details=order.details,
             customer=_party(order.customer),
             provider=_party(order.provider),
@@ -168,16 +205,26 @@ class DisputeCase(BaseModel):
 
 
 class DisputeResolution(BaseModel):
-    """ADY-029 implements only ``full_refund``; ADY-032 adds the other outcomes."""
+    """FR-054: the moderator's decision and the written reason for it. A split names the
+    provider's share in whole percent, from 1 to 99; the customer gets the rest back."""
 
-    outcome: Literal["full_refund"]
+    outcome: DisputeOutcome
+    note: str
+    provider_percent: int | None = None
+
+
+class EvidenceRequest(BaseModel):
+    """ADY-032: what more the moderator needs; both participants see it."""
+
     note: str
 
 
 class ResolvedDisputeResponse(BaseModel):
     order_id: uuid.UUID
     status: OrderStatus
-    dispute_outcome: str
+    dispute_outcome: DisputeOutcome
+    refund_uah: Decimal
+    provider_share_uah: Decimal
     refunds: list[RefundResponse]
 
 
@@ -215,7 +262,7 @@ async def open_dispute(
         dispute = await disputes.open_dispute(session, order, account, explanation, uploads)
     except OrderError as error:
         raise http_error(error) from None
-    return DisputeResponse.from_model(dispute)
+    return DisputeResponse.from_model(dispute, order)
 
 
 @router.get("/orders/{order_id}/dispute", response_model=DisputeResponse, responses=ERRORS)
@@ -230,7 +277,7 @@ async def get_dispute(
             raise OrderError(404, "dispute_not_found", "This order has no dispute.")
     except OrderError as error:
         raise http_error(error) from None
-    return DisputeResponse.from_model(dispute)
+    return DisputeResponse.from_model(dispute, order)
 
 
 @router.post(
@@ -268,7 +315,7 @@ async def add_counter_evidence(
         dispute = await disputes.add_counter_evidence(session, order, account, note, uploads)
     except OrderError as error:
         raise http_error(error) from None
-    return DisputeResponse.from_model(dispute)
+    return DisputeResponse.from_model(dispute, order)
 
 
 @router.get("/moderation/disputes", response_model=list[DisputeQueueItem], responses=ERRORS)
@@ -296,7 +343,7 @@ async def dispute_case(order_id: uuid.UUID, _: ModerationStaff, session: Session
         raise http_error(error) from None
     return DisputeCase(
         order=DisputedOrder.from_model(order),
-        dispute=DisputeResponse.from_model(dispute, STAFF_FILES),
+        dispute=DisputeResponse.from_model(dispute, order, STAFF_FILES),
         evidence=[_evidence(e, STAFF_FILES) for e in order.evidence],
     )
 
@@ -330,7 +377,8 @@ async def dispute_evidence_file(
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
             "description": "The order is not disputed, its counter-evidence period has not "
-            "ended, or Mono holds no money of it",
+            "ended, Mono holds too little of it, or an earlier attempt already refunded more "
+            "than the decision returns",
         },
         status.HTTP_502_BAD_GATEWAY: {"model": ErrorResponse, "description": "Mono failed"},
         status.HTTP_503_SERVICE_UNAVAILABLE: {
@@ -346,18 +394,55 @@ async def resolve_dispute(
     session: SessionDep,
     mono: MonoDep,
 ) -> ResolvedDisputeResponse:
-    """FR-054 subset (ADY-029): a moderator or administrator resolves a dispute with a full
-    refund. Mono refunds every charge by the charged amount and releases any hold; the order
-    becomes done only after Mono accepted. Not before the counter-evidence period ends
-    (FR-090, ADY-031). Other outcomes are ADY-032."""
+    """FR-054 (ADY-029, ADY-032): a moderator or administrator decides a dispute with a written
+    reason, and the order becomes done.
+
+    - ``full_release``: the provider is paid the price less the platform fee.
+    - ``full_refund``: Mono refunds every charge by the charged amount.
+    - ``split``: Mono refunds the price less ``provider_percent`` of it; the provider is paid
+      for that percent less the platform fee.
+
+    Not before the counter-evidence period ends (FR-090, ADY-031). The order becomes done only
+    after Mono accepted the refunds."""
     try:
         order = await disputes.staff_order(session, order_id)
-        order = await disputes.resolve_with_full_refund(session, order, moderator, data.note, mono)
+        order = await disputes.resolve_dispute(
+            session, order, moderator, data.outcome, data.note, mono, data.provider_percent
+        )
     except OrderError as error:
         raise http_error(error) from None
+    share = provider_share(order)
     return ResolvedDisputeResponse(
         order_id=order.id,
         status=order.status,
         dispute_outcome=order.dispute_outcome or data.outcome,
+        refund_uah=order.price - share,
+        provider_share_uah=share,
         refunds=[RefundResponse.for_viewer(r, order, moderator) for r in order.refunds],
     )
+
+
+@router.post(
+    "/orders/{order_id}/dispute/evidence-request",
+    response_model=DisputeResponse,
+    responses=ERRORS
+    | {
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "The order is not disputed, or its counter-evidence period has not "
+            "ended",
+        },
+    },
+)
+async def request_evidence(
+    order_id: uuid.UUID, data: EvidenceRequest, moderator: ModerationStaff, session: SessionDep
+) -> DisputeResponse:
+    """FR-054 (ADY-032): the moderator asks both participants for more evidence with a written
+    reason. The order stays disputed and a new counter-evidence period starts; both
+    participants are notified in the app and by email."""
+    try:
+        order = await disputes.staff_order(session, order_id)
+        dispute = await disputes.request_more_evidence(session, order, moderator, data.note)
+    except OrderError as error:
+        raise http_error(error) from None
+    return DisputeResponse.from_model(dispute, order, STAFF_FILES)

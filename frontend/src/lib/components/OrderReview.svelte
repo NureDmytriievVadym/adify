@@ -12,6 +12,7 @@
     type Order,
     type OrderResult,
   } from '#lib/orders/api.ts';
+  import { outcomeSummary } from '#lib/orders/disputes.ts';
   import { MAX_URL_LENGTH, validatePublicationUrl } from '#lib/orders/publication.ts';
 
   // FR-040–FR-044: submitting work, accepting it, and the change-request rounds. Every step
@@ -210,9 +211,13 @@
   {:else}
     <p class="field-hint">Waiting for the customer to accept the work or ask for changes.</p>
   {/if}
-{:else if order.status === 'done' && order.dispute_outcome === 'full_refund'}
+{:else if order.status === 'done' && order.dispute_outcome}
   <p class="field-hint" role="status">
-    Completed by a moderator's decision on the dispute: the customer gets a full refund.
+    Completed by a moderator's decision on the dispute: {outcomeSummary(
+      order.dispute_outcome,
+      order.price_uah,
+      order.dispute_refund_uah,
+    )}.
   </p>
 {:else if order.status === 'done'}
   <p class="field-hint" role="status">

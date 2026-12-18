@@ -82,6 +82,7 @@ async function mockApi(page: Page, { viewer, status, pendingBy, newPrice = '3500
       price_changes: changes,
       refunds,
       dispute_outcome: null,
+      dispute_refund_uah: null,
       price_change_allowed: !blocked && !pending,
       price_change_blocker: blocked
         ? 'The price cannot change while the order is disputed; a moderator decides it.'
@@ -168,8 +169,12 @@ async function mockApi(page: Page, { viewer, status, pendingBy, newPrice = '3500
           evidence_due_at: '2026-12-10T10:00:00Z',
           evidence_period_open: true,
           counter_evidence: [],
+          evidence_requests: [],
           resolved_at: null,
           resolution_note: null,
+          outcome: null,
+          refund_uah: null,
+          provider_share_uah: null,
         },
       });
     }
