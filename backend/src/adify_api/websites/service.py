@@ -139,6 +139,17 @@ async def add_website(session: AsyncSession, account: Account, raw_domain: str) 
     return website
 
 
+async def remove_website(session: AsyncSession, website: ConnectedWebsite) -> None:
+    """FR-108: forget a website, verified or not. Adding it again starts from a new token.
+
+    Nothing else keeps the website: the publication-URL check (FR-127) reads the user's
+    current verified websites each time, so a removed domain stops matching at once. Results
+    already stored for earlier orders stay as they were when they were checked.
+    """
+    await session.delete(website)
+    await session.commit()
+
+
 async def reissue_token(session: AsyncSession, website: ConnectedWebsite) -> ConnectedWebsite:
     if website.status == WebsiteStatus.VERIFIED:
         raise WebsiteError(

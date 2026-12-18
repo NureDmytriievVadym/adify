@@ -64,6 +64,26 @@ export const verifyWebsite = async (id: string) =>
 export const reissueToken = async (id: string) =>
   result(await call(`/${id}/token`), 'A new token could not be issued. Try again.');
 
+// FR-108 (ADY-043): remove a website, verified or not. The API answers 204 without a body.
+export async function removeWebsite(
+  id: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const response = await fetch(`${base()}/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+    });
+    if (response.ok) return { ok: true };
+    const body = (await response.json().catch(() => null)) as {
+      detail?: { msg?: string }[];
+    } | null;
+    const message = Array.isArray(body?.detail) ? body.detail[0]?.msg : undefined;
+    return { ok: false, message: message || 'The website could not be removed. Try again.' };
+  } catch {
+    return { ok: false, message: unreachable };
+  }
+}
+
 export const formatDay = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'long', year: 'numeric' }).format(
     new Date(iso),

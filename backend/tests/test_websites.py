@@ -344,3 +344,69 @@ async def test_the_dev_zone_page_publishes_and_removes_records():
             "/records/delete", data={"name": "test.example", "value": "adify-site-verification=x"}
         )
         assert (await zone.get("/api/records")).json() == {}
+
+
+# --- removing a website (ADY-043, FR-108) ------------------------------------------------
+
+
+async def test_a_website_can_be_removed_and_added_again(client, owner):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+
+    removed = await client.delete(f"{WEBSITES}/{site['id']}", headers=owner)
+
+    assert removed.status_code == 204
+    assert removed.content == b""
+    assert (await client.get(WEBSITES, headers=owner)).json() == []
+    again = await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})
+    assert again.status_code == 201
+    assert again.json()["id"] != site["id"]
+    assert again.json()["txt_record_value"] != site["txt_record_value"]
+    assert again.json()["status"] == "pending"
+
+
+async def test_a_verified_website_can_be_removed(client, sessionmaker, owner, zone):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+    zone["test.example"] = [site["txt_record_value"]]
+    verified = await client.post(f"{WEBSITES}/{site['id']}/verify", headers=owner)
+    assert verified.json()["status"] == "verified"
+
+    assert (await client.delete(f"{WEBSITES}/{site['id']}", headers=owner)).status_code == 204
+
+    assert (await client.get(WEBSITES, headers=owner)).json() == []
+    async with sessionmaker() as session:
+        assert await session.get(ConnectedWebsite, uuid.UUID(site["id"])) is None
+
+
+async def test_only_the_chosen_website_is_removed(client, owner):
+    first = (await client.post(WEBSITES, headers=owner, json={"domain": "one.example"})).json()
+    await client.post(WEBSITES, headers=owner, json={"domain": "two.example"})
+
+    await client.delete(f"{WEBSITES}/{first['id']}", headers=owner)
+
+    assert [s["domain"] for s in (await client.get(WEBSITES, headers=owner)).json()] == [
+        "two.example"
+    ]
+
+
+async def test_a_website_cannot_be_removed_by_someone_else(client, owner, stranger):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+
+    response = await client.delete(f"{WEBSITES}/{site['id']}", headers=stranger)
+
+    assert response.status_code == 404
+    assert response.json()["detail"][0]["type"] == "website_not_found"
+    assert len((await client.get(WEBSITES, headers=owner)).json()) == 1
+
+
+async def test_removing_a_missing_website_is_not_found(client, owner):
+    response = await client.delete(f"{WEBSITES}/{uuid.uuid4()}", headers=owner)
+
+    assert response.status_code == 404
+    assert (await client.delete(f"{WEBSITES}/not-an-id", headers=owner)).status_code == 422
+
+
+async def test_removing_needs_a_signed_in_participant(client, owner):
+    site = (await client.post(WEBSITES, headers=owner, json={"domain": "test.example"})).json()
+
+    assert (await client.delete(f"{WEBSITES}/{site['id']}")).status_code == 401
+    assert len((await client.get(WEBSITES, headers=owner)).json()) == 1

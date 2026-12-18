@@ -1,10 +1,12 @@
 <script lang="ts">
+  import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import {
     addWebsite,
     fetchWebsites,
     formatDay,
     reissueToken,
+    removeWebsite,
     verifyWebsite,
     type Website,
   } from '#lib/accounts/websites.ts';
@@ -17,6 +19,8 @@
   let busyId: string | null = $state(null);
   let feedback: Record<string, { ok: boolean; message: string }> = $state({});
   let copied: string | null = $state(null);
+  let confirmation: Confirmation | null = $state(null);
+  let removed: string | null = $state(null);
 
   $effect(() => {
     fetchWebsites().then((result) => {
@@ -75,6 +79,32 @@
     feedback[website.id] = { ok: true, message: 'A new token is ready. Publish it instead.' };
   }
 
+  function confirmRemove(website: Website) {
+    confirmation = {
+      title: `Remove ${website.domain}?`,
+      message:
+        website.status === 'verified'
+          ? 'The website is no longer verified, so a publication link on it will show the customer a warning. You can add it again and verify it again later.'
+          : 'The TXT token for this website stops working. You can add the website again later.',
+      confirmLabel: 'Remove website',
+      danger: true,
+      run: () => remove(website),
+    };
+  }
+
+  async function remove(website: Website) {
+    busyId = website.id;
+    const result = await removeWebsite(website.id);
+    busyId = null;
+    if (!result.ok) {
+      feedback[website.id] = { ok: false, message: result.message };
+      return;
+    }
+    websites = (websites ?? []).filter((item) => item.id !== website.id);
+    delete feedback[website.id];
+    removed = website.domain;
+  }
+
   async function copy(website: Website) {
     try {
       await navigator.clipboard.writeText(website.txt_record_value);
@@ -97,6 +127,9 @@
   {:else if websites === null}
     <p class="field-hint" role="status">Loading your websites…</p>
   {:else}
+    {#if removed}
+      <p class="field-hint" role="status">{removed} was removed.</p>
+    {/if}
     {#each websites as website (website.id)}
       {@const verified = website.status === 'verified'}
       <div class="verification-step website" data-testid="website">
@@ -157,6 +190,15 @@
             >
           </div>
         {/if}
+        <div class="website-actions">
+          <button
+            class="button button-outline button-small"
+            type="button"
+            disabled={busyId === website.id}
+            aria-label={`Remove ${website.domain}`}
+            onclick={() => confirmRemove(website)}>Remove</button
+          >
+        </div>
         {#if feedback[website.id]}
           <p
             class={feedback[website.id].ok ? 'field-hint' : 'field-error'}
@@ -192,3 +234,5 @@
     </form>
   {/if}
 </section>
+
+<ConfirmDialog {confirmation} onclose={() => (confirmation = null)} />
