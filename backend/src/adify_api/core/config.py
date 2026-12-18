@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
+from pydantic import AnyHttpUrl, BaseModel, Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEVELOPMENT_JWT_SECRET = "adify-local-only-jwt-secret-change-me"
@@ -32,6 +32,11 @@ def _http_origin(value: str, setting: str, *, https_only: bool = True) -> str:
 
 def _https_origin(value: str, setting: str) -> str:
     return _http_origin(value, setting)
+
+
+class SocialOAuthClient(BaseModel):
+    client_id: str = Field(min_length=1)
+    client_secret: SecretStr
 
 
 class Settings(BaseSettings):
@@ -109,6 +114,14 @@ class Settings(BaseSettings):
     # go to this host:port instead when it is set, which Compose points at the dev DNS zone.
     dns_test_nameserver: str = ""
     dns_timeout_seconds: float = 6.0
+    # FR-071, SW-004: OAuth clients registered with each platform, as JSON such as
+    # {"youtube": {"client_id": "...", "client_secret": "..."}}. Never commit a real secret.
+    social_oauth_clients: dict[str, SocialOAuthClient] = {}
+    # Development: comma-separated platforms without a real client that sign in through the
+    # OAuth test provider. The API calls social_mock_url; the browser opens the public URL.
+    social_mock_platforms: str = ""
+    social_mock_url: str = ""
+    social_mock_public_url: str = ""
     # Order timeouts and the commission are platform settings an administrator changes
     # without a deployment (FR-113, adify_api.platform_settings).
 
@@ -125,6 +138,8 @@ class Settings(BaseSettings):
                 raise ValueError("ADIFY_CORS_ORIGINS must include ADIFY_WEB_BASE_URL.")
             if not self.jwt_secret.strip() or self.jwt_secret == DEVELOPMENT_JWT_SECRET:
                 raise ValueError("Set a deployment secret with ADIFY_JWT_SECRET.")
+            if self.social_mock_platforms.strip():
+                raise ValueError("The OAuth test provider is for development only.")
             self.refresh_cookie_secure = True
         return self
 

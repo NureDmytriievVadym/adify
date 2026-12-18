@@ -11,13 +11,21 @@ typedef SignInCallback = Future<void> Function({
 
 /// Password sign-in for existing accounts (FR-007, T3).
 class SignInScreen extends StatefulWidget {
-  const SignInScreen({super.key, required this.onSubmit, this.notice});
+  const SignInScreen({
+    super.key,
+    required this.onSubmit,
+    this.notice,
+    this.hint,
+  });
 
   final SignInCallback onSubmit;
 
   /// A one-off message from the session restore, for example "server
   /// unreachable" when a stored session could not be refreshed.
   final String? notice;
+
+  /// Why signing in is needed now, instead of the general introduction.
+  final String? hint;
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -110,7 +118,8 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Manage listings, chats, and orders on the go.',
+                      widget.hint ??
+                          'Manage listings, chats, and orders on the go.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

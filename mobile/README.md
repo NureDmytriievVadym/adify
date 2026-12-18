@@ -29,6 +29,12 @@ This directory currently contains the foundation of the story:
   while payment is awaited, and an Open chat action. Guard tests pin the app
   to participant routes and four tabs for every role, including moderator and
   administrator accounts (FR-117, UI-007).
+- **Evidence from the device (ADY-061):** photos from the camera and content
+  shared from other apps, attached to an order as evidence or as a validated
+  creative. See [story #61](../docs/story-61.md).
+- **ADY-062 — Offline view:** chats and active orders are saved on the device
+  and open without a connection, read-only and with the time of the last update;
+  they sync when the network is back ([story #62](../docs/story-62.md)).
 
 The formal device acceptance pass (Android 9 emulator + physical Android 12+
 device) is the remaining step; the checklist and prerequisites are below.
@@ -139,8 +145,10 @@ lib/
     api/                     JSON client, ApiException (FastAPI error mapping)
     auth/                    account, session, token store, repository, controller
     config/                  API base URL resolution
+    device/                  camera, shared files, and the waiting share
     format.dart              UAH, dates, delivery, file sizes
     chats/                   chat and message models, repository, refresh signal
+    offline/                 saved copies, connection monitor, server-or-copy loading
     orders/                  order model and repository
     listings/                listing and category models, filters, repository
     router/                  routes and the signed-in/signed-out redirect
@@ -149,7 +157,8 @@ lib/
     splash/                  first frame while the session restores
     auth/                    sign-in screen
     chats/                   conversations, thread, composer, attachment viewer
-    orders/                  order list, detail, stages, status badge
+    orders/                  order list, detail, stages, evidence, status badge
+    share/                   attaching content shared from other apps
     listings/                browse, filters, card, detail, empty/error states
     profile/                 account, appearance, sign out
     shell/                   bottom navigation (Browse, Profile)

@@ -1,3 +1,8 @@
+import asyncio
+import os
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+
 import socketio
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -14,6 +19,7 @@ from adify_api.api.v1.router import router
 from adify_api.api.v1.staff import create_staff
 from adify_api.chats.realtime import create_chat_socket
 from adify_api.core.config import get_settings
+from adify_api.core.http_metrics import HttpMetrics, HttpMetricsMiddleware
 from adify_api.core.private_files import PrivateStorageUnavailable
 
 PASSWORD_ENDPOINTS = (register, sign_in_with_password, confirm_reset, create_staff)
@@ -45,11 +51,26 @@ async def private_storage_error(_request: Request, _exc: PrivateStorageUnavailab
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    metrics_file = os.getenv("ADIFY_HTTP_METRICS_FILE")
+    metrics = HttpMetrics(Path(metrics_file)) if metrics_file else None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        task = asyncio.create_task(metrics.publish()) if metrics else None
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
         debug=settings.debug,
         description="Shared REST API for Adify web and native Android clients.",
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -71,6 +92,8 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.state.chat_socket = create_chat_socket(settings)
     app.mount("/socket.io", socketio.ASGIApp(app.state.chat_socket, socketio_path=None))
+    if metrics:
+        app.add_middleware(HttpMetricsMiddleware, metrics=metrics)
     return app
 
 

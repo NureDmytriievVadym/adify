@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
+from test_disputes import end_evidence_period
 from test_orders import sign_up
 from test_payments import FakeMono, error_type, invoice, send_webhook
 from test_platform_settings import staff
@@ -79,7 +80,7 @@ async def paid(client, mono, customer, provider) -> str:
 
 
 @pytest.fixture
-async def disputed(client, mono, customer, provider, paid) -> str:
+async def disputed(client, sessionmaker, mono, customer, provider, paid) -> str:
     assert (await client.post(f"/api/v1/orders/{paid}/start", headers=provider)).is_success
     opened = await client.post(
         f"/api/v1/orders/{paid}/dispute",
@@ -87,6 +88,8 @@ async def disputed(client, mono, customer, provider, paid) -> str:
         headers=customer,
     )
     assert opened.status_code == 201
+    # ADY-031: a moderator decides after the counter-evidence period.
+    await end_evidence_period(sessionmaker, paid)
     return paid
 
 

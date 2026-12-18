@@ -7,7 +7,10 @@ import '../../core/chats/chat.dart';
 import '../../core/chats/chats_refresh.dart';
 import '../../core/chats/chats_repository.dart';
 import '../../core/format.dart';
+import '../../core/offline/connection_monitor.dart';
+import '../../core/offline/loaded.dart';
 import '../../core/widgets/message_view.dart';
+import '../../core/widgets/offline_banner.dart';
 import 'attachment_viewer_screen.dart';
 import 'attachments.dart';
 
@@ -22,6 +25,7 @@ typedef OpenAttachment = Future<void> Function({
 });
 
 /// One conversation: message history, read receipts, composer, and attachments.
+/// Offline it shows the saved messages and sends nothing.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -48,17 +52,19 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
 
-  Chat? _chat;
-  List<ChatMessage> _messages = const [];
+  Loaded<ChatThread>? _thread;
   List<OutgoingAttachment> _outgoing = const [];
   bool _loading = true;
   bool _sending = false;
   String? _error;
   String? _composerError;
+
+  /// Whether [_composerError] goes away by itself when the app is online.
+  bool _composerErrorIsOffline = false;
   String? _openingAttachmentId;
   int _requestId = 0;
 
@@ -81,22 +87,54 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _load() async {
-    final requestId = ++_requestId;
+  List<ChatMessage> get _messages => _thread?.value.messages ?? const [];
+
+  void _setMessages(List<ChatMessage> messages) {
+    final thread = _thread;
+    if (thread == null) return;
+    _thread = thread.withValue(
+      ChatThread(chat: thread.value.chat, messages: messages),
+    );
+  }
+
+  void _setComposerError(String message, {bool offline = false}) {
     setState(() {
-      _loading = true;
-      _error = null;
+      _composerError = message;
+      _composerErrorIsOffline = offline;
     });
-    try {
-      final thread = await widget.repository.thread(widget.chatId);
-      if (!mounted || requestId != _requestId) return;
+  }
+
+  @override
+  void onReconnected() {
+    if (_composerErrorIsOffline) _composerError = null;
+    _load(silent: true);
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    final requestId = ++_requestId;
+    if (!silent) {
       setState(() {
-        _chat = thread.chat;
-        _messages = thread.messages;
-        _loading = false;
+        _loading = true;
+        _error = null;
       });
-      _scrollToEnd();
-      await _markUnread();
+    }
+    try {
+      final thread = await loadOrSaved(
+        connection: ConnectionScope.maybeRead(context),
+        current: _thread,
+        fetch: () => widget.repository.thread(widget.chatId),
+        saved: () => widget.repository.savedThread(widget.chatId),
+      );
+      if (!mounted || requestId != _requestId) return;
+      final before = _messages.length;
+      setState(() {
+        _thread = thread;
+        _loading = false;
+        _error = null;
+      });
+      // A sync in the background must not move what the user is reading.
+      if (!silent || thread.value.messages.length > before) _scrollToEnd();
+      if (thread.problem == null) await _markUnread();
     } on ApiException catch (error) {
       if (!mounted || requestId != _requestId) return;
       setState(() {
@@ -117,14 +155,14 @@ class _ChatScreenState extends State<ChatScreen> {
       await widget.repository.markRead(widget.chatId, ids);
       if (!mounted) return;
       final marked = ids.toSet();
-      setState(() {
-        _messages = [
+      setState(
+        () => _setMessages([
           for (final message in _messages)
             marked.contains(message.id)
                 ? message.copyWith(unread: false)
                 : message,
-        ];
-      });
+        ]),
+      );
       widget.refresh.ping();
     } on ApiException {
       // The next refresh tries again.
@@ -142,11 +180,12 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_sending) return;
     final text = _text.text.trim();
     if (text.isEmpty && _outgoing.isEmpty) return;
+    if (isOffline) {
+      _setComposerError(_notSent, offline: true);
+      return;
+    }
     if (text.length > ChatScreen.maxTextLength) {
-      setState(
-        () => _composerError =
-            'Use up to ${ChatScreen.maxTextLength} characters.',
-      );
+      _setComposerError('Use up to ${ChatScreen.maxTextLength} characters.');
       return;
     }
 
@@ -165,7 +204,12 @@ class _ChatScreenState extends State<ChatScreen> {
             );
       if (!mounted) return;
       setState(() {
-        _messages = [..._messages, message];
+        _setMessages([
+          // A sync that ran meanwhile may have brought the message already.
+          for (final other in _messages)
+            if (other.id != message.id) other,
+          message,
+        ]);
         _outgoing = const [];
         _sending = false;
       });
@@ -174,21 +218,27 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToEnd();
     } on ApiException catch (error) {
       if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _composerError = error.message;
-      });
+      setState(() => _sending = false);
+      if (error.isNoConnection) {
+        _setComposerError(_notSent, offline: true);
+      } else {
+        _setComposerError(error.message);
+      }
     }
   }
 
   Future<void> _pickAttachments() async {
     if (_sending) return;
+    if (isOffline) {
+      _setComposerError(
+        'No connection. Attach files when you are online.',
+        offline: true,
+      );
+      return;
+    }
     final remaining = ChatScreen.maxAttachments - _outgoing.length;
     if (remaining <= 0) {
-      setState(
-        () => _composerError =
-            'Attach at most ${ChatScreen.maxAttachments} files.',
-      );
+      _setComposerError('Attach at most ${ChatScreen.maxAttachments} files.');
       return;
     }
 
@@ -197,7 +247,7 @@ class _ChatScreenState extends State<ChatScreen> {
       picked = await widget.pickAttachments(remaining: remaining);
     } catch (_) {
       if (mounted) {
-        setState(() => _composerError = 'Could not open the file picker.');
+        _setComposerError('Could not open the file picker.');
       }
       return;
     }
@@ -205,23 +255,16 @@ class _ChatScreenState extends State<ChatScreen> {
 
     for (final file in picked) {
       if (file.bytes.isEmpty) {
-        setState(
-          () => _composerError = '${file.filename}: this file is empty.',
-        );
+        _setComposerError('${file.filename}: this file is empty.');
         return;
       }
       if (file.bytes.length > ChatScreen.maxAttachmentBytes) {
-        setState(
-          () => _composerError = '${file.filename}: maximum size is 10 MB.',
-        );
+        _setComposerError('${file.filename}: maximum size is 10 MB.');
         return;
       }
     }
     if (_outgoing.length + picked.length > ChatScreen.maxAttachments) {
-      setState(
-        () => _composerError =
-            'Attach at most ${ChatScreen.maxAttachments} files.',
-      );
+      _setComposerError('Attach at most ${ChatScreen.maxAttachments} files.');
       return;
     }
     setState(() {
@@ -232,6 +275,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _openAttachment(ChatAttachment attachment) async {
     if (_openingAttachmentId != null) return;
+    if (isOffline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No connection. Files are not kept on this device.'),
+        ),
+      );
+      return;
+    }
     setState(() => _openingAttachmentId = attachment.id);
     try {
       final bytes = await widget.repository.attachmentBytes(
@@ -274,7 +325,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final chat = _chat;
+    final chat = _thread?.value.chat;
 
     return Scaffold(
       appBar: AppBar(
@@ -305,6 +356,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
+          OfflineBanner(data: _thread),
           Expanded(child: _buildMessages()),
           if (_composerError != null)
             Container(
@@ -335,7 +387,9 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
     if (_messages.isEmpty) {
-      final name = _chat?.counterpart.displayName ?? 'the other participant';
+      final name =
+          _thread?.value.chat.counterpart.displayName ??
+          'the other participant';
       return RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -495,6 +549,10 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 }
+
+const _notSent =
+    'No connection. Your message was not sent; it stays here until you are '
+    'online.';
 
 bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;

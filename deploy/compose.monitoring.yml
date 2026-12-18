@@ -1,0 +1,122 @@
+name: adify-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    configs:
+      - source: uptime_targets
+        target: /etc/prometheus/uptime-targets.yml
+    networks: [monitoring]
+    mem_limit: 192m
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    volumes:
+      - type: bind
+        source: ${ADIFY_ALERTMANAGER_CONFIG_FILE:-./monitoring/alertmanager.yml}
+        target: /etc/alertmanager/alertmanager.yml
+        read_only: true
+        bind:
+          create_host_path: false
+      - alertmanager_data:/alertmanager
+    networks: [monitoring]
+    mem_limit: 64m
+    restart: unless-stopped
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.30.0
+    command: ['--config.file=/etc/blackbox_exporter/config.yml']
+    volumes:
+      - ./monitoring/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+      - type: bind
+        source: ${ADIFY_MONITORING_CA_FILE:?Set ADIFY_MONITORING_CA_FILE to the trusted CA PEM}
+        target: /etc/blackbox_exporter/adify-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [monitoring, adify_edge]
+    mem_limit: 64m
+    restart: unless-stopped
+
+  textfile:
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --collector.disable-defaults
+      - --collector.textfile
+      - --collector.textfile.directory=/metrics
+    volumes:
+      - type: bind
+        source: ${ADIFY_MONITORING_METRICS_DIR:-../test-results/adify-monitoring}
+        target: /metrics
+        read_only: true
+    networks: [monitoring]
+    mem_limit: 48m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.4.17
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: 'true'
+      GF_UNIFIED_ALERTING_ENABLED: 'false'
+    ports:
+      - '127.0.0.1:${ADIFY_GRAFANA_PORT:-13000}:3000'
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./monitoring/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/adify.yml:ro
+      - ./monitoring/dashboards:/var/lib/grafana/adify-dashboards:ro
+      - grafana_data:/var/lib/grafana
+    networks: [monitoring, grafana_access]
+    mem_limit: 256m
+    restart: unless-stopped
+
+networks:
+  monitoring:
+    internal: true
+  grafana_access: {}
+  adify_edge:
+    external: true
+    name: ${ADIFY_MONITORING_EDGE_NETWORK:-adify-tls_edge}
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  alertmanager_data:
+
+secrets:
+  grafana_admin_password:
+    file: ${ADIFY_GRAFANA_ADMIN_PASSWORD_FILE:?Set ADIFY_GRAFANA_ADMIN_PASSWORD_FILE to a local password file}
+
+configs:
+  uptime_targets:
+    content: |
+      - targets: ['https://caddy:${ADIFY_MONITORING_HTTPS_PORT:-443}/']
+        labels:
+          component: frontend
+          module: frontend_http
+          hostname: '${ADIFY_MONITORING_SITE_HOST:-localhost}'
+      - targets: ['https://caddy:${ADIFY_MONITORING_HTTPS_PORT:-443}/api/v1/health']
+        labels:
+          component: backend
+          module: backend_health
+          hostname: '${ADIFY_MONITORING_SITE_HOST:-localhost}'

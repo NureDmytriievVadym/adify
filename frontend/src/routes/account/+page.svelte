@@ -5,6 +5,7 @@
   import { session, signOut } from '#lib/accounts/session.svelte.ts';
   import VerificationStep from '#lib/components/VerificationStep.svelte';
   import ConnectedWebsites from '#lib/components/ConnectedWebsites.svelte';
+  import SocialAccounts from '#lib/components/SocialAccounts.svelte';
   import { fetchStatus, type VerificationStatus } from '#lib/accounts/verification.ts';
   import { formatIban, savePayoutIban, validateIban } from '#lib/accounts/payout.ts';
   import { canModerate } from '#lib/moderation/api.ts';
@@ -198,6 +199,7 @@
         </section>
       {/if}
       {#if session.account.role === 'customer' || session.account.role === 'provider'}
+        <SocialAccounts />
         <ConnectedWebsites />
       {/if}
     </div>
