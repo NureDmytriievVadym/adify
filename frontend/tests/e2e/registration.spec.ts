@@ -66,6 +66,7 @@ async function fillForm(page: Page, role: 'Customer' | 'Provider', phone = '6712
   await page.getByLabel('Email address').fill('olena@example.com');
   await page.getByLabel('Phone number').fill(phone);
   await page.getByLabel('Password').fill('secret123');
+  await page.getByRole('checkbox', { name: /I agree to the/ }).check();
 }
 
 test('formats a local phone number using the Ukrainian template', async ({ page }) => {
