@@ -38,6 +38,12 @@ services:
       # SW-007 demo: .example and .test lookups go to the dev DNS zone; real domains use
       # normal DNS. An explicitly empty value sends every lookup to normal DNS.
       ADIFY_DNS_TEST_NAMESERVER: ${ADIFY_DNS_TEST_NAMESERVER-dns-zone:5353}
+      # ADY-040: social platforms sign in through the local OAuth test provider. A platform
+      # with a real client in ADIFY_SOCIAL_OAUTH_CLIENTS uses that instead (see .env.example).
+      ADIFY_SOCIAL_OAUTH_CLIENTS: ${ADIFY_SOCIAL_OAUTH_CLIENTS:-{}}
+      ADIFY_SOCIAL_MOCK_PLATFORMS: ${ADIFY_SOCIAL_MOCK_PLATFORMS-youtube,twitch,instagram,facebook,discord,tiktok,linkedin}
+      ADIFY_SOCIAL_MOCK_URL: http://oauth-mock:8000
+      ADIFY_SOCIAL_MOCK_PUBLIC_URL: http://localhost:${OAUTH_MOCK_PORT:-8096}
     init: true
     depends_on:
       postgres:
@@ -49,6 +55,8 @@ services:
       mono-mock:
         condition: service_healthy
       dns-zone:
+        condition: service_healthy
+      oauth-mock:
         condition: service_healthy
     healthcheck:
       test:
@@ -134,6 +142,34 @@ services:
       - '127.0.0.1:${DNS_ZONE_PORT:-8053}:8000'
       # For a backend run on the host: ADIFY_DNS_TEST_NAMESERVER=127.0.0.1:8054.
       - '127.0.0.1:${DNS_ZONE_UDP_PORT:-8054}:5353/udp'
+    init: true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          '.venv/bin/python',
+          '-c',
+          "import socket; socket.create_connection(('localhost', 8000), 2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    develop:
+      watch:
+        - action: sync+restart
+          path: ../../backend/src/adify_api/dev
+          target: /app/src/adify_api/dev
+
+  # Development OAuth provider for social account connections (ADY-040): its consent page
+  # opens from the account page, with Allow and Cancel and an account name to sign in as.
+  oauth-mock:
+    build:
+      context: ../..
+      dockerfile: backend/docker/Dockerfile
+    command: ['uvicorn', 'adify_api.dev.oauth_mock:app', '--host', '0.0.0.0', '--port', '8000']
+    ports:
+      - '127.0.0.1:${OAUTH_MOCK_PORT:-8096}:8000'
     init: true
     healthcheck:
       test:
