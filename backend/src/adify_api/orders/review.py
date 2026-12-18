@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.notifications import events
+from adify_api.orders import publication
 from adify_api.orders.creatives import pending_replacement
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import (
@@ -40,11 +41,22 @@ async def _lock(
     return check_transition(order, action, account)
 
 
-async def submit_for_review(session: AsyncSession, order: Order, account: Account) -> Order:
-    """FR-040: the provider hands the work to the customer."""
+async def submit_for_review(
+    session: AsyncSession, order: Order, account: Account, publication_url: str | None = None
+) -> Order:
+    """FR-040: the provider hands the work to the customer, optionally with the URL where the
+    ad was published (FR-127)."""
+    checked = None
+    if publication_url:
+        # The page is fetched before the order is locked, so a slow site never holds the lock.
+        # Refusing an impossible submission first saves that fetch.
+        check_transition(order, OrderAction.SUBMIT_REVIEW, account)
+        checked = await publication.check(session, order, publication_url)
     target = await _lock(session, order, OrderAction.SUBMIT_REVIEW, account)
     order.status = target
     order.review_started_at = datetime.now(UTC)
+    if checked:
+        await publication.save(session, order, publication_url, checked)
     await session.commit()
     await events.to_customer(
         session,

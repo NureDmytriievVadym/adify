@@ -6370,6 +6370,21 @@ body {
   margin-top: 12px;
 }
 
+/* ADY-059: the publication-link warning shown to the customer. */
+.publication-warning ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.publication-warning p {
+  margin: 0;
+}
+
+.publication-warning a,
+.order-panel a[rel~='nofollow'] {
+  overflow-wrap: anywhere;
+}
+
 /* ==========================================================================
    ADY-052: staff accounts (/admin/staff) and the web-only staff panel (/staff)
    ========================================================================== */

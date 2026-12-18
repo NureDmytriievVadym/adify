@@ -15,6 +15,7 @@ from adify_api.listings import models as _listings  # noqa: F401
 from adify_api.moderation import models as _moderation  # noqa: F401
 from adify_api.orders import dispute_models as _disputes  # noqa: F401
 from adify_api.orders import models as _orders  # noqa: F401
+from adify_api.orders import publication_models as _publications  # noqa: F401
 from adify_api.payments import models as _payments  # noqa: F401
 from adify_api.platform_settings import models as _platform_settings  # noqa: F401
 from adify_api.reviews import models as _reviews  # noqa: F401

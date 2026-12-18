@@ -24,6 +24,7 @@ from adify_api.orders import (
     workflow,
 )
 from adify_api.orders.models import Order, OrderEvidenceFile
+from adify_api.orders.publication import ReviewSubmission
 from adify_api.orders.schemas import (
     ChangeRequestCreate,
     CheckResponse,
@@ -203,11 +204,19 @@ async def _act(
 
 @router.post("/orders/{order_id}/review", response_model=OrderResponse, responses=REVIEW_ERRORS)
 async def submit_for_review(
-    order_id: uuid.UUID, account: VerifiedAccount, session: SessionDep
+    order_id: uuid.UUID,
+    account: VerifiedAccount,
+    session: SessionDep,
+    body: ReviewSubmission | None = None,
 ) -> OrderResponse:
-    """FR-040: the provider submits work in progress; the order goes to review."""
+    """FR-040: the provider submits work in progress; the order goes to review. FR-127: the
+    body may carry the URL where the ad was published; a failed check only warns the customer."""
+    url = body.publication_url if body else None
     return await _act(
-        session, order_id, account, lambda o: review.submit_for_review(session, o, account)
+        session,
+        order_id,
+        account,
+        lambda o: review.submit_for_review(session, o, account, url),
     )
 
 

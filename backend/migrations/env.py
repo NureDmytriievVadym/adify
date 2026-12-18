@@ -19,6 +19,7 @@ import adify_api.moderation.report_notifications  # noqa: F401
 import adify_api.notifications.models  # noqa: F401
 import adify_api.orders.dispute_models  # noqa: F401
 import adify_api.orders.models  # noqa: F401
+import adify_api.orders.publication_models  # noqa: F401
 import adify_api.payments.models  # noqa: F401
 import adify_api.payouts.models  # noqa: F401
 import adify_api.platform_settings.models  # noqa: F401
