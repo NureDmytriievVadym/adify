@@ -23,7 +23,7 @@ from adify_api.orders import (
     work,
     workflow,
 )
-from adify_api.orders.models import Order
+from adify_api.orders.models import Order, OrderEvidenceFile
 from adify_api.orders.schemas import (
     ChangeRequestCreate,
     CheckResponse,
@@ -418,6 +418,13 @@ async def download_evidence_file(
         attachment = work.evidence_file(order, evidence_id, file_id)
     except OrderError as error:
         raise http_error(error) from None
+    return evidence_file_response(attachment)
+
+
+def evidence_file_response(attachment: OrderEvidenceFile) -> Response:
+    """The stored file, or a signed link to it in private storage; images and PDFs open in
+    the browser, everything else downloads. Shared with the moderators' dispute view
+    (ADY-031)."""
     inline = attachment.content_type in {
         "image/jpeg",
         "image/png",

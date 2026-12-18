@@ -2,8 +2,8 @@
 
 ``notify`` records the notification first, so the recipient has it in the app even when
 email delivery fails; the email outcome is stored on the same row. Stories that raise
-events call the helpers below: ADY-030 calls ``notify_dispute_opened`` when a dispute is
-opened (FR-089), and ADY-036 calls ``notify_report_outcome`` when a report is resolved or
+events call the helpers below: opening a dispute calls ``notify_dispute_opened`` (FR-089,
+ADY-031), and ADY-036 calls ``notify_report_outcome`` when a report is resolved or
 dismissed (FR-102).
 """
 
@@ -11,6 +11,7 @@ import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +33,8 @@ RETRY_DELAYS = (
     timedelta(hours=4),
 )
 MAX_EMAIL_ATTEMPTS = len(RETRY_DELAYS) + 1
+# Deadlines in messages are on the calendar of the platform's users.
+KYIV = ZoneInfo("Europe/Kyiv")
 
 
 async def notify(
@@ -157,15 +160,19 @@ async def notify_dispute_opened(
     order_title: str,
     opened_by: Account,
     other: Account,
+    answer_by: datetime,
 ) -> Notification:
-    """FR-089: the other participant learns about the dispute in the app and by email."""
+    """FR-089: the other participant learns about the dispute in the app and by email, with
+    the end of their counter-evidence period (FR-090)."""
+    due = answer_by.astimezone(KYIV)
     return await notify(
         session,
         other,
         NotificationKind.DISPUTE_OPENED,
         "A dispute was opened on your order",
         f"{opened_by.display_name} opened a dispute on the order “{order_title}”. "
-        "You have 3 business days to add counter-evidence before a moderator decides.",
+        f"Add your counter-evidence on the order page by {due:%B} {due.day}, {due.year}, "
+        f"{due:%H:%M} Kyiv time. A moderator decides only after that.",
         f"/orders/{order_id}",
     )
 

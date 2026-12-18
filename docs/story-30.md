@@ -51,7 +51,7 @@ files.
 ## Open TBDs
 
 - The explanation length (2,000 characters here) and the file limits.
-- Counter-evidence needs evidence uploads while disputed (ADY-031).
+- Counter-evidence while disputed: done in [story #31](story-31.md).
 
 ## Automated acceptance
 

@@ -1,26 +1,43 @@
-import { request, type EvidenceFile, type Order } from './api.ts';
+import { request, type Evidence, type EvidenceFile, type Order } from './api.ts';
+
+type Party = Order['customer'];
 
 export interface Dispute {
   id: string;
-  opened_by: Order['customer'];
+  opened_by: Party;
   explanation: string;
   files: EvidenceFile[];
   created_at: string;
+  // FR-090 (ADY-031): the other participant answers until `evidence_due_at`; a moderator
+  // decides only once the period is over.
+  evidence_due_at: string;
+  evidence_period_open: boolean;
+  counter_evidence: Evidence[];
   // ADY-029: when a moderator decided and why; the outcome is on the order.
   resolved_at: string | null;
   resolution_note: string | null;
 }
 
 export const EXPLANATION_LIMIT = 2000;
+export const NOTE_LIMIT = 2000;
 export const MAX_FILES = 5;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+function checkFiles(files: File[]): string | null {
+  if (files.length > MAX_FILES) return `Attach at most ${MAX_FILES} files.`;
+  if (files.some((file) => file.size > MAX_FILE_BYTES)) return 'Each file can be at most 10 MB.';
+  return null;
+}
 
 // Mirrors the API rules so most mistakes are explained before sending.
 export function validateDispute(explanation: string, files: File[]): string | null {
   if (!explanation.trim()) return 'Explain what went wrong.';
-  if (files.length > MAX_FILES) return `Attach at most ${MAX_FILES} files.`;
-  if (files.some((file) => file.size > MAX_FILE_BYTES)) return 'Each file can be at most 10 MB.';
-  return null;
+  return checkFiles(files);
+}
+
+export function validateCounterEvidence(note: string, files: File[]): string | null {
+  if (!note.trim() && !files.length) return 'Add a note or at least one file.';
+  return checkFiles(files);
 }
 
 export const fetchDispute = (orderId: string) => request<Dispute>(`/orders/${orderId}/dispute`);
@@ -32,3 +49,51 @@ export function openDispute(orderId: string, explanation: string, files: File[])
   for (const file of files) form.append('files', file);
   return request<Dispute>(`/orders/${orderId}/dispute`, form);
 }
+
+// FR-090: the participant who did not open the dispute answers it with a note, files, or both.
+export function addCounterEvidence(orderId: string, note: string, files: File[]) {
+  const form = new FormData();
+  if (note.trim()) form.set('note', note.trim());
+  for (const file of files) form.append('files', file);
+  return request<Dispute>(`/orders/${orderId}/dispute/counter-evidence`, form);
+}
+
+// The moderators' view of disputes (FR-054). Only a full refund can be decided so far
+// (ADY-029); the other outcomes are ADY-032.
+
+export interface DisputedOrder {
+  id: string;
+  listing_title: string;
+  status: Order['status'];
+  price_uah: string;
+  details: string;
+  customer: Party;
+  provider: Party;
+  created_at: string;
+  work_started_at: string | null;
+}
+
+export interface DisputeQueueItem {
+  order: DisputedOrder;
+  opened_by: Party;
+  created_at: string;
+  evidence_due_at: string;
+  evidence_period_open: boolean;
+  counter_evidence_count: number;
+}
+
+export interface DisputeCase {
+  order: DisputedOrder;
+  dispute: Dispute;
+  evidence: Evidence[];
+}
+
+export const fetchDisputeQueue = () => request<DisputeQueueItem[]>('/moderation/disputes');
+export const fetchDisputeCase = (orderId: string) =>
+  request<DisputeCase>(`/moderation/disputes/${orderId}`);
+
+export const resolveWithFullRefund = (orderId: string, note: string) =>
+  request<{ order_id: string; status: string; dispute_outcome: string }>(
+    `/orders/${orderId}/dispute/resolve`,
+    { outcome: 'full_refund', note: note.trim() },
+  );
