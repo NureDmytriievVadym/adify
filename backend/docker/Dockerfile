@@ -1,4 +1,4 @@
-# Development image: source is copied in, then Compose Watch keeps it in sync.
+# Compose Watch uses the default command. Deployment overrides it to run without reload.
 FROM python:3.13-slim-bookworm
 COPY --from=ghcr.io/astral-sh/uv:0.12.9 /uv /usr/local/bin/uv
 ENV PYTHONDONTWRITEBYTECODE=1

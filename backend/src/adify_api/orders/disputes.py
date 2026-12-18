@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
 from adify_api.audit import service as audit
-from adify_api.core import storage
+from adify_api.core import private_files
 from adify_api.notifications.events import title_of
 from adify_api.notifications.service import notify_dispute_opened
 from adify_api.orders.dispute_models import OrderDispute
@@ -31,7 +31,7 @@ from adify_api.orders.models import DisputeOutcome, Order, OrderEvidence, OrderS
 from adify_api.orders.price_changes import close_pending_price_change
 from adify_api.orders.state_machine import OrderAction, check_transition
 from adify_api.orders.work import NOTE_LIMIT as EVIDENCE_NOTE_LIMIT
-from adify_api.orders.work import prepare_evidence_files
+from adify_api.orders.work import prepare_evidence_files, save_evidence_files
 from adify_api.payments import refunds
 from adify_api.payments.models import RefundReason
 from adify_api.payments.mono import MonoClient, MonoError
@@ -123,21 +123,19 @@ async def open_dispute(
         # Set so the new dispute never loads it lazily outside the async session.
         counter_evidence=[],
     )
-    saved: list[uuid.UUID] = []
+    saved: list[tuple[uuid.UUID, str | None]] = []
     try:
-        for item, (_, data) in zip(prepared, files, strict=True):
-            await storage.save(item.id, data)
-            saved.append(item.id)
+        await save_evidence_files(prepared, files, saved)
         if evidence is not None:
             order.evidence.append(evidence)
         session.add(dispute)
         order.status = target
-        await session.commit()
+        await session.flush()
     except Exception:
         await session.rollback()
-        for file_id in saved:
-            await storage.remove(file_id)
+        await private_files.discard(saved)
         raise
+    await session.commit()
 
     # FR-089: after the commit, so a mail outage never undoes the dispute (story #44).
     other_id = order.provider_id if account.id == order.customer_id else order.customer_id
@@ -194,19 +192,17 @@ async def add_counter_evidence(
     evidence = OrderEvidence(
         order_id=order.id, author=account, note=clean_note, files=prepared, created_at=now
     )
-    saved: list[uuid.UUID] = []
+    saved: list[tuple[uuid.UUID, str | None]] = []
     try:
-        for item, (_, data) in zip(prepared, files, strict=True):
-            await storage.save(item.id, data)
-            saved.append(item.id)
+        await save_evidence_files(prepared, files, saved)
         order.evidence.append(evidence)
         dispute.counter_evidence.append(evidence)
-        await session.commit()
+        await session.flush()
     except Exception:
         await session.rollback()
-        for file_id in saved:
-            await storage.remove(file_id)
+        await private_files.discard(saved)
         raise
+    await session.commit()
     return dispute
 
 

@@ -1,0 +1,78 @@
+services:
+  caddy:
+    ports: !reset []
+    networks:
+      edge:
+        ipv4_address: !reset null
+    environment:
+      ADIFY_SITE_HOST: caddy
+      ADIFY_HTTP_PORT: '80'
+      ADIFY_HTTPS_PORT: '443'
+      ADIFY_PUBLIC_ORIGIN: https://caddy
+      DRILL_STORAGE_UPSTREAM: object-store:8333
+    depends_on: !override
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./backup/Recovery.Caddyfile:/etc/caddy/Caddyfile:ro
+
+  backend:
+    environment:
+      FORWARDED_ALLOW_IPS: ${DRILL_PROXY_IP:-127.0.0.1}
+      ADIFY_WEB_BASE_URL: https://caddy
+      ADIFY_API_PUBLIC_URL: https://caddy
+      ADIFY_CORS_ORIGINS: '["https://caddy"]'
+      ADIFY_DATABASE_URL: postgresql+psycopg://adify:${POSTGRES_PASSWORD}@postgres:5432/${DRILL_DATABASE:-adify}
+      ADIFY_R2_ENDPOINT_URL: https://caddy
+      ADIFY_R2_BUCKET: drill-files
+      ADIFY_R2_ACCESS_KEY_ID: ${DRILL_S3_KEY:?Required}
+      ADIFY_R2_SECRET_ACCESS_KEY: ${DRILL_S3_SECRET:?Required}
+      ADIFY_MONO_API_URL: https://caddy
+      ADIFY_MONO_TOKEN: drill-mono
+      SSL_CERT_FILE: /drill-trust/root.crt
+      AWS_CA_BUNDLE: /drill-trust/root.crt
+    volumes:
+      - ${DRILL_TRUST}:/drill-trust:ro
+      - ${DRILL_ARCHIVE}:/drill-files
+      - ./backup:/drill-code:ro
+
+  mono-mock:
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    working_dir: /drill-code
+    command:
+      ['uvicorn', 'recovery_mono:app', '--host', '0.0.0.0', '--port', '8000', '--no-access-log']
+    environment:
+      MONO_MOCK_PUBLIC_URL: https://caddy
+      SSL_CERT_FILE: /drill-trust/root.crt
+    volumes:
+      - ${DRILL_TRUST}:/drill-trust:ro
+      - ./backup:/drill-code:ro
+    networks: [edge]
+
+  object-store:
+    image: chrislusf/seaweedfs:4.41
+    command: ['mini', '-dir=/data']
+    environment: &drill_store_credentials
+      AWS_ACCESS_KEY_ID: ${DRILL_S3_KEY:?Required}
+      AWS_SECRET_ACCESS_KEY: ${DRILL_S3_SECRET:?Required}
+      S3_BUCKET: drill-files
+    volumes:
+      - source_objects:/data
+    networks: [edge]
+
+  recovery-store:
+    image: chrislusf/seaweedfs:4.41
+    command: ['mini', '-dir=/data']
+    environment: *drill_store_credentials
+    volumes:
+      - recovered_objects:/data
+    networks: [edge]
+
+networks:
+  edge:
+    internal: true
+    ipam: !reset null
+
+volumes:
+  source_objects:
+  recovered_objects:

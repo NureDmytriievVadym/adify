@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -312,7 +312,7 @@ async def dispute_evidence_file(
     file_id: uuid.UUID,
     _: ModerationStaff,
     session: SessionDep,
-) -> FileResponse:
+) -> Response:
     """An evidence file of a disputed order, for the moderator who decides it (FR-054)."""
     try:
         _, order = await disputes.staff_dispute(session, order_id)

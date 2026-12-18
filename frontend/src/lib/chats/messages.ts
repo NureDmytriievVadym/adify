@@ -1,4 +1,5 @@
 import { PUBLIC_API_BASE_URL } from '$app/env/public';
+import { fetchPrivateFile } from '#lib/files/private.ts';
 import { session } from '#lib/accounts/session.svelte.ts';
 import type { ChatResult } from './api.ts';
 
@@ -105,11 +106,7 @@ export async function fetchMessages(
 
 export async function fetchAttachment(chatId: string, id: string, signal?: AbortSignal) {
   try {
-    const response = await fetch(`${chatUrl(chatId)}/attachments/${id}`, {
-      headers: authorization(),
-      signal,
-    });
-    return response.ok ? await response.blob() : null;
+    return await fetchPrivateFile(`${chatUrl(chatId)}/attachments/${id}`, signal);
   } catch {
     return null;
   }

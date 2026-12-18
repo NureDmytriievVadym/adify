@@ -60,7 +60,7 @@ dispute and when, `evidence_due_at`, `evidence_period_open`, and `counter_eviden
 
 ## Persistence
 
-Migration `0044` adds `order_disputes.evidence_due_at` and the table
+Migration `0047` adds `order_disputes.evidence_due_at` and the table
 `order_dispute_counter_evidence` (dispute, evidence submission). An answer is an ordinary
 `order_evidence` row, so its files use the same scan, limits, storage, and downloads.
 
@@ -99,7 +99,9 @@ count (weekends, a Friday night in UTC, the switch to summer time) and the platf
 adding counter-evidence (files downloadable, listed in the order's evidence, more than once);
 the opener, outsiders, and staff cannot answer; validation and malware; the period closing;
 a moderator refused before the deadline and allowed after it; the queue order, the case, and
-staff file downloads only for disputed orders.
+staff file downloads only for disputed orders; with R2 configured, counter-evidence files are
+stored privately, both the moderator and the participants get a signed link, and a failed
+save removes the stored object.
 
 `frontend/tests/e2e/dispute-counter-evidence.spec.ts`: the other participant sees the
 deadline and answers with a note and a file; an empty answer is explained; the opener sees

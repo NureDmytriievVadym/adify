@@ -1,0 +1,19 @@
+http://{$ADIFY_SITE_HOST}:{$ADIFY_HTTP_PORT} {
+	redir {$ADIFY_PUBLIC_ORIGIN}{uri} 308
+}
+
+https://{$ADIFY_SITE_HOST}:{$ADIFY_HTTPS_PORT} {
+	{$ADIFY_TLS_DIRECTIVE}
+
+	@api path /api/v1/* /socket.io/*
+	handle @api {
+		reverse_proxy backend:8000 {
+			header_up -Forwarded
+			header_up -X-Forwarded-Port
+		}
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

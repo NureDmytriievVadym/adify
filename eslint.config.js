@@ -12,6 +12,9 @@ export default ts.config(
       '**/playwright-report/**',
       '**/test-results/**',
       '**/.venv/**',
+      '**/.pytest_cache/**',
+      '**/.ruff_cache/**',
+      '.github/modernize/.runtime/**',
       '.claude/**',
     ],
   },
@@ -19,6 +22,10 @@ export default ts.config(
   ...ts.configs.recommended,
   ...svelte.configs.recommended,
   { languageOptions: { globals: { ...globals.browser, ...globals.node } } },
+  {
+    files: ['tests/load/**/*.js'],
+    languageOptions: { globals: { __ENV: 'readonly' } },
+  },
   {
     files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: { parserOptions: { parser: ts.parser } },

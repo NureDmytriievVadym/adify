@@ -1,7 +1,7 @@
 """dispute counter-evidence period (ADY-031)
 
-Revision ID: 0044
-Revises: 0043
+Revision ID: 0047
+Revises: 0046
 Create Date: 2026-12-10 12:00:00.000000
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0044"
-down_revision: str | Sequence[str] | None = "0043"
+revision: str = "0047"
+down_revision: str | Sequence[str] | None = "0046"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

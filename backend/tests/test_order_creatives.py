@@ -8,11 +8,12 @@ import pytest
 from conftest import verify_contacts
 from httpx import AsyncClient
 from PIL import Image
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from adify_api.core.config import get_settings
 from adify_api.core.malware import EICAR
 from adify_api.orders.models import Order, OrderStatus
+from adify_api.payments.models import Payment
 
 pytestmark = pytest.mark.anyio
 
@@ -285,19 +286,53 @@ async def test_a_validated_creative_unblocks_the_start(client, sessionmaker, cus
     assert ready["work_start_blocker"] is None
 
 
-async def test_versions_grow_and_participants_download(client, customer, provider, order):
-    await upload(client, order, customer, image())
+async def test_versions_grow_and_only_order_participants_download(
+    client, sessionmaker, customer, provider, order
+):
+    original = image()
+    await upload(client, order, customer, original, filename="private-banner.png")
     second = await upload(client, order, customer, image(300, 250))
     creatives = second.json()["order"]["creatives"]
-
     assert [item["version"] for item in creatives] == [1, 2]
+    original_url = creatives[0]["url"]
+    owner_url = f"/api/v1/orders/{order['id']}"
+    before = await client.get(owner_url, headers=customer)
+    assert before.status_code == 200
+
+    outsider = await sign_up(client, sessionmaker, "customer", "other@example.com", "+380673333333")
+    other_order = await make_order(client, outsider, provider)
+    denied = await client.get(original_url, headers=outsider)
+    wrong_order = await client.get(
+        original_url.replace(order["id"], other_order["id"]), headers=outsider
+    )
+
+    assert denied.status_code == 403
+    assert denied.json()["detail"][0]["type"] == "not_order_participant"
+    assert wrong_order.status_code == 404
+    assert wrong_order.json()["detail"][0]["type"] == "creative_not_found"
+    for response in (denied, wrong_order):
+        assert set(response.json()) == {"detail"}
+        assert "private-banner.png" not in response.text
+        assert "content-disposition" not in response.headers
+
     for headers in (customer, provider):
-        download = await client.get(creatives[0]["url"], headers=headers)
+        download = await client.get(original_url, headers=headers)
         assert download.status_code == 200
-        assert download.content == image()
+        assert download.content == original
         assert download.headers["content-disposition"].startswith("attachment")
         assert download.headers["x-content-type-options"] == "nosniff"
-    assert (await client.get(creatives[0]["url"])).status_code == 401
+    assert (await client.get(original_url)).status_code == 401
+    for current, headers, expected in (
+        (order, customer, before.json()["creatives"]),
+        (other_order, outsider, []),
+    ):
+        read = await client.get(f"/api/v1/orders/{current['id']}", headers=headers)
+        assert read.status_code == 200
+        assert read.json()["creatives"] == expected
+        assert read.json()["status"] == current["status"]
+        assert read.json()["refunds"] == []
+    async with sessionmaker() as session:
+        assert (await session.scalars(select(Payment.id))).first() is None
 
 
 async def test_only_the_customer_uploads(client, sessionmaker, provider, order):

@@ -1,7 +1,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,7 +32,6 @@ from adify_api.core.security import create_access_token
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
 
-REFRESH_COOKIE = "adify_refresh"
 REFRESH_COOKIE_PATH = "/api/v1/auth"
 ERROR_STATUS = {
     "invalid_credentials": status.HTTP_401_UNAUTHORIZED,
@@ -47,7 +46,6 @@ ERROR_RESPONSES = {
 }
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-RefreshCookie = Annotated[str | None, Cookie(alias=REFRESH_COOKIE)]
 
 
 def _error(error: AuthError) -> JSONResponse:
@@ -66,7 +64,7 @@ def _tokens(account: Account, refresh_token: str, delivery: TokenDelivery) -> JS
     response = JSONResponse(content=body.model_dump(mode="json"))
     if delivery == "cookie":
         response.set_cookie(
-            REFRESH_COOKIE,
+            settings.refresh_cookie_name,
             refresh_token,
             max_age=settings.refresh_token_days * 24 * 60 * 60,
             path=REFRESH_COOKIE_PATH,
@@ -89,27 +87,41 @@ async def sign_in_with_password(data: SignInRequest, session: SessionDep) -> JSO
 
 @router.post("/refresh", response_model=TokenResponse, responses=ERROR_RESPONSES)
 async def refresh(
-    session: SessionDep, cookie: RefreshCookie = None, data: RefreshRequest | None = None
+    request: Request, session: SessionDep, data: RefreshRequest | None = None
 ) -> JSONResponse:
     """Exchange a refresh token for a new access token; the refresh token is rotated."""
     data = data or RefreshRequest()
+    settings = get_settings()
+    cookie = request.cookies.get(settings.refresh_cookie_name)
     try:
         account, refresh_token = await rotate_refresh_token(session, data.refresh_token or cookie)
     except AuthError as error:
         response = _error(error)
-        response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
+        response.delete_cookie(
+            settings.refresh_cookie_name,
+            path=REFRESH_COOKIE_PATH,
+            secure=settings.refresh_cookie_secure,
+            httponly=True,
+        )
         return response
     return _tokens(account, refresh_token, data.token_delivery)
 
 
 @router.post("/sign-out", status_code=status.HTTP_204_NO_CONTENT)
 async def sign_out_session(
-    session: SessionDep, cookie: RefreshCookie = None, data: RefreshRequest | None = None
+    request: Request, session: SessionDep, data: RefreshRequest | None = None
 ) -> Response:
     """Revoke the refresh token; access tokens expire on their own within minutes."""
+    settings = get_settings()
+    cookie = request.cookies.get(settings.refresh_cookie_name)
     await sign_out(session, (data.refresh_token if data else None) or cookie)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
+    response.delete_cookie(
+        settings.refresh_cookie_name,
+        path=REFRESH_COOKIE_PATH,
+        secure=settings.refresh_cookie_secure,
+        httponly=True,
+    )
     return response
 
 

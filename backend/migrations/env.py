@@ -24,8 +24,10 @@ import adify_api.payouts.models  # noqa: F401
 import adify_api.platform_settings.models  # noqa: F401
 import adify_api.reviews.models  # noqa: F401
 import adify_api.sanctions.models  # noqa: F401
+import adify_api.social.models  # noqa: F401
 import adify_api.validation_rules.models  # noqa: F401
 import adify_api.verification.models  # noqa: F401
+import adify_api.websites.models  # noqa: F401
 from adify_api.core.config import get_settings
 from adify_api.core.db import Base
 

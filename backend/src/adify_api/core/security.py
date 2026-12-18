@@ -9,6 +9,7 @@ import jwt
 from adify_api.core.config import get_settings
 
 JWT_ALGORITHM = "HS256"
+BCRYPT_MAX_PASSWORD_BYTES = 72
 
 
 def hash_password(password: str) -> str:

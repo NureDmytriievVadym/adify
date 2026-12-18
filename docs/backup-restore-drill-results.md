@@ -1,0 +1,24 @@
+# ADY-046-T4 local recovery drill
+
+The exercise ran on 2026-12-17 UTC on Windows Docker Desktop using synthetic
+data, SeaweedFS and the existing Mono mock. See the [runbook](backup-restore.md)
+for the command and measurement boundaries.
+
+The simulated outage began at 02:47:22 UTC. The paired PostgreSQL and
+SeaweedFS recovery point was **7.439 seconds** before the outage. The
+application passed its final checks after **29.986 seconds**, including
+database and file recovery, authenticated access and Mono reconciliation.
+
+| Check                                    | Result  | Evidence                                                                                                                                                                                                                                                                              |
+| ---------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Daily PostgreSQL backup configuration    | PASS    | The existing scheduler is configured for one backup per day in UTC. It published a backup automatically in the controlled test.                                                                                                                                                       |
+| Seven-day PostgreSQL retention policy    | PASS    | The existing job retained a synthetic archive aged 167 hours and expired one aged 169 hours in the isolated backup volume.                                                                                                                                                            |
+| PostgreSQL archive and restore           | PASS    | SHA-256 and archive validation passed for the valid copy. A damaged copy and a restore into an existing database were rejected. The paired backup was restored into a separate database.                                                                                              |
+| Database integrity                       | PASS    | The paired snapshot matched after restore: 8 accounts, 6 orders, 4 payments, 2 messages, 3 attachments, 55 foreign keys and schema revision `0044`.                                                                                                                                   |
+| SeaweedFS recovery                       | PASS    | Two objects were restored from a separate verified archive into an empty bucket on a new volume. Their keys matched the recovered database and authenticated downloads matched the original SHA-256 hashes. The post-backup marker was absent.                                        |
+| Application smoke check                  | PASS    | Login, order read, chat and message read, and two authenticated downloads passed. Anonymous attachment access returned HTTP 401.                                                                                                                                                      |
+| RPO ≤ 24 h and RTO ≤ 60 min              | PASS    | Local RPO was 7.439 s and local RTO was 29.986 s. The database and object store post-backup markers were absent after the restore.                                                                                                                                                    |
+| Mono mock reconciliation and idempotency | PASS    | Reconciled 3 charges and 1 refund and verified 1 unchanged local payout record. One charge confirmed after backup was reconciled from the provider. Nine signed events, including duplicate and older events, and repeated app requests added no payment mutations or payout records. |
+| Grafana backup monitoring                | PASS    | The existing dashboard and live datasource reported the monitored stack's latest PostgreSQL backup at 01:34:21 UTC with `adify_backup_recent=1`. The isolated drill used its own backup volume.                                                                                       |
+| Actual provider payout transfer          | NOT RUN | The current mock and application support checking the local payout record but do not execute a provider payout transfer.                                                                                                                                                              |
+| Long-term production operation           | NOT RUN | Verify consecutive scheduled backups, actual seven-day retention, monthly restore cadence and full recovery against production-size data and dependencies.                                                                                                                            |

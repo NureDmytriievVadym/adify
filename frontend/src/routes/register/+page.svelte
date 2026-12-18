@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import Icon from '#lib/components/Icon.svelte';
   import { signIn } from '#lib/accounts/session.svelte.ts';
+  import { PRIVACY_SLUG, TERMS_SLUG } from '#lib/legal/policies.ts';
   import {
     registerAccount,
     formatPhoneInput,
@@ -37,6 +38,9 @@
     password: '',
   });
   let errors: FieldErrors = $state({});
+  // ADY-047-T4: the terms and the privacy policy must be accepted to create an account.
+  let accepted = $state(false);
+  let consentError = $state('');
   let message = $state('');
   let submitting = $state(false);
   let account: Account | null = $state(null);
@@ -106,7 +110,7 @@
 
   async function focusFirstError() {
     await tick();
-    const field = order.find((name) => errors[name]);
+    const field = order.find((name) => errors[name]) ?? (consentError ? 'accepted_terms' : null);
     if (field) form?.querySelector<HTMLInputElement>(`[name="${field}"]`)?.focus();
   }
 
@@ -114,7 +118,8 @@
     event.preventDefault();
     message = '';
     errors = validateRegistration(input);
-    if (Object.keys(errors).length > 0) return focusFirstError();
+    consentError = accepted ? '' : 'Accept the terms of service and the privacy policy to continue';
+    if (Object.keys(errors).length > 0 || consentError) return focusFirstError();
 
     submitting = true;
     const result = await registerAccount(input);
@@ -246,6 +251,26 @@
           At least 8 characters, including a letter and a digit.
         </p>
         {#if errors.password}<p class="field-error" id="password-error">{errors.password}</p>{/if}
+      </div>
+
+      <div class="form-field">
+        <label class="consent-option">
+          <input
+            type="checkbox"
+            name="accepted_terms"
+            bind:checked={accepted}
+            onchange={() => accepted && (consentError = '')}
+            aria-invalid={consentError ? 'true' : undefined}
+            aria-describedby={consentError ? 'accepted_terms-error' : undefined}
+          />
+          <span
+            >I agree to the
+            <a href="/legal/{TERMS_SLUG}" target="_blank" rel="noopener">Terms of service</a>
+            and the
+            <a href="/legal/{PRIVACY_SLUG}" target="_blank" rel="noopener">Privacy policy</a>.</span
+          >
+        </label>
+        {#if consentError}<p class="field-error" id="accepted_terms-error">{consentError}</p>{/if}
       </div>
 
       <button class="button button-dark register-submit" type="submit" disabled={submitting}>

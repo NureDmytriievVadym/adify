@@ -4,10 +4,12 @@ within a period of business days; a moderator decides only after it (FR-089, FR-
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from pathlib import Path
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from test_disputes import WHY, dispute, end_evidence_period
 from test_orders import sign_up
 from test_payments import FakeMono, error_type
@@ -15,9 +17,13 @@ from test_platform_settings import staff
 from test_start_work import create_order, get_order, pay
 
 from adify_api.accounts.models import AccountRole
+from adify_api.api.v1.file_downloads import SIGNED_DOWNLOAD_TYPE
+from adify_api.core import private_files
 from adify_api.core.config import get_settings
 from adify_api.core.malware import EICAR
+from adify_api.orders import disputes
 from adify_api.orders.disputes import evidence_deadline
+from adify_api.orders.models import OrderEvidence
 from adify_api.payments.mono import get_mono
 
 pytestmark = pytest.mark.anyio
@@ -384,6 +390,54 @@ async def test_the_moderator_sees_the_whole_case(
     assert [download.status_code, download.content] == [200, PNG]
     refused = await client.get(file["url"], headers=customer)
     assert [refused.status_code, error_type(refused)] == [403, "moderation_required"]
+
+
+async def test_counter_evidence_files_are_kept_in_private_storage(
+    client: AsyncClient, customer, provider, moderator, disputed, monkeypatch
+):
+    s3 = Mock()
+    s3.generate_presigned_url.return_value = "https://s3.example.invalid/signed-evidence"
+    monkeypatch.setattr(get_settings(), "r2_bucket", "test-private")
+    monkeypatch.setattr(private_files, "_r2", lambda **_kwargs: s3)
+
+    added = await answer(client, disputed, provider, files=[("live.png", PNG)])
+
+    assert added.status_code == 201, added.text
+    [file] = added.json()["counter_evidence"][0]["files"]
+    key = f"private/{file['id']}"
+    assert s3.put_object.call_args.kwargs["Key"] == key
+    case = await client.get(f"/api/v1/moderation/disputes/{disputed}", headers=moderator)
+    [staff_file] = case.json()["dispute"]["counter_evidence"][0]["files"]
+    # Both the moderator and the participants get a signed link, never the stored key.
+    for url, headers in ((staff_file["url"], moderator), (file["url"], customer)):
+        signed = await client.get(url, headers=headers)
+        assert signed.status_code == 200, signed.text
+        assert signed.headers["content-type"] == SIGNED_DOWNLOAD_TYPE
+        assert signed.json() == {"url": "https://s3.example.invalid/signed-evidence"}
+        assert s3.generate_presigned_url.call_args.kwargs["Params"]["Key"] == key
+
+
+async def test_a_failure_after_the_upload_removes_the_stored_file(
+    client: AsyncClient, sessionmaker, provider, disputed, monkeypatch
+):
+    s3 = Mock()
+    monkeypatch.setattr(get_settings(), "r2_bucket", "test-private")
+    monkeypatch.setattr(private_files, "_r2", lambda **_kwargs: s3)
+    save = disputes.save_evidence_files
+
+    async def save_then_fail(prepared, files, saved):
+        await save(prepared, files, saved)
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(disputes, "save_evidence_files", save_then_fail)
+
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        await answer(client, disputed, provider, files=[("live.png", PNG)])
+
+    key = s3.put_object.call_args.kwargs["Key"]
+    s3.delete_object.assert_called_once_with(Bucket="test-private", Key=key)
+    async with sessionmaker() as session:
+        assert (await session.scalars(select(OrderEvidence))).all() == []
 
 
 async def test_moderators_see_only_disputed_orders(
