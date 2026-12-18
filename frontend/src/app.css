@@ -2208,8 +2208,23 @@ main:focus {
 
 .verification-card,
 .payout-card,
-.websites-card {
+.websites-card,
+.social-card {
   scroll-margin-top: 24px;
+}
+
+/* ADY-040: a connected social account; the platform name sits before the account name. */
+.social-platform {
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.social-account .website-actions .field-hint {
+  flex-basis: 100%;
+}
+.social-flash {
+  margin: 0;
 }
 
 /* ADY-042: the TXT record a user publishes to verify a website's domain. */
