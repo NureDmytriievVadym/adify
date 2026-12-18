@@ -2,12 +2,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/format.dart';
+import '../../core/offline/connection_monitor.dart';
+import '../../core/offline/loaded.dart';
 import '../../core/orders/order.dart';
 import '../../core/orders/orders_repository.dart';
 import '../../core/widgets/message_view.dart';
+import '../../core/widgets/offline_banner.dart';
 import 'order_status_badge.dart';
 
-/// The signed-in user's orders as customer or provider.
+/// The signed-in user's orders as customer or provider. Offline it shows the
+/// active orders saved on the device.
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({
     super.key,
@@ -22,8 +26,9 @@ class OrdersScreen extends StatefulWidget {
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
 
-class _OrdersScreenState extends State<OrdersScreen> {
-  List<Order> _orders = const [];
+class _OrdersScreenState extends State<OrdersScreen>
+    with OfflineAware<OrdersScreen> {
+  Loaded<List<Order>>? _orders;
   bool _loading = true;
   String? _error;
   int _requestId = 0;
@@ -34,18 +39,29 @@ class _OrdersScreenState extends State<OrdersScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  @override
+  void onReconnected() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
     final requestId = ++_requestId;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final orders = await widget.repository.myOrders();
+      final orders = await loadOrSaved(
+        connection: ConnectionScope.maybeRead(context),
+        current: _orders,
+        fetch: widget.repository.myOrders,
+        saved: widget.repository.savedOrders,
+      );
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _orders = orders;
         _loading = false;
+        _error = null;
       });
     } on ApiException catch (error) {
       if (!mounted || requestId != _requestId) return;
@@ -60,7 +76,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Orders')),
-      body: _buildBody(),
+      body: Column(
+        children: [
+          OfflineBanner(
+            data: _orders,
+            note: 'Only active orders are kept on this device.',
+          ),
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 
@@ -76,7 +100,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
         action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     }
-    if (_orders.isEmpty) {
+    final orders = _orders?.value ?? const [];
+    if (orders.isEmpty && (_orders?.fromDevice ?? false)) {
+      return MessageView(
+        icon: Icons.receipt_long_outlined,
+        title: 'No active orders',
+        message: 'Finished orders are shown when you are online.',
+        action: OutlinedButton(onPressed: _load, child: const Text('Refresh')),
+      );
+    }
+    if (orders.isEmpty) {
       return MessageView(
         icon: Icons.receipt_long_outlined,
         title: 'No orders yet',
@@ -90,10 +123,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        itemCount: _orders.length,
+        itemCount: orders.length,
         separatorBuilder: (context, index) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
-          final order = _orders[index];
+          final order = orders[index];
           return _OrderCard(
             order: order,
             onTap: () => widget.onOpenOrder(order.id),

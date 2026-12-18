@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 9-11. Chats and orders saved for offline use stay on this device;
+     the folder is FileOfflineStore.folder in lib/core/offline. -->
+<full-backup-content>
+    <exclude domain="file" path="offline/"/>
+</full-backup-content>

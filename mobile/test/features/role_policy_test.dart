@@ -74,6 +74,7 @@ void main() {
       '/listings/:id',
       '/chats/:id',
       '/orders/:id',
+      'AppRoutes.share',
       'AppRoutes.signIn',
     });
   });

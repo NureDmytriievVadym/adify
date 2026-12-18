@@ -1,0 +1,19 @@
+https://caddy {
+	tls internal
+
+	handle /drill-files/* {
+		reverse_proxy {$DRILL_STORAGE_UPSTREAM}
+	}
+
+	@mono path /api/merchant/* /pay/* /mock-evidence/*
+	handle @mono {
+		reverse_proxy mono-mock:8000
+	}
+
+	handle /api/v1/* {
+		reverse_proxy backend:8000 {
+			header_up -Forwarded
+			header_up -X-Forwarded-Port
+		}
+	}
+}

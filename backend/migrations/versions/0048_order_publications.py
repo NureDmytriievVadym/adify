@@ -1,7 +1,7 @@
 """order publication URLs and their checks
 
-Revision ID: 0046
-Revises: 0045
+Revision ID: 0048
+Revises: 0047
 Create Date: 2026-12-17 12:00:00.000000
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0046"
-down_revision: str | Sequence[str] | None = "0045"
+revision: str = "0048"
+down_revision: str | Sequence[str] | None = "0047"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

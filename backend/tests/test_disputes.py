@@ -6,12 +6,14 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
 from test_orders import sign_up
 from test_payments import FakeMono, error_type
 from test_start_work import create_order, get_order, pay, set_order
 
 from adify_api.core.config import get_settings
 from adify_api.core.malware import EICAR
+from adify_api.orders.dispute_models import OrderDispute
 from adify_api.orders.models import OrderStatus
 from adify_api.payments.mono import get_mono
 
@@ -61,6 +63,18 @@ async def started(client, mono, storage, customer, provider) -> str:
 
 def url(order: str) -> str:
     return f"/api/v1/orders/{order}/dispute"
+
+
+async def end_evidence_period(sessionmaker, order: str) -> None:
+    """ADY-031: moves the counter-evidence deadline into the past, as if the business days
+    went by, so a moderator can decide."""
+    async with sessionmaker() as session:
+        await session.execute(
+            update(OrderDispute)
+            .where(OrderDispute.order_id == uuid.UUID(order))
+            .values(evidence_due_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await session.commit()
 
 
 async def dispute(client: AsyncClient, order: str, headers, explanation=WHY, files=()):

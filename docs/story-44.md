@@ -35,8 +35,8 @@ in COM-003; [story #66](story-66.md) retries failed emails of every kind on a sc
 | A report is resolved or dismissed                  | FR-102      | The reporting user                           | ADY-036 report workflow                                          | None                                        |
 
 The dispute notice tells the other participant they have 3 business days for
-counter-evidence (FR-090). ADY-030 calls `notify_dispute_opened` right after the order
-becomes `disputed`. ADY-036 records report outcomes separately so the reporter can read the
+counter-evidence (FR-090). Opening a dispute calls `notify_dispute_opened` right after the
+order becomes `disputed`, with the end of that period ([story #31](story-31.md)). ADY-036 records report outcomes separately so the reporter can read the
 moderator's decision and mark it as read. Its pending emails are retried with
 `just jobs --job report-notifications`.
 

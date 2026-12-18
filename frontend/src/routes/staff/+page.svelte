@@ -60,6 +60,7 @@
     {
       title: 'Disputes',
       text: 'Review order evidence and record a written decision for a disputed order.',
+      href: '/staff/disputes',
     },
   ];
 </script>

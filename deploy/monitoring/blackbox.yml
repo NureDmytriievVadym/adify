@@ -1,0 +1,19 @@
+modules:
+  frontend_http:
+    prober: http
+    timeout: 8s
+    http:
+      follow_redirects: false
+      preferred_ip_protocol: ip4
+      tls_config:
+        ca_file: /etc/blackbox_exporter/adify-ca.pem
+  backend_health:
+    prober: http
+    timeout: 8s
+    http:
+      follow_redirects: false
+      preferred_ip_protocol: ip4
+      tls_config:
+        ca_file: /etc/blackbox_exporter/adify-ca.pem
+      fail_if_body_not_matches_regexp:
+        - '"status"\s*:\s*"ok"'

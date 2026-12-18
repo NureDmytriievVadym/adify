@@ -29,8 +29,12 @@
       </div>
     </div>
     <div class="footer-bottom">
-      <span>© {new Date().getFullYear()} Adify</span><span>Website preview · Sample content</span
-      ><span>Policies will be published before launch.</span>
+      <span>© {new Date().getFullYear()} Adify</span><span>Website preview · Sample content</span>
+      <nav class="footer-policies" aria-label="Policies">
+        <a href="/legal/terms-of-service">Terms</a>
+        <a href="/legal/privacy-policy">Privacy</a>
+        <a href="/legal">All policies</a>
+      </nav>
     </div>
   </div>
 </footer>

@@ -59,6 +59,7 @@ services:
       - alembic upgrade head && exec uvicorn adify_api.main:app --host 0.0.0.0 --port 8000 --proxy-headers --workers 1
     environment:
       ADIFY_ENVIRONMENT: production
+      ADIFY_HTTP_METRICS_FILE: /tmp/adify-http-metrics.prom
       ADIFY_WEB_BASE_URL: ${ADIFY_PUBLIC_ORIGIN:-https://localhost}
       ADIFY_API_PUBLIC_URL: ${ADIFY_PUBLIC_ORIGIN:-https://localhost}
       ADIFY_CORS_ORIGINS: '["${ADIFY_PUBLIC_ORIGIN:-https://localhost}"]'

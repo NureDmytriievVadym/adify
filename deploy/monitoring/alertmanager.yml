@@ -1,0 +1,26 @@
+route:
+  receiver: local-mailpit
+  group_by: [alertname, component, instance]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: local-mailpit
+    email_configs:
+      - to: operations@example.invalid
+        from: monitoring@example.invalid
+        smarthost: mailpit:1025
+        require_tls: false
+        send_resolved: true
+        headers:
+          Subject: '[Adify {{ .Status }}] {{ .GroupLabels.alertname }} {{ .GroupLabels.component }}'
+        text: |-
+          {{ range .Alerts -}}
+          {{ .Annotations.summary }}
+          State: {{ .Status }}
+          Confirmed: {{ .StartsAt }}
+          {{ if eq .Status "resolved" -}}
+          Recovered: {{ .EndsAt }}
+          {{ end -}}
+          {{ end }}

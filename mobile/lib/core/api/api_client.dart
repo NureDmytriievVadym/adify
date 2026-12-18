@@ -26,6 +26,12 @@ class ApiClient {
   /// `main.dart` to avoid a dependency cycle.
   Future<String?> Function()? accessTokenProvider;
 
+  /// Told after every request whether the server answered, whatever the answer
+  /// was. Wired to the connection monitor in `main.dart`.
+  void Function({required bool reachable})? onReachability;
+
+  int _answers = 0;
+
   Uri resolve(String path, [Map<String, dynamic>? query]) {
     final relative = path.startsWith('/') ? path.substring(1) : path;
     final base = baseUrl.toString().endsWith('/')
@@ -100,17 +106,23 @@ class ApiClient {
     throw _error(response.statusCode, decoded);
   }
 
-  /// `multipart/form-data` upload, used by chat attachments.
+  /// `multipart/form-data` upload. [uploadTimeout] limits the whole exchange,
+  /// for uploads that must not hang when the connection stalls halfway.
   Future<Map<String, dynamic>> postMultipart(
     String path, {
     Map<String, String> fields = const {},
     List<http.MultipartFile> files = const [],
     bool authenticated = true,
+    Duration? uploadTimeout,
   }) async {
     final request = http.MultipartRequest('POST', resolve(path));
     request.fields.addAll(fields);
     request.files.addAll(files);
-    final response = await _execute(request, authenticated: authenticated);
+    final response = await _execute(
+      request,
+      authenticated: authenticated,
+      totalTimeout: uploadTimeout,
+    );
     final decoded = _decode(response.body);
     if (_isSuccess(response.statusCode)) return _asObject(decoded, path);
     throw _error(response.statusCode, decoded);
@@ -132,6 +144,7 @@ class ApiClient {
   Future<http.Response> _execute(
     http.BaseRequest request, {
     required bool authenticated,
+    Duration? totalTimeout,
   }) async {
     request.headers['accept'] = 'application/json';
     if (authenticated) {
@@ -140,21 +153,32 @@ class ApiClient {
         request.headers['authorization'] = 'Bearer $token';
       }
     }
+    final answersBefore = _answers;
     try {
-      return await _sendAndRead(request).timeout(timeout);
+      final response = await _sendAndRead(request)
+          .timeout(totalTimeout ?? timeout);
+      _answers++;
+      onReachability?.call(reachable: true);
+      return response;
     } on TimeoutException {
+      _reportUnreachable(answersBefore);
       throw const ApiException(
         message: 'The server did not respond in time. Try again.',
       );
-    } on SocketException {
-      throw const ApiException(
-        message: 'Cannot reach the Adify server. Check your connection.',
-      );
+    } on IOException {
+      // Also a failed TLS handshake, as behind a Wi-Fi sign-in page.
+      _reportUnreachable(answersBefore);
+      throw const ApiException.noConnection();
     } on http.ClientException {
-      throw const ApiException(
-        message: 'Cannot reach the Adify server. Check your connection.',
-      );
+      _reportUnreachable(answersBefore);
+      throw const ApiException.noConnection();
     }
+  }
+
+  /// A request can fail long after it was sent. If another one was answered in
+  /// the meantime, the server is reachable and only this request was lost.
+  void _reportUnreachable(int answersBefore) {
+    if (_answers == answersBefore) onReachability?.call(reachable: false);
   }
 
   /// The timeout wraps sending as well as reading; `send` alone can hang while

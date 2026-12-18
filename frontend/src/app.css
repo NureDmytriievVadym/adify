@@ -1855,6 +1855,131 @@ main:focus {
 .how-details .button {
   margin-top: 15px;
 }
+/* ==========================================================================
+   ADY-047: policy pages (/legal) and the consent checkbox on registration
+   ========================================================================== */
+.back-link {
+  display: inline-block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.policy-notice {
+  max-width: 750px;
+  margin: 0 0 32px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.policy-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.policy-card {
+  display: grid;
+  gap: 8px;
+  height: 100%;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.policy-card:hover,
+.policy-card:focus-visible {
+  border-color: var(--ink);
+}
+.policy-card span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.policy-card .policy-card-more {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+.policy-body {
+  max-width: 750px;
+}
+.policy-body section {
+  padding-block: 20px;
+  border-top: 1px solid var(--line);
+}
+.policy-body h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  letter-spacing: -0.4px;
+}
+.policy-body p,
+.policy-body li {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.policy-body p {
+  margin: 0 0 10px;
+}
+.policy-body ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.policy-others {
+  max-width: 750px;
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.policy-others h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.policy-others ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.policy-others a,
+.footer-policies a,
+.consent-option a {
+  text-decoration: underline;
+}
+.footer-policies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.consent-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.consent-option input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  padding: 0;
+}
+.consent-option span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .error-page {
   padding-block: 100px 130px;
   max-width: 750px;
@@ -2083,8 +2208,23 @@ main:focus {
 
 .verification-card,
 .payout-card,
-.websites-card {
+.websites-card,
+.social-card {
   scroll-margin-top: 24px;
+}
+
+/* ADY-040: a connected social account; the platform name sits before the account name. */
+.social-platform {
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.social-account .website-actions .field-hint {
+  flex-basis: 100%;
+}
+.social-flash {
+  margin: 0;
 }
 
 /* ADY-042: the TXT record a user publishes to verify a website's domain. */
@@ -2455,6 +2595,14 @@ main:focus {
   margin: 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+/* ADY-031: the counter-evidence part of an order's dispute. */
+.dispute-subtitle {
+  margin: 20px 0 8px;
+  font-size: 15px;
+}
+.dispute-deadline {
+  margin-bottom: 12px;
 }
 .evidence-files {
   margin-top: 2px;
@@ -6629,5 +6777,85 @@ body {
 @media (max-width: 760px) {
   .audit-card table {
     min-width: 720px;
+  }
+}
+
+/* ==========================================================================
+   ADY-031: the moderators' dispute queue (/staff/disputes) and dispute view
+   ========================================================================== */
+.dispute-queue {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.dispute-queue table {
+  width: 100%;
+  min-width: 52rem;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.dispute-queue caption {
+  padding: 14px 16px 6px;
+  font-weight: 700;
+  text-align: left;
+}
+.dispute-queue th,
+.dispute-queue td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.dispute-queue td .field-hint {
+  display: block;
+  margin-top: 2px;
+}
+.dispute-waiting,
+.dispute-ready {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dispute-waiting {
+  background: var(--paper);
+}
+.dispute-ready {
+  color: #fff;
+  background: var(--ink);
+}
+.dispute-case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+  gap: 20px;
+  align-items: start;
+}
+.dispute-case .register-card {
+  max-width: none;
+  padding: 28px;
+  gap: 14px;
+}
+.dispute-case-main {
+  display: grid;
+  gap: 20px;
+}
+.dispute-decision {
+  position: sticky;
+  top: 20px;
+}
+.dispute-wait {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--paper);
+}
+@media (max-width: 900px) {
+  .dispute-case {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dispute-decision {
+    position: static;
   }
 }

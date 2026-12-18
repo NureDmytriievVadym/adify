@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/chats/chat.dart';
 import '../../core/chats/chats_refresh.dart';
 import '../../core/chats/chats_repository.dart';
+import '../../core/offline/connection_monitor.dart';
+import '../../core/offline/loaded.dart';
 import '../../core/widgets/message_view.dart';
+import '../../core/widgets/offline_banner.dart';
 
-/// The signed-in user's conversations, with per-chat unread counts.
+/// The signed-in user's conversations, with per-chat unread counts. Offline it
+/// shows the conversations saved on the device.
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({
     super.key,
@@ -25,8 +31,9 @@ class ChatsScreen extends StatefulWidget {
   State<ChatsScreen> createState() => _ChatsScreenState();
 }
 
-class _ChatsScreenState extends State<ChatsScreen> {
-  List<Chat> _chats = const [];
+class _ChatsScreenState extends State<ChatsScreen>
+    with OfflineAware<ChatsScreen> {
+  Loaded<List<Chat>>? _chats;
   UnreadSummary _unread = const UnreadSummary(count: 0, byChat: {});
   bool _loading = true;
   String? _error;
@@ -49,6 +56,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (mounted) _load(silent: true);
   }
 
+  @override
+  void onReconnected() => _load(silent: true);
+
   Future<void> _load({bool silent = false}) async {
     final requestId = ++_requestId;
     if (!silent) {
@@ -58,23 +68,36 @@ class _ChatsScreenState extends State<ChatsScreen> {
       });
     }
     try {
-      final chats = await widget.repository.chats();
-      UnreadSummary unread = const UnreadSummary(count: 0, byChat: {});
-      try {
-        unread = await widget.repository.unreadSummary();
-      } on ApiException {
-        // The list is still useful without badges.
+      final chats = await loadOrSaved(
+        connection: ConnectionScope.maybeRead(context),
+        current: _chats,
+        fetch: widget.repository.chats,
+        saved: widget.repository.savedChats,
+      );
+      final current = chats.problem == null;
+      UnreadSummary? unread;
+      if (current) {
+        try {
+          unread = await widget.repository.unreadSummary();
+        } on ApiException {
+          // The list is still useful without badges.
+        }
+      } else {
+        unread = await widget.repository.savedUnreadSummary();
+      }
+      if (current) {
+        unawaited(widget.repository.saveThreads(chats.value, unread: unread));
       }
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _chats = chats;
-        _unread = unread;
+        _unread = unread ?? const UnreadSummary(count: 0, byChat: {});
         _loading = false;
         _error = null;
       });
     } on ApiException catch (error) {
       if (!mounted || requestId != _requestId) return;
-      if (silent && _chats.isNotEmpty) return;
+      if (silent && (_chats?.value.isNotEmpty ?? false)) return;
       setState(() {
         _error = error.message;
         _loading = false;
@@ -86,7 +109,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Chats')),
-      body: _buildBody(),
+      body: Column(
+        children: [
+          OfflineBanner(data: _chats),
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 
@@ -102,7 +130,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
         action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     }
-    if (_chats.isEmpty) {
+    final chats = _chats?.value ?? const [];
+    if (chats.isEmpty) {
       return MessageView(
         icon: Icons.forum_outlined,
         title: 'No chats yet',
@@ -120,10 +149,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        itemCount: _chats.length,
+        itemCount: chats.length,
         separatorBuilder: (context, index) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
-          final chat = _chats[index];
+          final chat = chats[index];
           return _ChatRow(
             chat: chat,
             unread: _unread.forChat(chat.id),
