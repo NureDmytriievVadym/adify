@@ -84,8 +84,9 @@ async def accept_work(session: AsyncSession, order: Order, account: Account) -> 
     return order
 
 
-def finish_review(order: Order, target: OrderStatus, now: datetime) -> None:
-    """Record completion and close requests the participants can no longer answer."""
+def close_open_requests(order: Order, now: datetime) -> None:
+    """Close the requests the participants can no longer answer once the order is done; a
+    moderator's decision on a dispute closes them too (ADY-032)."""
     if pending := pending_change_request(order):
         pending.status = ChangeRequestStatus.WITHDRAWN
         pending.answered_at = now
@@ -94,6 +95,11 @@ def finish_review(order: Order, target: OrderStatus, now: datetime) -> None:
         replacement.status = ReplacementStatus.WITHDRAWN
         replacement.answered_at = now
     close_pending_price_change(order, now)
+
+
+def finish_review(order: Order, target: OrderStatus, now: datetime) -> None:
+    """Record completion and close requests the participants can no longer answer."""
+    close_open_requests(order, now)
     order.status = target
     order.completed_at = now
     # FR-057 (ADY-028): the provider's payout is due once the work is accepted.

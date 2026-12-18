@@ -365,7 +365,9 @@
                   <dd>
                     {Number(order.commission_percent)}% · {formatUah(
                       Number(order.platform_fee_uah),
-                    )}{order.status === 'done' && !order.dispute_outcome ? ' withheld' : ''}
+                    )}{order.status === 'done' && order.dispute_outcome !== 'full_refund'
+                      ? ' withheld'
+                      : ''}
                   </dd>
                 </div>
                 <div>
@@ -382,6 +384,16 @@
             {:else if order.dispute_outcome === 'full_refund'}
               <p class="field-hint">
                 Mono charged the payment; the customer gets it back in full after the dispute.
+              </p>
+            {:else if order.dispute_outcome === 'split'}
+              <p class="field-hint">
+                Mono charged the payment; after the dispute the customer gets {formatUah(
+                  Number(order.dispute_refund_uah),
+                )} back and the provider is paid for the rest.
+              </p>
+            {:else if order.dispute_outcome === 'full_release'}
+              <p class="field-hint">
+                Mono charged the payment; after the dispute the provider is paid for all of it.
               </p>
             {:else if order.work_started_at}
               <p class="field-hint">Mono charged the payment.</p>

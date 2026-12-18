@@ -10,6 +10,7 @@
     addCounterEvidence,
     fetchDispute,
     openDispute,
+    outcomeSummary,
     validateCounterEvidence,
     validateDispute,
     type Dispute,
@@ -19,6 +20,8 @@
   // explanation and optional files. A disputed order shows what was said to both of them.
   // FR-090 (ADY-031): the other participant answers with counter-evidence until the period
   // ends; a moderator decides only after that.
+  // FR-054 (ADY-032): a moderator may ask for more evidence, and then both participants can add
+  // it until the new period ends; the decision shows what happens to the money and why.
   let { order, onchange }: { order: Order; onchange: (order: Order) => void } = $props();
 
   let writing = $state(false);
@@ -40,8 +43,13 @@
   const otherParty = $derived(
     dispute?.opened_by.id === order.customer.id ? order.provider : order.customer,
   );
+  const isOpener = $derived(Boolean(dispute && session.account?.id === dispute.opened_by.id));
+  // ADY-032: after a moderator's request the participant who opened the dispute adds too.
+  const requested = $derived(Boolean(dispute?.evidence_requests.length));
   const answering = $derived(
-    Boolean(dispute && !resolved && session.account?.id === otherParty.id),
+    Boolean(
+      dispute && !resolved && (session.account?.id === otherParty.id || (requested && isOpener)),
+    ),
   );
   const disputed = $derived(order.status === 'disputed' || resolved);
   // Only the state matters here: a refreshed order must not load the dispute again.
@@ -132,11 +140,11 @@
 <h2 class="account-title">Dispute</h2>
 
 {#if disputed}
-  {#if resolved}
-    <p class="field-hint">
+  {#if resolved && order.dispute_outcome}
+    <p class="dispute-outcome">
       A moderator resolved this dispute{dispute?.resolved_at
         ? ` on ${formatMoment(dispute.resolved_at)}`
-        : ''}: the customer gets a full refund to the card they paid with.
+        : ''}: {outcomeSummary(order.dispute_outcome, order.price_uah, order.dispute_refund_uah)}.
     </p>
     {#if dispute?.resolution_note}
       <p class="evidence-note">{dispute.resolution_note}</p>
@@ -166,10 +174,31 @@
       </ul>
     {/if}
 
+    {#if requested}
+      <h3 class="dispute-subtitle">The moderator asked for more evidence</h3>
+      <ul class="evidence-list">
+        {#each dispute.evidence_requests as item (item.id)}
+          <li class="evidence-item">
+            <div class="evidence-meta">
+              <strong>Moderator</strong>
+              <span>{formatMoment(item.created_at)}</span>
+            </div>
+            <p class="evidence-note">{item.note}</p>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
     <h3 class="dispute-subtitle">Counter-evidence</h3>
     {#if !resolved}
       <p class="field-hint dispute-deadline">
-        {#if dispute.evidence_period_open}
+        {#if dispute.evidence_period_open && requested}
+          Both participants can add evidence until
+          <strong
+            ><time datetime={dispute.evidence_due_at}>{formatMoment(dispute.evidence_due_at)}</time
+            ></strong
+          >. A moderator decides only after that.
+        {:else if dispute.evidence_period_open}
           {answering ? 'You can' : `${otherParty.display_name} can`} add counter-evidence until
           <strong
             ><time datetime={dispute.evidence_due_at}>{formatMoment(dispute.evidence_due_at)}</time
@@ -218,7 +247,7 @@
       <form class="order-form" novalidate onsubmit={answer}>
         {#if answerError}<p class="form-alert" role="alert">{answerError}</p>{/if}
         {#if answerSent}<p class="field-hint" role="status">
-            Your counter-evidence was added. The moderator will see it.
+            Your {isOpener ? 'evidence' : 'counter-evidence'} was added. The moderator will see it.
           </p>{/if}
         <div class="form-field">
           <label for="counter-note">Your side of the story</label>
@@ -241,7 +270,7 @@
         </div>
         <div class="order-form-actions">
           <button class="button button-dark" type="submit" disabled={busy}
-            >{busy ? 'Adding…' : 'Add counter-evidence'}</button
+            >{busy ? 'Adding…' : isOpener ? 'Add evidence' : 'Add counter-evidence'}</button
           >
         </div>
       </form>

@@ -11,7 +11,7 @@ frozen), FR-053 (transitions), and FR-050 (no automatic completion while dispute
 
 Builds on the order state machine of ADY-027, which already owns the dispute transition.
 Out of scope: notifying the other participant and their counter-evidence (ADY-031, FR-089,
-FR-090) and the moderator's decision (ADY-032, FR-054).
+FR-090) and the moderator's decision ([story #32](story-32.md), FR-054).
 
 ## Rules
 
