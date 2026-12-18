@@ -24,7 +24,7 @@ from adify_api.orders.creatives import (
     replacements_by_creative,
     work_start_blocker,
 )
-from adify_api.orders.fees import fee_on, platform_fee, provider_payout
+from adify_api.orders.fees import fee_on, platform_fee, provider_payout, provider_share
 from adify_api.orders.models import (
     ChangeRequestStatus,
     CreativeContent,
@@ -382,8 +382,10 @@ class OrderResponse(BaseModel):
     change_requests: list[ChangeRequestResponse]
     # FR-041: evidence from both participants, oldest first.
     evidence: list[EvidenceResponse]
-    # FR-054 (ADY-029 implements ``full_refund`` only): a moderator's decision on the dispute.
+    # FR-054: a moderator's decision on the dispute (``full_release``, ``full_refund`` or
+    # ``split``), and what of the price it returns to the customer (ADY-032).
     dispute_outcome: str | None
+    dispute_refund_uah: Decimal | None
     # FR-096–FR-098 (ADY-029): money returned to the customer's card, oldest first.
     refunds: list[RefundResponse]
 
@@ -552,6 +554,9 @@ class OrderResponse(BaseModel):
                 for e in order.evidence
             ],
             dispute_outcome=order.dispute_outcome,
+            dispute_refund_uah=(
+                order.price - provider_share(order) if order.dispute_outcome else None
+            ),
             refunds=[RefundResponse.for_viewer(r, order, viewer) for r in order.refunds],
         )
 

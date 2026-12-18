@@ -197,11 +197,16 @@ export interface Order {
   // FR-099 (ADY-033): a monobank chargeback is open; the funds are frozen, the payout on hold.
   funds_frozen: boolean;
   change_requests: ChangeRequest[];
-  // FR-054 (ADY-029 implements the full refund only): a moderator's decision on the dispute.
-  dispute_outcome: 'full_refund' | null;
+  // FR-054: a moderator's decision on the dispute, and what of the price it returns to the
+  // customer (ADY-032); the provider keeps the rest before the platform fee.
+  dispute_outcome: DisputeOutcome | null;
+  dispute_refund_uah: string | null;
   // FR-096–FR-098 (ADY-029): money returned to the customer's card, oldest first.
   refunds: Refund[];
 }
+
+// FR-054 (ADY-029, ADY-032): how a moderator ended a dispute; each makes the order done.
+export type DisputeOutcome = 'full_release' | 'full_refund' | 'split';
 
 // ADY-029: a released hold (nothing was charged) or a refund of money Mono charged.
 export interface Refund {

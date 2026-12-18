@@ -33,8 +33,12 @@ async function mockApi(page: Page, { status = 'in_progress', reject }: Options =
     evidence_due_at: '2026-12-11T10:00:00Z',
     evidence_period_open: true,
     counter_evidence: [],
+    evidence_requests: [],
     resolved_at: null,
     resolution_note: null,
+    outcome: null,
+    refund_uah: null,
+    provider_share_uah: null,
   };
   const order = () => ({
     id: ORDER_ID,

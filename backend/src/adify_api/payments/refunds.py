@@ -193,6 +193,35 @@ async def return_funds(
     return refunds
 
 
+async def refundable_total(session: AsyncSession, order: Order) -> Decimal:
+    """What Mono can still refund of the order's charges."""
+    return sum(
+        (
+            refundable(order, payment)
+            for payment in await order_payments(session, order, [PaymentStatus.SUCCESS])
+        ),
+        Decimal("0.00"),
+    )
+
+
+async def refund_part(
+    session: AsyncSession, order: Order, mono: MonoClient, amount: Decimal, reason: RefundReason
+) -> list[Refund]:
+    """ADY-032: return ``amount`` of the order's charges, newest charge first, so a paid price
+    increase is refunded before the initial payment. The caller checks that the charges
+    cover ``amount``; a hold is never part of it, as a disputed order's money is charged."""
+    refunds = []
+    for payment in await order_payments(session, order, [PaymentStatus.SUCCESS]):
+        if amount <= 0:
+            break
+        part = min(amount, refundable(order, payment))
+        if part <= 0:
+            continue
+        refunds.append(await return_payment(order, payment, mono, reason, part))
+        amount -= part
+    return refunds
+
+
 def apply_refund_updates(order: Order, payment: Payment, data: dict[str, Any]) -> None:
     """Move the payment's pending refunds on from a Mono invoice status or webhook.
 

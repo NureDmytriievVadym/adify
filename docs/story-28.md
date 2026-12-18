@@ -49,8 +49,8 @@ not taken into account yet.
 An order is done in two ways today, and both create the payout in the transaction that
 marks it done (`schedule_payout` in `payouts/service.py`): the customer accepts the work,
 or the review window of ADY-027 completes it (`complete_reviewed_orders`). Resolving a
-dispute (`resolve_dispute` in the state machine, ADY-032) must call it too; a split
-decision will pass the provider's share instead of the full amount.
+dispute with a release or a split ([story #32](story-32.md)) calls it too; the payout then
+follows the provider's share of the price.
 
 ## API
 

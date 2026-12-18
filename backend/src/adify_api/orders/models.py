@@ -61,11 +61,15 @@ class PaymentContext(StrEnum):
 
 
 class DisputeOutcome(StrEnum):
-    """A moderator's decision on a disputed order (FR-054). ADY-029 implements only the full
-    refund; the other outcomes arrive with ADY-032."""
+    """A moderator's final decision on a disputed order (FR-054); each makes the order done.
+    Asking for more evidence is not an outcome: the order stays disputed (ADY-032)."""
 
-    # The order is done and the customer gets every charged hryvnia back.
+    # ADY-032: the provider keeps the whole price and is paid as for accepted work.
+    FULL_RELEASE = "full_release"
+    # ADY-029: the customer gets every charged hryvnia back; the provider is not paid.
     FULL_REFUND = "full_refund"
+    # ADY-032: the customer gets part of the price back; the provider is paid for the rest.
+    SPLIT = "split"
 
 
 class ChangeRequestStatus(StrEnum):
@@ -164,6 +168,10 @@ class Order(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # FR-054: how a moderator resolved the order's dispute (``DisputeOutcome``); null otherwise.
     dispute_outcome: Mapped[str | None] = mapped_column(String(40))
+    # FR-054 (ADY-032): what of the price the decision returns to the customer: the price for
+    # a full refund, nothing for a full release, the customer's part of a split. The provider
+    # keeps the rest, and the platform fee is taken from that rest (``orders.fees``).
+    dispute_refund_amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
 
     listing: Mapped[Listing] = relationship(lazy="selectin")
     customer: Mapped[Account] = relationship(foreign_keys=[customer_id], lazy="selectin")
