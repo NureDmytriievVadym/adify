@@ -64,6 +64,7 @@ async function mockApi(page: Page, { viewer = 'customer', status, refund }: Opti
     review_started_at: null,
     completed_at: null,
     dispute_outcome: disputed ? 'full_refund' : null,
+    dispute_refund_uah: disputed ? '3000.00' : null,
     refunds: [
       {
         id: 'r1',
@@ -119,8 +120,12 @@ async function mockApi(page: Page, { viewer = 'customer', status, refund }: Opti
           evidence_due_at: '2026-12-04T10:00:00Z',
           evidence_period_open: false,
           counter_evidence: [],
+          evidence_requests: [],
           resolved_at: '2026-12-05T09:00:00Z',
           resolution_note: 'The provider did not deliver; full refund.',
+          outcome: 'full_refund',
+          refund_uah: '3000.00',
+          provider_share_uah: '0.00',
         },
       });
     }

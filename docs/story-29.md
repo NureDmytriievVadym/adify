@@ -17,7 +17,7 @@ Releasing holds when an order ends before work starts already existed (FR-096, s
 and #26, the start and unpaid timeouts). This story records every release and refund so it
 can be shown, adds full refunds of charged payments, and adds the one moderator decision a
 charged refund needs: **resolve a dispute with a full refund**. The other dispute outcomes of
-FR-054 (paying the provider, a split) and the moderator's dispute queue are ADY-032; partial
+FR-054 (paying the provider, a split, more evidence) are [story #32](story-32.md); partial
 refunds after a price change are ADY-024 ([story #24](story-24.md)), recorded as refunds
 with reason `price_change`.
 
@@ -72,7 +72,7 @@ sees it. Opening the order refreshes pending refunds from Mono.
 The resolve action answers with the order id, its status, the outcome, and the refunds; it is
 written to the audit log as `dispute.resolved` with the refunded amount and the note. The
 moderators' dispute view is [story #31](story-31.md), which also refuses the decision until
-the counter-evidence period ends; the other outcomes are ADY-032.
+the counter-evidence period ends; the other outcomes are [story #32](story-32.md).
 
 The Mono client's `cancel_invoice(invoice_id, amount=None, *, ext_ref=None)` releases a hold,
 or refunds a charge in full or by `amount`. The Mono mock reports the masked card after

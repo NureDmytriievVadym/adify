@@ -226,7 +226,12 @@ async def test_a_moderator_resolves_a_dispute_with_a_full_refund(
             select(AuditEntry).where(AuditEntry.action == "dispute.resolved")
         )
     assert entry.target_id == disputed
-    assert entry.details == {"outcome": "full_refund", "refunded": "3000.00", "note": NOTE}
+    assert entry.details == {
+        "outcome": "full_refund",
+        "refunded": "3000.00",
+        "provider_share": "0.00",
+        "note": NOTE,
+    }
 
 
 async def test_the_refund_completes_when_the_order_is_viewed(
@@ -364,7 +369,7 @@ async def test_the_decision_needs_a_note(client: AsyncClient, mono, moderator, d
     assert [response.status_code, error_type(response)] == [422, "resolution_note_required"]
 
 
-async def test_other_outcomes_are_not_available_yet(client: AsyncClient, mono, moderator, disputed):
+async def test_an_unknown_outcome_is_refused(client: AsyncClient, mono, moderator, disputed):
     response = await resolve(client, disputed, moderator, outcome="full_payout")
 
     assert response.status_code == 422

@@ -36,14 +36,19 @@ async function mockApi(page: Page, { viewer = provider, periodOpen = true }: Opt
     evidence_due_at: DUE,
     evidence_period_open: periodOpen,
     counter_evidence: counterEvidence,
+    evidence_requests: [],
     resolved_at: resolvedAt,
     resolution_note: resolutionNote,
+    outcome: resolvedAt ? 'full_refund' : null,
+    refund_uah: resolvedAt ? '3000.00' : null,
+    provider_share_uah: resolvedAt ? '0.00' : null,
   });
   const disputedOrder = () => ({
     id: ORDER_ID,
     listing_title: 'Your brand on a design journal',
     status,
     price_uah: '3000.00',
+    commission_percent: '10.00',
     details: 'Homepage banner for two weeks.',
     customer,
     provider,
@@ -90,6 +95,7 @@ async function mockApi(page: Page, { viewer = provider, periodOpen = true }: Opt
     review_started_at: null,
     completed_at: null,
     dispute_outcome: resolvedAt ? 'full_refund' : null,
+    dispute_refund_uah: resolvedAt ? '3000.00' : null,
     refunds: [],
     price_changes: [],
   });
@@ -147,7 +153,14 @@ async function mockApi(page: Page, { viewer = provider, periodOpen = true }: Opt
       status = 'done';
       resolvedAt = '2026-12-16T08:00:00Z';
       resolutionNote = JSON.parse(request.postData() ?? '{}').note;
-      return json({ order_id: ORDER_ID, status, dispute_outcome: 'full_refund', refunds: [] });
+      return json({
+        order_id: ORDER_ID,
+        status,
+        dispute_outcome: 'full_refund',
+        refund_uah: '3000.00',
+        provider_share_uah: '0.00',
+        refunds: [],
+      });
     }
     if (path.endsWith(`/orders/${ORDER_ID}/dispute`)) return json(dispute());
     if (path.endsWith(`/orders/${ORDER_ID}`)) return json(order());
@@ -264,13 +277,14 @@ test('a moderator cannot decide before the counter-evidence period ends', async 
   const sent = await mockApi(page, { viewer: moderator });
   await page.goto(`/staff/disputes/${ORDER_ID}`);
 
-  const decide = page.getByRole('button', { name: 'Resolve with a full refund' });
+  const decide = page.getByRole('button', { name: 'Decide' });
   await expect(page.getByRole('heading', { name: 'Your brand on a design journal' })).toBeVisible();
   await expect(decide).toBeDisabled();
   await expect(decide).toHaveAccessibleDescription(
-    /The other participant can add counter-evidence until December 15, 2026.*You can decide after that\./,
+    /The other participant can add evidence until December 15, 2026.*You can decide after that\./,
   );
   await expect(page.getByLabel('Reason for the decision')).toBeDisabled();
+  await expect(page.getByRole('radio', { name: /Refund the customer in full/ })).toBeDisabled();
   expect(sent).toEqual([]);
   await axe(page);
 });
@@ -279,18 +293,18 @@ test('after the period a moderator decides with a written reason', async ({ page
   const sent = await mockApi(page, { viewer: moderator, periodOpen: false });
   await page.goto(`/staff/disputes/${ORDER_ID}`);
 
-  const decide = page.getByRole('button', { name: 'Resolve with a full refund' });
+  await page.getByRole('radio', { name: /Refund the customer in full/ }).check();
+  const decide = page.getByRole('button', { name: 'Refund in full' });
   await expect(decide).toBeEnabled();
   await decide.click();
   await expect(page.getByRole('alert')).toHaveText('Explain the decision.');
   await page.getByLabel('Reason for the decision').fill('The banner was never on the agreed page.');
   await decide.click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Resolve with a full refund' })
-    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Refund in full' }).click();
 
-  await expect(page.getByText('Resolved on December 16, 2026')).toBeVisible();
+  await expect(page.getByText('Resolved on December 16, 2026')).toContainText(
+    'the customer gets a full refund of 3,000 UAH',
+  );
   expect(sent.map((item) => item.path)).toEqual([`/api/v1/orders/${ORDER_ID}/dispute/resolve`]);
   expect(JSON.parse(sent[0].body)).toEqual({
     outcome: 'full_refund',

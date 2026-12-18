@@ -35,7 +35,9 @@
 
   function why(refund: Refund) {
     if (refund.reason === 'dispute_refund')
-      return 'A moderator resolved the dispute with a full refund.';
+      return order.dispute_outcome === 'split'
+        ? "A moderator split the money in the dispute; this is the customer's part of the price."
+        : 'A moderator resolved the dispute with a full refund.';
     if (refund.reason === 'late_payment') return 'The payment arrived after the order had ended.';
     if (refund.reason === 'price_change')
       return refund.kind === 'hold_release'

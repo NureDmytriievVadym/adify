@@ -172,8 +172,8 @@ check on `http://localhost:8095/pay/…`; check an invoice with
 - The review timer keeps running while the order waits for the difference (the ADY-027
   choice); if the window passed, the next job completes the order once it is paid.
 - The SRS does not ask for a reason on a proposal; the participants discuss it in the chat.
-- The moderator decision (ADY-032) must close an unanswered proposal when it moves a
-  disputed order to done, as accepting the work and the end-before-work paths do here.
+- The moderator decision ([story #32](story-32.md)) closes an unanswered proposal when it
+  moves a disputed order to done, as accepting the work and the end-before-work paths do here.
 - A refund that Mono completes only in part (several charges, one refused) keeps what Mono
   refunded and leaves the price unchanged; retrying refunds only the rest. The history then
   shows the refund of the last attempt only.

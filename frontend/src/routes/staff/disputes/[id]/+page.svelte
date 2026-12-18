@@ -3,6 +3,7 @@
   import ConfirmDialog, { type Confirmation } from '#lib/components/ConfirmDialog.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
+  import { formatUah } from '#lib/listings/catalog.ts';
   import { formatSize } from '#lib/listings/api.ts';
   import {
     downloadOrderFile,
@@ -12,18 +13,28 @@
   } from '#lib/orders/api.ts';
   import {
     NOTE_LIMIT,
+    decide,
     fetchDisputeCase,
-    resolveWithFullRefund,
+    outcomeSummary,
+    splitParts,
+    validateDecision,
+    type Decision,
     type DisputeCase,
   } from '#lib/orders/disputes.ts';
 
-  // FR-054, FR-090 (ADY-031): everything a moderator reviews before deciding a dispute. The
-  // decision stays disabled, with the deadline shown, until the other participant's
-  // counter-evidence period ends. A full refund is the outcome available so far (ADY-029).
+  // FR-054, FR-090 (ADY-031, ADY-032): everything a moderator reviews before deciding a
+  // dispute, and the decision itself: release the money to the provider, refund the customer,
+  // split it, or ask both participants for more evidence. Each needs a written reason, and
+  // nothing can be decided while a counter-evidence period runs.
+
+  type Choice = Decision['kind'];
 
   let result = $state<OrderResult<DisputeCase> | null>(null);
+  let choice = $state<Choice | null>(null);
+  let providerPercent = $state(70);
   let note = $state('');
   let error: string | null = $state(null);
+  let notice: string | null = $state(null);
   let busy = $state(false);
   let confirmation: Confirmation | null = $state(null);
 
@@ -34,7 +45,27 @@
   );
   const found = $derived(result?.ok ? result.value : null);
   const waiting = $derived(Boolean(found?.dispute.evidence_period_open));
-  const decided = $derived(Boolean(found?.dispute.resolved_at));
+  const decided = $derived(Boolean(found?.dispute.outcome));
+  const requested = $derived(Boolean(found?.dispute.evidence_requests.length));
+  const commission = $derived(Number(found?.order.commission_percent ?? 0));
+  const whole = $derived(
+    found ? splitParts(found.order.price_uah, 100, found.order.commission_percent) : null,
+  );
+  const parts = $derived(
+    found && Number.isInteger(providerPercent) && providerPercent >= 1 && providerPercent <= 99
+      ? splitParts(found.order.price_uah, providerPercent, found.order.commission_percent)
+      : null,
+  );
+  const decision = $derived<Decision | null>(
+    choice === 'split' ? { kind: 'split', providerPercent } : choice ? { kind: choice } : null,
+  );
+  const LABELS: Record<Choice, string> = {
+    full_release: 'Release to the provider',
+    full_refund: 'Refund in full',
+    split: 'Split the money',
+    request_evidence: 'Ask for more evidence',
+  };
+  const submitLabel = $derived(choice ? LABELS[choice] : 'Decide');
 
   $effect(() => {
     const id = orderId;
@@ -46,31 +77,69 @@
     result = await fetchDisputeCase(id);
   }
 
-  async function decide() {
+  async function send(chosen: Decision) {
     busy = true;
-    const done = await resolveWithFullRefund(orderId, note);
+    notice = null;
+    const done = await decide(orderId, chosen, note);
     if (!done.ok) {
       busy = false;
       error = done.message;
       return;
     }
     note = '';
+    choice = null;
+    if (chosen.kind === 'request_evidence') {
+      notice = 'You asked for more evidence. Both participants were notified.';
+    }
     await load(orderId);
     busy = false;
   }
 
+  function confirmationFor(chosen: Decision): Confirmation {
+    const price = formatUah(Number(found?.order.price_uah ?? 0));
+    const run = () => send(chosen);
+    if (chosen.kind === 'request_evidence') {
+      return {
+        title: 'Ask for more evidence?',
+        message:
+          'The order stays disputed and both participants are notified with your reason. A new counter-evidence period starts; you decide after it ends.',
+        confirmLabel: 'Ask for more evidence',
+        run,
+      };
+    }
+    if (chosen.kind === 'full_release') {
+      return {
+        title: 'Release the money to the provider?',
+        message: `The provider keeps the full price of ${price} and is paid ${formatUah(whole?.payout ?? 0)} after the ${commission}% fee. The order becomes done. This cannot be undone.`,
+        confirmLabel: 'Release to the provider',
+        danger: true,
+        run,
+      };
+    }
+    if (chosen.kind === 'split') {
+      return {
+        title: `Split ${chosen.providerPercent}/${100 - chosen.providerPercent}?`,
+        message: `Mono returns ${formatUah(parts?.refund ?? 0)} to the customer’s card, and the provider is paid ${formatUah(parts?.payout ?? 0)} after the fee. The order becomes done. This cannot be undone.`,
+        confirmLabel: 'Split the money',
+        danger: true,
+        run,
+      };
+    }
+    return {
+      title: 'Refund the customer in full?',
+      message: `Mono returns every payment of this order, ${price}, to the customer’s card and the order becomes done. The provider is not paid. This cannot be undone.`,
+      confirmLabel: 'Refund in full',
+      danger: true,
+      run,
+    };
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    error = note.trim() ? null : 'Explain the decision.';
-    if (error) return;
-    confirmation = {
-      title: 'Refund the customer in full?',
-      message:
-        'Mono returns every payment of this order to the customer’s card and the order is done. This cannot be undone.',
-      confirmLabel: 'Resolve with a full refund',
-      danger: true,
-      run: decide,
-    };
+    notice = null;
+    error = validateDecision(decision, note);
+    if (error || !decision) return;
+    confirmation = confirmationFor(decision);
   }
 
   async function download(file: { url: string; filename: string }) {
@@ -159,12 +228,29 @@
           {@render files(found.dispute.files)}
         </section>
 
+        {#if requested}
+          <section class="register-card" aria-labelledby="requests-title">
+            <h2 id="requests-title" class="account-title">Requests for more evidence</h2>
+            <ul class="evidence-list">
+              {#each found.dispute.evidence_requests as item (item.id)}
+                <li class="evidence-item">
+                  <div class="evidence-meta">
+                    <strong>Asked on {formatMoment(item.created_at)}</strong>
+                    <span>Answer by {formatMoment(item.due_at)}</span>
+                  </div>
+                  <p class="evidence-note">{item.note}</p>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
+
         <section class="register-card" aria-labelledby="counter-title">
           <h2 id="counter-title" class="account-title">Counter-evidence</h2>
           {@render submissions(
             found.dispute.counter_evidence,
             waiting
-              ? 'Nothing added yet. The other participant can still answer.'
+              ? 'Nothing added yet. The participants can still answer.'
               : 'The other participant added no counter-evidence.',
           )}
         </section>
@@ -177,17 +263,22 @@
 
       <section class="register-card dispute-decision" aria-labelledby="decision-title">
         <h2 id="decision-title" class="account-title">Decision</h2>
-        {#if decided}
-          <p class="field-hint" role="status">
-            Resolved on {formatMoment(found.dispute.resolved_at ?? '')} with a full refund to the customer.
+        {#if decided && found.dispute.outcome}
+          <p class="dispute-outcome" role="status">
+            Resolved on {formatMoment(found.dispute.resolved_at ?? '')}: {outcomeSummary(
+              found.dispute.outcome,
+              found.order.price_uah,
+              found.dispute.refund_uah,
+            )}.
           </p>
           {#if found.dispute.resolution_note}
             <p class="evidence-note">{found.dispute.resolution_note}</p>
           {/if}
         {:else}
+          {#if notice}<p class="field-hint" role="status">{notice}</p>{/if}
           {#if waiting}
             <p class="dispute-wait" id="decision-deadline">
-              The other participant can add counter-evidence until
+              {requested ? 'Both participants' : 'The other participant'} can add evidence until
               <strong
                 ><time datetime={found.dispute.evidence_due_at}
                   >{formatMoment(found.dispute.evidence_due_at)}</time
@@ -201,10 +292,65 @@
           {/if}
           <form class="order-form" novalidate onsubmit={submit}>
             {#if error}<p class="form-alert" role="alert">{error}</p>{/if}
-            <p class="field-hint">
-              Outcome: a full refund of every payment to the customer’s card. The order becomes done
-              and the provider is not paid.
-            </p>
+            <fieldset class="role-options decision-options" disabled={waiting || busy}>
+              <legend>Outcome</legend>
+              <label class="role-option">
+                <input type="radio" name="decision" value="full_release" bind:group={choice} />
+                <span class="role-title">Release to the provider</span>
+                <span class="role-description"
+                  >The provider is paid {formatUah(whole?.payout ?? 0)} after the {commission}% fee.
+                  The order becomes done.</span
+                >
+              </label>
+              <label class="role-option">
+                <input type="radio" name="decision" value="full_refund" bind:group={choice} />
+                <span class="role-title">Refund the customer in full</span>
+                <span class="role-description"
+                  >Mono returns {formatUah(Number(found.order.price_uah))} to the customer’s card. The
+                  provider is not paid. The order becomes done.</span
+                >
+              </label>
+              <label class="role-option">
+                <input type="radio" name="decision" value="split" bind:group={choice} />
+                <span class="role-title">Split the money</span>
+                <span class="role-description"
+                  >Part goes back to the customer’s card and the provider is paid for the rest. The
+                  order becomes done.</span
+                >
+              </label>
+              {#if choice === 'split'}
+                <div class="form-field decision-split">
+                  <label for="provider-percent">Provider’s share, %</label>
+                  <input
+                    id="provider-percent"
+                    type="number"
+                    min="1"
+                    max="99"
+                    step="1"
+                    inputmode="numeric"
+                    bind:value={providerPercent}
+                    aria-describedby="split-parts"
+                  />
+                  <p class="field-hint" id="split-parts" aria-live="polite">
+                    {#if parts}
+                      The customer gets {formatUah(parts.refund)} back. The provider keeps {formatUah(
+                        parts.share,
+                      )} and is paid {formatUah(parts.payout)} after the fee.
+                    {:else}
+                      A whole percent from 1 to 99.
+                    {/if}
+                  </p>
+                </div>
+              {/if}
+              <label class="role-option">
+                <input type="radio" name="decision" value="request_evidence" bind:group={choice} />
+                <span class="role-title">Ask for more evidence</span>
+                <span class="role-description"
+                  >The order stays disputed. Both participants can add evidence during a new
+                  counter-evidence period.</span
+                >
+              </label>
+            </fieldset>
             <div class="form-field">
               <label for="decision-note">Reason for the decision</label>
               <textarea
@@ -212,15 +358,16 @@
                 rows="4"
                 maxlength={NOTE_LIMIT}
                 disabled={waiting}
+                aria-describedby="decision-note-hint"
                 bind:value={note}></textarea>
+              <p class="field-hint" id="decision-note-hint">Both participants see it.</p>
             </div>
             <div class="order-form-actions">
               <button
                 class="button button-dark"
                 type="submit"
                 disabled={waiting || busy}
-                aria-describedby="decision-deadline"
-                >{busy ? 'Resolving…' : 'Resolve with a full refund'}</button
+                aria-describedby="decision-deadline">{busy ? 'Saving…' : submitLabel}</button
               >
             </div>
           </form>
