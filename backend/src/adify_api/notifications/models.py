@@ -16,6 +16,8 @@ class NotificationKind(StrEnum):
     # ADY-032: a moderator asked for more evidence, or decided the dispute.
     DISPUTE_EVIDENCE_REQUESTED = "dispute_evidence_requested"
     DISPUTE_RESOLVED = "dispute_resolved"
+    # ADY-060: the counter-evidence period ends within 24 hours.
+    DISPUTE_EVIDENCE_REMINDER = "dispute_evidence_reminder"
     REPORT_RESOLVED = "report_resolved"
     REPORT_DISMISSED = "report_dismissed"
 
