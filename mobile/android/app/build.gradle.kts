@@ -1,4 +1,6 @@
 import java.io.FileInputStream
+import java.net.URI
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -14,14 +16,33 @@ if (hasReleaseKeystore) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
-// ADY-063: the website host whose links open in the app (Android App Links). Pass it as
-// `-PADIFY_LINK_HOST=adify.example.com` or the ADIFY_LINK_HOST environment variable; it must
-// be the host of ADIFY_WEB_BASE_URL. The default only lets builds without a domain succeed:
-// `.invalid` never resolves, so no link opens the app.
-val adifyLinkHost =
+// ADY-063: the website host whose links open in the app (Android App Links). It defaults to
+// the host of `--dart-define=ADIFY_WEB_BASE_URL=...`, which Flutter passes to Gradle in the
+// `dart-defines` property (comma-separated, base64-encoded `NAME=value` entries).
+// `-PADIFY_LINK_HOST=...` or the ADIFY_LINK_HOST environment variable may name it too; the build
+// fails if that disagrees with ADIFY_WEB_BASE_URL. Without either, `adify.invalid` lets builds
+// succeed: `.invalid` never resolves, so no link opens the app.
+val dartDefines: Map<String, String> =
+    (findProperty("dart-defines") as String?).orEmpty()
+        .split(",")
+        .filter { it.isNotBlank() }
+        .map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
+        .associate { it.substringBefore("=") to it.substringAfter("=", "") }
+val webHost =
+    dartDefines["ADIFY_WEB_BASE_URL"]?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { URI(it).host }.getOrNull() }
+val explicitLinkHost =
     (findProperty("ADIFY_LINK_HOST") as String?)?.takeIf { it.isNotBlank() }
         ?: System.getenv("ADIFY_LINK_HOST")?.takeIf { it.isNotBlank() }
-        ?: "adify.invalid"
+if (explicitLinkHost != null && webHost != null &&
+    !explicitLinkHost.equals(webHost, ignoreCase = true)
+) {
+    throw GradleException(
+        "ADIFY_LINK_HOST ($explicitLinkHost) must be the host of ADIFY_WEB_BASE_URL " +
+            "($webHost): App Links would open on one host and shared links point at the other.",
+    )
+}
+val adifyLinkHost = explicitLinkHost ?: webHost ?: "adify.invalid"
 
 android {
     namespace = "app.adify.android"

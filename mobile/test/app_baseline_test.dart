@@ -75,5 +75,9 @@ void main() {
     // No domain is fixed: the host comes from the build, with a harmless default.
     expect(gradle, contains('manifestPlaceholders["adifyLinkHost"]'));
     expect(gradle, contains('ADIFY_LINK_HOST'));
+    // It follows ADIFY_WEB_BASE_URL, and a different ADIFY_LINK_HOST fails.
+    expect(gradle, contains('findProperty("dart-defines")'));
+    expect(gradle, contains('dartDefines["ADIFY_WEB_BASE_URL"]'));
+    expect(gradle, contains('throw GradleException('));
   });
 }
