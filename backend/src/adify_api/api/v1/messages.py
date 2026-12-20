@@ -22,19 +22,35 @@ from adify_api.auth.dependencies import CurrentAccount, VerifiedAccount, require
 from adify_api.chats import messages
 from adify_api.chats.attachments import ChatAttachment, prepare_attachments
 from adify_api.chats.messages import MessageCreate, MessageResponse, MessagesRead, MessageText
+from adify_api.chats.models import Chat
 from adify_api.chats.realtime import notify_chat
 from adify_api.chats.service import ChatError, get_chat
 from adify_api.core.db import get_session
+from adify_api.notifications import events
 
 router = APIRouter(tags=["Chats"], dependencies=[Depends(require_participant_account)])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
-async def require_participant(session: AsyncSession, chat_id: uuid.UUID, account: Account) -> None:
+async def require_participant(session: AsyncSession, chat_id: uuid.UUID, account: Account) -> Chat:
     try:
-        await get_chat(session, chat_id, account)
+        return await get_chat(session, chat_id, account)
     except ChatError as error:
         raise http_error(error) from None
+
+
+async def push_message(
+    session: AsyncSession, chat: Chat, author: Account, message: MessageResponse
+) -> None:
+    """ADY-060: after the commit; a push failure is logged and never fails the send."""
+    await events.chat_message(
+        session,
+        chat_id=chat.id,
+        participant_ids=[chat.customer_id, chat.provider_id],
+        author=author,
+        text=message.text,
+        has_attachments=bool(message.attachments),
+    )
 
 
 @router.get("/chats/{chat_id}/messages", responses=ERRORS)
@@ -63,9 +79,10 @@ async def send_message(
     request: Request,
     background: BackgroundTasks,
 ) -> MessageResponse:
-    await require_participant(session, chat_id, account)
+    chat = await require_participant(session, chat_id, account)
     message = await messages.send_message(session, chat_id, account.id, data.text)
     background.add_task(notify_chat, request.app.state.chat_socket, chat_id)
+    await push_message(session, chat, account, message)
     return message
 
 
@@ -83,13 +100,14 @@ async def send_message_with_attachments(
     files: Annotated[list[UploadFile], File()],
     text: Annotated[MessageText, Form()] = "",
 ) -> MessageResponse:
-    await require_participant(session, chat_id, account)
+    chat = await require_participant(session, chat_id, account)
     try:
         attachments = await prepare_attachments(files)
     except ChatError as error:
         raise http_error(error) from None
     message = await messages.send_message(session, chat_id, account.id, text, attachments)
     background.add_task(notify_chat, request.app.state.chat_socket, chat_id)
+    await push_message(session, chat, account, message)
     return message
 
 

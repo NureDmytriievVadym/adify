@@ -1,7 +1,8 @@
 """COM-003: in-app and email notifications.
 
 ``notify`` records the notification first, so the recipient has it in the app even when
-email delivery fails; the email outcome is stored on the same row. Stories that raise
+email delivery fails; the email outcome is stored on the same row. ADY-060 pushes the same
+title and body to the recipient's Android devices (``notifications.push``). Stories that raise
 events call the helpers below: opening a dispute calls ``notify_dispute_opened`` (FR-089,
 ADY-031), and ADY-036 calls ``notify_report_outcome`` when a report is resolved or
 dismissed (FR-102).
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adify_api.accounts.models import Account
 from adify_api.core.config import get_settings
 from adify_api.core.mail import DeliveryError, send_email
+from adify_api.notifications import push
 from adify_api.notifications.models import EmailStatus, Notification, NotificationKind
 
 logger = logging.getLogger(__name__)
@@ -45,12 +47,14 @@ async def notify(
     body: str,
     link: str | None = None,
 ) -> Notification:
-    """Record an in-app notification for ``account`` and email a copy of it."""
+    """Record an in-app notification for ``account``, push it to their Android devices
+    (ADY-060), and email a copy of it."""
     notification = Notification(
         account_id=account.id, kind=str(kind), title=title, body=body, link=link
     )
     session.add(notification)
     await session.commit()
+    await push.push_to_account(session, account.id, push.PushMessage(str(kind), title, body, link))
     await send_notification_email(session, notification, account)
     return notification
 
