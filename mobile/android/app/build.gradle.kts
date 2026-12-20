@@ -46,10 +46,13 @@ val adifyLinkHost = explicitLinkHost ?: webHost ?: "adify.invalid"
 
 android {
     namespace = "app.adify.android"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 (ADY-060) compiles against API 37; Flutter 3.50 defaults to 36.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // Required by flutter_local_notifications (ADY-060).
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -104,4 +107,6 @@ flutter {
 dependencies {
     // FileProvider, through which the camera app writes its photo (ADY-061).
     implementation("androidx.core:core:1.16.0")
+    // java.time on older Android for flutter_local_notifications (ADY-060).
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

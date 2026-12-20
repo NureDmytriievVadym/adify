@@ -46,4 +46,56 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  group('Firebase (ADY-060)', () {
+    const all = {
+      'ADIFY_FIREBASE_API_KEY': 'AIza-test',
+      'ADIFY_FIREBASE_APP_ID': '1:123:android:abc',
+      'ADIFY_FIREBASE_PROJECT_ID': 'adify-test',
+      'ADIFY_FIREBASE_SENDER_ID': '123',
+    };
+
+    test('without the defines push is off', () {
+      final config = AppConfig.fromEnvironment(override: '', firebase: {});
+
+      expect(config.firebase, isNull);
+    });
+
+    test('blank defines count as missing', () {
+      final config = AppConfig.fromEnvironment(
+        override: '',
+        firebase: {for (final name in all.keys) name: '  '},
+      );
+
+      expect(config.firebase, isNull);
+    });
+
+    test('all four defines make the Firebase options', () {
+      final firebase = AppConfig.fromEnvironment(
+        override: '',
+        firebase: all,
+      ).firebase!;
+
+      expect(firebase.apiKey, 'AIza-test');
+      expect(firebase.appId, '1:123:android:abc');
+      expect(firebase.projectId, 'adify-test');
+      expect(firebase.senderId, '123');
+    });
+
+    test('some but not all of them is a broken build command', () {
+      expect(
+        () => AppConfig.fromEnvironment(
+          override: '',
+          firebase: {...all, 'ADIFY_FIREBASE_SENDER_ID': ''},
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            contains('missing ADIFY_FIREBASE_SENDER_ID'),
+          ),
+        ),
+      );
+    });
+  });
 }
