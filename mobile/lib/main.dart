@@ -9,6 +9,8 @@ import 'core/chats/chats_repository.dart';
 import 'core/config/app_config.dart';
 import 'core/device/device_files.dart';
 import 'core/device/incoming_share.dart';
+import 'core/links/link_actions.dart';
+import 'core/links/pending_link.dart';
 import 'core/listings/listings_repository.dart';
 import 'core/offline/connection_monitor.dart';
 import 'core/offline/offline_cache.dart';
@@ -40,6 +42,12 @@ Future<void> main() async {
 
   final device = ChannelDeviceFiles();
   final incoming = IncomingShare(device);
+  // Android App Links and, later, tapped notifications (ADY-063).
+  const linkActions = ChannelLinkActions();
+  final pendingLink = PendingLink(
+    site: config.webBaseUrl,
+    actions: linkActions,
+  );
 
   runApp(
     AdifyApp(
@@ -52,6 +60,8 @@ Future<void> main() async {
       orders: ApiOrdersRepository(api: api, offline: offline),
       device: device,
       incoming: incoming,
+      pendingLink: pendingLink,
+      linkActions: linkActions,
     ),
   );
 
