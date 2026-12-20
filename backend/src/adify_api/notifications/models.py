@@ -57,3 +57,29 @@ class Notification(Base):
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_email_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     email_error: Mapped[str | None] = mapped_column(String(500))
+
+
+class PushDevice(Base):
+    """ADY-060 (FR-128, SW-008): an Android install that receives push notifications.
+
+    The token is the Firebase Cloud Messaging registration token of one app install. A token
+    belongs to one account at a time: signing in as someone else on the same phone moves it.
+    FCM answering that the token is no longer valid deletes the row.
+    """
+
+    __tablename__ = "push_devices"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    # FCM tokens are about 160 characters today; Google documents no maximum.
+    token: Mapped[str] = mapped_column(String(4096), unique=True)
+    platform: Mapped[str] = mapped_column(String(20), default="android")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now()
+    )
+    # Every registration refreshes it, so stale installs can be told apart later.
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now()
+    )
