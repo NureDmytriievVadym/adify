@@ -60,8 +60,11 @@ async def client(
             yield session
 
     app.dependency_overrides[get_session] = session_override
+    # ADY-060: pushes queued during a request are sent after it with a session of their own.
+    push.use_sessionmaker(sessionmaker)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
+    push.use_sessionmaker(None)
 
 
 @pytest.fixture(autouse=True)

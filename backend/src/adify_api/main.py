@@ -21,6 +21,7 @@ from adify_api.chats.realtime import create_chat_socket
 from adify_api.core.config import get_settings
 from adify_api.core.http_metrics import HttpMetrics, HttpMetricsMiddleware
 from adify_api.core.private_files import PrivateStorageUnavailable
+from adify_api.notifications.push import PushDispatchMiddleware
 
 PASSWORD_ENDPOINTS = (register, sign_in_with_password, confirm_reset, create_staff)
 
@@ -72,6 +73,8 @@ def create_app() -> FastAPI:
         description="Shared REST API for Adify web and native Android clients.",
         lifespan=lifespan,
     )
+    # Innermost, so the pushes a request raised go out only after its response.
+    app.add_middleware(PushDispatchMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

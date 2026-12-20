@@ -435,6 +435,9 @@ async def test_the_fcm_sender_posts_the_v1_message_with_an_oauth_token():
         (fcm_error(500, "INTERNAL", errorCode="INTERNAL"), push.PushResult.FAILED),
         (fcm_error(429, "RESOURCE_EXHAUSTED", errorCode="QUOTA_EXCEEDED"), push.PushResult.FAILED),
         (httpx.Response(401, text="no"), push.PushResult.FAILED),
+        # A wrong project id or a disabled API is also a 404: keep the token.
+        (httpx.Response(404, text="Not Found"), push.PushResult.FAILED),
+        (fcm_error(404, "NOT_FOUND", errorCode="NOT_FOUND"), push.PushResult.FAILED),
     ],
 )
 async def test_fcm_answers_decide_whether_the_token_goes(answer, result):
@@ -501,7 +504,8 @@ async def set_deadline(sessionmaker, order: str, due: datetime) -> None:
         await session.execute(
             update(OrderDispute)
             .where(OrderDispute.order_id == uuid.UUID(order))
-            .values(evidence_due_at=due)
+            # The period started two days ago, so the reminder is worth sending.
+            .values(evidence_due_at=due, created_at=datetime.now(UTC) - timedelta(days=2))
         )
         await session.commit()
 

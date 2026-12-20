@@ -14,7 +14,9 @@ the contract with the Android app (``docs/story-60.md``):
 ``ADIFY_FCM_SERVICE_ACCOUNT`` holds the Firebase service account (a path to its JSON file
 or the JSON itself). Without it pushes are only logged, so development and tests need no
 Firebase project. A push never raises to the caller: the action that caused it already
-happened. FCM answering that a token is no longer valid deletes that device.
+happened. During an HTTP request pushes are queued and sent after the response
+(``PushDispatchMiddleware``), concurrently and within ``PUSH_DEADLINE_SECONDS``. FCM
+answering that a token is no longer valid deletes that device.
 """
 
 import asyncio
@@ -22,6 +24,7 @@ import json
 import logging
 import re
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -30,10 +33,14 @@ from typing import Any, Protocol
 
 import httpx
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from adify_api.core.config import get_settings
+from adify_api.core.db import get_sessionmaker
 from adify_api.notifications.models import PushDevice
 
 logger = logging.getLogger(__name__)
@@ -41,6 +48,10 @@ logger = logging.getLogger(__name__)
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 FCM_SEND_URL = "https://fcm.googleapis.com/v1/projects/{project}/messages:send"
 SEND_TIMEOUT_SECONDS = 10.0
+# All the pushes of one request or job step, sent at once, give up after this long.
+PUSH_DEADLINE_SECONDS = 15.0
+# An account keeps its most recently registered devices; older registrations are dropped.
+MAX_DEVICES = 10
 
 # A new chat message is pushed without an in-app notification, under its own kind.
 CHAT_MESSAGE = "chat_message"
@@ -220,23 +231,22 @@ class FcmPushSender:
 def token_rejected(response: httpx.Response) -> bool:
     """Whether FCM says the device token itself is no good (and the row should go).
 
-    ``UNREGISTERED`` (HTTP 404) means the app was uninstalled or the token expired;
-    ``INVALID_ARGUMENT`` counts only when it is about ``message.token``, since a malformed
-    message is our fault, not the device's.
+    Only the FCM error code decides: ``UNREGISTERED`` means the app was uninstalled or the
+    token expired, and ``INVALID_ARGUMENT`` counts only when it is about ``message.token``.
+    A bare HTTP 404 or ``NOT_FOUND`` also comes from a wrong project id or a disabled API,
+    and a malformed message is our fault, not the device's: those keep the token.
     """
-    if response.status_code == 404:
-        return True
     try:
         error = response.json().get("error", {})
-    except ValueError:
+    except (ValueError, AttributeError):
         return False
     if not isinstance(error, dict):
         return False
     details = [d for d in error.get("details") or [] if isinstance(d, dict)]
-    codes = {d.get("errorCode") for d in details} | {error.get("status")}
-    if "UNREGISTERED" in codes or "NOT_FOUND" in codes:
+    codes = {d.get("errorCode") for d in details}
+    if "UNREGISTERED" in codes:
         return True
-    if "INVALID_ARGUMENT" in codes:
+    if "INVALID_ARGUMENT" in codes or error.get("status") == "INVALID_ARGUMENT":
         fields = {
             violation.get("field")
             for detail in details
@@ -275,20 +285,52 @@ def use_push_sender(sender: PushSender | None) -> None:
     _sender = sender
 
 
+def _upsert(dialect: str, values: dict[str, Any]):
+    """``INSERT … ON CONFLICT (token) DO UPDATE``: two installs racing to register the same
+    new token both succeed instead of one hitting the unique constraint."""
+    insert = postgresql_insert if dialect == "postgresql" else sqlite_insert
+    statement = insert(PushDevice).values(**values)
+    return statement.on_conflict_do_update(
+        index_elements=["token"],
+        set_={
+            "account_id": statement.excluded.account_id,
+            "platform": statement.excluded.platform,
+            "last_seen_at": statement.excluded.last_seen_at,
+        },
+    )
+
+
 async def register_device(
     session: AsyncSession, account_id: uuid.UUID, token: str, platform: str = "android"
-) -> PushDevice:
-    """Save the token for this account; a token signed in elsewhere before moves here."""
+) -> None:
+    """Save the token for this account; a token signed in elsewhere before moves here.
+
+    An account keeps its ``MAX_DEVICES`` most recently registered devices; older ones go.
+    """
     now = datetime.now(UTC)
-    device = await session.scalar(select(PushDevice).where(PushDevice.token == token))
-    if device is None:
-        device = PushDevice(account_id=account_id, token=token, platform=platform, created_at=now)
-        session.add(device)
-    device.account_id = account_id
-    device.platform = platform
-    device.last_seen_at = now
+    await session.execute(
+        _upsert(
+            session.get_bind().dialect.name,
+            {
+                "id": uuid.uuid4(),
+                "account_id": account_id,
+                "token": token,
+                "platform": platform,
+                "created_at": now,
+                "last_seen_at": now,
+            },
+        )
+    )
+    keep = (
+        select(PushDevice.id)
+        .where(PushDevice.account_id == account_id)
+        .order_by(PushDevice.last_seen_at.desc(), PushDevice.id.desc())
+        .limit(MAX_DEVICES)
+    )
+    await session.execute(
+        delete(PushDevice).where(PushDevice.account_id == account_id, PushDevice.id.not_in(keep))
+    )
     await session.commit()
-    return device
 
 
 async def unregister_device(session: AsyncSession, account_id: uuid.UUID, token: str) -> None:
@@ -299,52 +341,118 @@ async def unregister_device(session: AsyncSession, account_id: uuid.UUID, token:
     await session.commit()
 
 
+# Pushes raised while an HTTP request is handled wait here until its response is sent.
+_pending: ContextVar[list[tuple[list[uuid.UUID], PushMessage]] | None] = ContextVar(
+    "adify_pending_pushes", default=None
+)
+_sessionmaker: async_sessionmaker[AsyncSession] | None = None
+
+
+def use_sessionmaker(maker: async_sessionmaker[AsyncSession] | None) -> None:
+    """The database the after-response pushes use (tests point it at theirs)."""
+    global _sessionmaker
+    _sessionmaker = maker
+
+
 async def push_to_accounts(
     session: AsyncSession, account_ids: list[uuid.UUID], message: PushMessage
-) -> int:
-    """Push to every device of these accounts; returns how many FCM accepted.
+) -> None:
+    """Push to every device of these accounts. Call it after the action is committed.
 
-    Runs after the action is committed and never raises. Devices whose token FCM rejects
-    are deleted.
+    During an HTTP request the push is only queued: ``PushDispatchMiddleware`` sends it once
+    the response is out, so neither the response nor the realtime update waits for FCM.
+    Elsewhere (the cron jobs) it is sent now with ``session``. It never raises.
     """
-    try:
-        devices = list(
-            await session.scalars(
-                select(PushDevice)
-                .where(PushDevice.account_id.in_(account_ids))
-                .order_by(PushDevice.created_at, PushDevice.id)
-            )
-        )
-        if not devices:
-            return 0
-        sender = get_push_sender()
-        sent = 0
-        stale: list[uuid.UUID] = []
-        for device in devices:
-            try:
-                result = await sender.send(device.token, message)
-            except Exception as error:  # one device never stops the others
-                logger.warning("Push to device %s failed: %s", device.id, error)
-                continue
-            if result == PushResult.SENT:
-                sent += 1
-            elif result == PushResult.INVALID_TOKEN:
-                stale.append(device.id)
-        if stale:
-            logger.info("Deleting %s push device(s) FCM no longer accepts", len(stale))
-            await session.execute(delete(PushDevice).where(PushDevice.id.in_(stale)))
-            await session.commit()
-        return sent
-    except SQLAlchemyError:
-        logger.exception("Could not send the %s push", message.kind)
-        await session.rollback()
-        return 0
-    except Exception:  # a push never breaks the action
-        logger.exception("Could not send the %s push", message.kind)
-        return 0
+    pending = _pending.get()
+    if pending is not None:
+        pending.append((list(account_ids), message))
+        return
+    await _deliver(session, [(list(account_ids), message)])
 
 
 async def push_to_account(
     session: AsyncSession, account_id: uuid.UUID, message: PushMessage
-) -> int:
-    return await push_to_accounts(session, [account_id], message)
+) -> None:
+    await push_to_accounts(session, [account_id], message)
+
+
+async def _send_one(
+    sender: PushSender, device_id: uuid.UUID, token: str, message: PushMessage
+) -> tuple[uuid.UUID, PushResult]:
+    try:
+        return device_id, await sender.send(token, message)
+    except Exception as error:  # one device never stops the others
+        logger.warning("Push to device %s failed: %s", device_id, error)
+        return device_id, PushResult.FAILED
+
+
+async def _deliver(session: AsyncSession, items: list[tuple[list[uuid.UUID], PushMessage]]) -> int:
+    """Send every item to every device of its accounts at once, all within
+    ``PUSH_DEADLINE_SECONDS``; returns how many FCM accepted. Rejected tokens are deleted."""
+    try:
+        sends: list[tuple[uuid.UUID, str, PushMessage]] = []
+        for account_ids, message in items:
+            rows = await session.execute(
+                select(PushDevice.id, PushDevice.token)
+                .where(PushDevice.account_id.in_(account_ids))
+                .order_by(PushDevice.created_at, PushDevice.id)
+            )
+            sends.extend((device_id, token, message) for device_id, token in rows)
+        if not sends:
+            return 0
+        sender = get_push_sender()
+        tasks = [
+            asyncio.create_task(_send_one(sender, device_id, token, message))
+            for device_id, token, message in sends
+        ]
+        done, late = await asyncio.wait(tasks, timeout=PUSH_DEADLINE_SECONDS)
+        for task in late:
+            task.cancel()
+        if late:
+            logger.warning("%s push(es) did not finish in time and were dropped", len(late))
+        results = [task.result() for task in done]
+        stale = [device_id for device_id, result in results if result == PushResult.INVALID_TOKEN]
+        if stale:
+            logger.info("Deleting %s push device(s) FCM no longer accepts", len(stale))
+            await session.execute(delete(PushDevice).where(PushDevice.id.in_(stale)))
+            await session.commit()
+        return sum(result == PushResult.SENT for _, result in results)
+    except SQLAlchemyError:
+        logger.exception("Could not send %s push(es)", len(items))
+        await session.rollback()
+        return 0
+    except Exception:  # a push never breaks the action
+        logger.exception("Could not send %s push(es)", len(items))
+        return 0
+
+
+async def flush(items: list[tuple[list[uuid.UUID], PushMessage]]) -> int:
+    """Send queued pushes with a session of their own; never raises."""
+    if not items:
+        return 0
+    try:
+        async with (_sessionmaker or get_sessionmaker())() as session:
+            return await _deliver(session, items)
+    except Exception:  # a push never breaks the action
+        logger.exception("Could not send %s queued push(es)", len(items))
+        return 0
+
+
+class PushDispatchMiddleware:
+    """Sends the pushes an HTTP request raised after its response, like a background task:
+    the client has its answer and the realtime update has gone out before FCM is called."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        pending: list[tuple[list[uuid.UUID], PushMessage]] = []
+        reset = _pending.set(pending)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _pending.reset(reset)
+            await flush(pending)
