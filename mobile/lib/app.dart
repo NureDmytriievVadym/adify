@@ -10,6 +10,7 @@ import 'core/links/pending_link.dart';
 import 'core/listings/listings_repository.dart';
 import 'core/offline/connection_monitor.dart';
 import 'core/orders/orders_repository.dart';
+import 'core/push/push_controller.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
@@ -28,6 +29,7 @@ class AdifyApp extends StatefulWidget {
     required this.incoming,
     this.pendingLink,
     this.linkActions = const ChannelLinkActions(),
+    this.push,
   });
 
   final ApiClient api;
@@ -46,6 +48,10 @@ class AdifyApp extends StatefulWidget {
 
   /// The share sheet and the browser.
   final LinkActions linkActions;
+
+  /// Push notifications (ADY-060); without one, the Profile tab says they are
+  /// not available.
+  final PushController? push;
 
   @override
   State<AdifyApp> createState() => _AdifyAppState();
@@ -66,6 +72,7 @@ class _AdifyAppState extends State<AdifyApp> {
     incoming: widget.incoming,
     pendingLink: _pendingLink,
     linkActions: widget.linkActions,
+    push: widget.push,
   );
 
   late final AppLifecycleListener _lifecycle;
@@ -74,7 +81,10 @@ class _AdifyAppState extends State<AdifyApp> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onResume: widget.connection.resume,
+      onResume: () {
+        widget.connection.resume();
+        widget.push?.resume();
+      },
       onHide: widget.connection.pause,
     );
   }

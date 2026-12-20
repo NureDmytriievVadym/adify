@@ -5,6 +5,7 @@ import '../../core/chats/chats_refresh.dart';
 import '../../core/chats/chats_repository.dart';
 import '../../core/listings/listings_repository.dart';
 import '../../core/orders/orders_repository.dart';
+import '../../core/push/push_controller.dart';
 import '../../core/theme/theme_controller.dart';
 import '../chats/chats_screen.dart';
 import '../listings/listings_screen.dart';
@@ -21,6 +22,7 @@ class HomeShell extends StatefulWidget {
     required this.chatsRefresh,
     required this.orders,
     required this.theme,
+    this.push,
     required this.onSignOut,
     required this.onOpenListing,
     required this.onOpenChat,
@@ -33,6 +35,7 @@ class HomeShell extends StatefulWidget {
   final ChatsRefresh chatsRefresh;
   final OrdersRepository orders;
   final ThemeController theme;
+  final PushController? push;
   final Future<void> Function() onSignOut;
   final ValueChanged<String> onOpenListing;
   final ValueChanged<String> onOpenChat;
@@ -68,6 +71,7 @@ class _HomeShellState extends State<HomeShell> {
           ProfileScreen(
             account: widget.account,
             theme: widget.theme,
+            push: widget.push,
             onSignOut: widget.onSignOut,
           ),
         ],

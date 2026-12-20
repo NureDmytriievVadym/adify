@@ -1,0 +1,320 @@
+import 'dart:async';
+
+import 'package:adify_mobile/app.dart';
+import 'package:adify_mobile/core/api/api_client.dart';
+import 'package:adify_mobile/core/auth/auth_controller.dart';
+import 'package:adify_mobile/core/auth/auth_repository.dart';
+import 'package:adify_mobile/core/device/incoming_share.dart';
+import 'package:adify_mobile/core/links/pending_link.dart';
+import 'package:adify_mobile/core/push/push_controller.dart';
+import 'package:adify_mobile/core/push/push_service.dart';
+import 'package:adify_mobile/core/theme/theme_controller.dart';
+import 'package:adify_mobile/features/chats/chat_screen.dart';
+import 'package:adify_mobile/features/listings/listings_screen.dart';
+import 'package:adify_mobile/features/orders/order_detail_screen.dart';
+import 'package:adify_mobile/features/profile/profile_screen.dart';
+import 'package:adify_mobile/features/shell/home_shell.dart';
+import 'package:adify_mobile/features/splash/splash_screen.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fakes.dart';
+
+/// ADY-060-T4 and T5 through the real app and router, as `main.dart` wires
+/// them: tapped pushes land on their screens, and a denied permission leaves
+/// the app usable and explained on the Profile tab.
+void main() {
+  const orderId = '4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d';
+  const chatId = '9c1f1d0e-5c3a-4a53-9f37-1d2f5b8c9a99';
+
+  late FakePushService service;
+  late FakeOrdersRepository orders;
+  late PendingLink pending;
+  late AuthController auth;
+  late PushController push;
+  late List<http.Request> requests;
+
+  /// Holds `/auth/refresh` back, to look at the app while it restores.
+  Completer<void>? restoreGate;
+
+  setUp(() {
+    service = FakePushService();
+    orders = FakeOrdersRepository(
+      orderList: [sampleOrder(id: orderId, listingTitle: 'Disputed banner')],
+    );
+    pending = PendingLink(site: Uri.parse('https://adify.example'));
+    requests = [];
+    restoreGate = null;
+  });
+
+  Future<void> launch(
+    WidgetTester tester, {
+    PushService? pushService,
+    bool signedIn = true,
+    bool settle = true,
+  }) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final api = ApiClient(
+      baseUrl: Uri.parse('http://api.test/api/v1'),
+      httpClient: MockClient((request) async {
+        requests.add(request);
+        final path = request.url.path;
+        if (path.contains('/push-devices') || path.endsWith('/sign-out')) {
+          return http.Response('', 204);
+        }
+        if (path.endsWith('/auth/refresh')) await restoreGate?.future;
+        return http.Response(tokensJson(), 200);
+      }),
+    );
+    auth = AuthController(
+      AuthRepository(
+        api: api,
+        tokens: MemoryTokenStore(signedIn ? 'refresh-1' : null),
+      ),
+    );
+    api.accessTokenProvider = auth.accessToken;
+    push = PushController(
+      service: pushService ?? service,
+      api: api,
+      auth: auth,
+      links: pending,
+      prompts: MemoryPushPromptStore(),
+    );
+    final device = FakeDeviceFiles();
+    await tester.pumpWidget(
+      AdifyApp(
+        api: api,
+        auth: auth,
+        theme: ThemeController(MemoryThemeStore()),
+        connection: FakeConnection().monitor,
+        listings: FakeListingsRepository(),
+        chats: FakeChatsRepository(),
+        orders: orders,
+        device: device,
+        incoming: IncomingShare(device),
+        pendingLink: pending,
+        linkActions: FakeLinkActions(),
+        push: push,
+      ),
+    );
+    unawaited(auth.restoreSession());
+    unawaited(push.start());
+    if (settle) await tester.pumpAndSettle();
+  }
+
+  Future<void> openProfile(WidgetTester tester) async {
+    await tester.tap(find.byIcon(Icons.person_outline));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileScreen), findsOneWidget);
+  }
+
+  Finder status() => find.byKey(const ValueKey('notifications-status'));
+
+  Finder hint() => find.byKey(const ValueKey('notifications-hint'));
+
+  group('taps', () {
+    testWidgets('a reminder that started Adify opens the order after restore', (
+      tester,
+    ) async {
+      service.launch = const PushMessage(
+        title: 'Evidence due tomorrow',
+        kind: 'dispute_evidence_reminder',
+        link: '/orders/$orderId',
+      );
+      restoreGate = Completer<void>();
+      await launch(tester, settle: false);
+      await tester.pump();
+
+      expect(find.byType(SplashScreen), findsOneWidget);
+      expect(orders.detailCalls, 0);
+
+      restoreGate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OrderDetailScreen), findsOneWidget);
+      expect(find.text('Disputed banner'), findsWidgets);
+      expect(orders.lastId, orderId);
+    });
+
+    testWidgets('a chat push tapped in the background goes over the order', (
+      tester,
+    ) async {
+      await launch(tester);
+      pending.open('/orders/$orderId');
+      await tester.pumpAndSettle();
+      expect(find.byType(OrderDetailScreen), findsOneWidget);
+
+      service.tapInBackground(
+        const PushMessage(kind: 'chat_message', link: '/chats/$chatId'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChatScreen), findsOneWidget);
+    });
+
+    testWidgets('a push in front is shown, and its tap opens the order', (
+      tester,
+    ) async {
+      await launch(tester);
+      const message = PushMessage(
+        title: 'Price proposal',
+        body: 'Digital Daily proposes 2 800 UAH.',
+        channel: 'orders',
+        kind: 'price_change_proposed',
+        link: '/orders/$orderId',
+      );
+
+      service.receiveInFront(message);
+      await tester.pumpAndSettle();
+      expect(service.shown.single.showOn, PushChannel.orders);
+      expect(find.byType(HomeShell), findsOneWidget);
+
+      service.tapShown(message);
+      await tester.pumpAndSettle();
+      expect(find.byType(OrderDetailScreen), findsOneWidget);
+    });
+
+    testWidgets('a push without a link goes home, without crashing', (
+      tester,
+    ) async {
+      await launch(tester);
+      pending.open('/orders/$orderId');
+      await tester.pumpAndSettle();
+
+      service.tapInBackground(const PushMessage(kind: 'report_dismissed'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(OrderDetailScreen), findsNothing);
+      expect(find.byType(HomeShell), findsOneWidget);
+    });
+
+    testWidgets('signed out, the tapped chat opens after sign-in', (
+      tester,
+    ) async {
+      await launch(tester, signedIn: false);
+      service.tapInBackground(
+        const PushMessage(kind: 'chat_message', link: '/chats/$chatId'),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('sign-in-email')),
+        'olena.marchenko@demo.adify.app',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('sign-in-password')),
+        'a-password-1',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChatScreen), findsOneWidget);
+      // Signing in registered the token and asked for the permission once.
+      expect(
+        requests.where((r) => r.method == 'PUT').single.url.path,
+        '/api/v1/push-devices',
+      );
+      expect(service.prompts, 1);
+    });
+  });
+
+  group('permission denied', () {
+    testWidgets('the app stays usable and Profile explains how to turn it on', (
+      tester,
+    ) async {
+      service = FakePushService(enabled: false, grant: false);
+      await launch(tester, signedIn: false);
+      await tester.enterText(
+        find.byKey(const ValueKey('sign-in-email')),
+        'olena.marchenko@demo.adify.app',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('sign-in-password')),
+        'a-password-1',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tester.pumpAndSettle();
+      expect(service.prompts, 1);
+
+      // Browsing, chats, and orders work as before.
+      expect(find.byType(ListingsScreen), findsOneWidget);
+      pending.open('/orders/$orderId');
+      await tester.pumpAndSettle();
+      expect(find.byType(OrderDetailScreen), findsOneWidget);
+      await tester.tap(find.byTooltip('Home'));
+      await tester.pumpAndSettle();
+
+      await openProfile(tester);
+      expect(tester.widget<Text>(status()).data, 'Off');
+      expect(
+        tester.widget<Text>(hint()).data,
+        contains('Chats and orders keep working without notifications'),
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('notifications-open-settings')),
+      );
+      await tester.pumpAndSettle();
+      expect(service.settingsOpened, 1);
+
+      // Allowed in settings, back in Adify.
+      service.enabled = true;
+      await push.resume();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(status()).data, 'On');
+    });
+
+    testWidgets('Android 9–12 with notifications off in settings', (
+      tester,
+    ) async {
+      // No runtime prompt there: "asking" only reports the setting.
+      service = FakePushService(enabled: false, grant: false);
+      await launch(tester);
+      await openProfile(tester);
+
+      expect(tester.widget<Text>(status()).data, 'Off');
+      expect(hint(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('notifications-open-settings')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  testWidgets('a build without Firebase says push is not available', (
+    tester,
+  ) async {
+    await launch(tester, pushService: const DisabledPushService());
+    await openProfile(tester);
+
+    expect(tester.widget<Text>(status()).data, 'Not available in this build');
+    expect(hint(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('notifications-open-settings')),
+      findsNothing,
+    );
+    expect(requests.where((r) => r.url.path.contains('push-devices')), isEmpty);
+  });
+
+  testWidgets('sign-out from Profile removes the token first', (tester) async {
+    await launch(tester);
+    await openProfile(tester);
+
+    await tester.ensureVisible(find.text('Sign out'));
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+
+    final calls = [for (final r in requests) '${r.method} ${r.url.path}'];
+    final delete = calls.indexOf('DELETE /api/v1/push-devices/fcm-token-1');
+    expect(delete, isNonNegative);
+    expect(calls.indexOf('POST /api/v1/auth/sign-out'), greaterThan(delete));
+    expect(auth.status, AuthStatus.signedOut);
+  });
+}

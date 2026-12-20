@@ -16,6 +16,10 @@ import 'core/offline/connection_monitor.dart';
 import 'core/offline/offline_cache.dart';
 import 'core/offline/offline_store.dart';
 import 'core/orders/orders_repository.dart';
+import 'core/push/firebase_push_service.dart';
+import 'core/push/push_controller.dart';
+import 'core/push/push_prompt_store.dart';
+import 'core/push/push_service.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/theme/theme_store.dart';
 
@@ -48,6 +52,17 @@ Future<void> main() async {
     site: config.webBaseUrl,
     actions: linkActions,
   );
+  // ADY-060: push notifications, when the build has a Firebase project.
+  final firebase = config.firebase;
+  final push = PushController(
+    service: firebase == null
+        ? const DisabledPushService()
+        : FirebasePushService(firebase),
+    api: api,
+    auth: auth,
+    links: pendingLink,
+    prompts: PreferencesPushPromptStore(),
+  );
 
   runApp(
     AdifyApp(
@@ -62,11 +77,13 @@ Future<void> main() async {
       incoming: incoming,
       pendingLink: pendingLink,
       linkActions: linkActions,
+      push: push,
     ),
   );
 
   // Runs after the first frame so the splash screen is visible while the
   // keystore is read and the refresh token is rotated. Adify may also have been
-  // started from another app's share menu (ADY-061).
-  await Future.wait([auth.restoreSession(), incoming.receive()]);
+  // started from another app's share menu (ADY-061), or by a tapped push
+  // (ADY-060), whose link waits in pendingLink until the session is back.
+  await Future.wait([auth.restoreSession(), incoming.receive(), push.start()]);
 }
