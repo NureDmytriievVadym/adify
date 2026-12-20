@@ -46,8 +46,7 @@ val adifyLinkHost = explicitLinkHost ?: webHost ?: "adify.invalid"
 
 android {
     namespace = "app.adify.android"
-    // flutter_local_notifications 23 (ADY-060) compiles against API 37; Flutter 3.50 defaults to 36.
-    compileSdk = maxOf(flutter.compileSdkVersion, 37)
+    compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

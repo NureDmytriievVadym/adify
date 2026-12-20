@@ -48,8 +48,7 @@ device) is the remaining step; the checklist and prerequisites are below.
 ## Requirements
 
 - Flutter 3.50.x (Dart 3.14.x) — the version pinned in CI.
-- Android SDK with platform 37 (flutter_local_notifications needs it to compile),
-  build-tools, platform-tools, and an **API 28** system image for the acceptance
+- Android SDK with platform 36, build-tools, platform-tools, and an **API 28** system image for the acceptance
   emulator. Push needs a system image with Google Play.
 - JDK 21 or newer. Android Studio's bundled JBR works.
 - Android Studio is optional; it is just the easiest way to install the SDK and

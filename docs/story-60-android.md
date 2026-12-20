@@ -69,7 +69,7 @@ the FCM API in the Google Cloud console. CI can pass it from repository variable
   `data.link`), the three `PushChannel`s, and `DisabledPushService` for builds without
   Firebase.
 - `firebase_push_service.dart`: the implementation over `firebase_messaging` 17 and
-  `flutter_local_notifications` 23. It is the only file that imports Firebase.
+  `flutter_local_notifications` 22.3. It is the only file that imports Firebase.
 - `push_controller.dart`: `PushController`, the logic, tested against a fake service
   (`FakePushService` in `test/support/fakes.dart`). `main.dart` builds it next to the other
   services and starts it alongside session restore.
@@ -149,10 +149,9 @@ permission: chats, orders, evidence and links work the same with it denied.
 
 ### Android build
 
-flutter_local_notifications 23 needs **compileSdk 37** (Flutter 3.50 defaults to 36, so
-`app/build.gradle.kts` takes the larger one) and core library desugaring
-(`desugar_jdk_libs`). Install the Android 37 platform with
-`sdkmanager "platforms;android-37"`. minSdk stays 28; firebase_messaging needs 24.
+flutter_local_notifications is pinned to 22.3: 23.x compiles against API 37, while Flutter
+3.50 and this project use 36. It still needs core library desugaring (`desugar_jdk_libs` in
+`app/build.gradle.kts`). minSdk stays 28; firebase_messaging needs 24.
 
 ## Manual demo
 
@@ -225,7 +224,7 @@ missing; all four make the options; a partial set fails with the missing names.
 ## Limits
 
 - **Not compiled for Android yet.** No APK or Gradle build ran on this branch (machine
-  memory rules). The Gradle changes (compileSdk 37, desugaring), the manifest entries, the
+  memory rules). The Gradle change (desugaring), the manifest entries, the
   notification icon, and the plugins' native code are unverified until the first
   `flutter build apk`. All Dart code is analysed and tested.
 - **No Firebase project exists yet**, so FCM delivery, the terminated-tap path, and the
