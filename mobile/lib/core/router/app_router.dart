@@ -36,6 +36,11 @@ final RegExp _recordLocation = RegExp(
   r'^/(?:listings|orders|chats)/(?!(?:mine|new)/?$)[^/]+/?$',
 );
 
+/// The `extra` of navigation the app does itself (ADY-063). Such a location is
+/// trusted as it is; one without it may be a link, which must carry a valid ID.
+/// A string, so that go_router can keep it when it saves the route state.
+const String _inApp = 'adify:in-app';
+
 /// Route table for the app. Moderator and administrator panels are
 /// deliberately absent from the Android client (FR-117, UI-007).
 ///
@@ -62,22 +67,28 @@ GoRouter buildRouter({
 }) {
   final chatsRefresh = ChatsRefresh();
 
+  // The location last shown to a signed-in user. A redirect at the same place
+  // is a refresh (an auth or share change), not a link.
+  String? shown;
+
   return GoRouter(
     initialLocation: AppRoutes.home,
     refreshListenable: Listenable.merge([auth, incoming, pendingLink]),
     redirect: (context, state) {
       // Android may pass the whole link, host included; only the path counts.
       final path = state.uri.path;
+      final inApp = state.extra == _inApp || path == shown;
 
       // The detail screen this location shows, with a compact web ID turned
-      // into the UUID the API knows.
+      // into the UUID the API knows. IDs from the app itself are kept as they
+      // are.
       String? screen;
       if (AppLink.claims(path)) {
         screen =
             AppLink.routeOf(Uri(path: path)) ??
-            (_recordLocation.hasMatch(path) ? path : null);
+            (inApp && _recordLocation.hasMatch(path) ? path : null);
         if (screen == null) {
-          // `/listings/mine`, `/listings/<id>/edit`, and the like.
+          // `/listings/mine`, `/listings/<id>/edit`, malformed IDs, and the like.
           final site = pendingLink.site;
           if (site != null) {
             linkActions.openWebsite(
@@ -99,7 +110,9 @@ GoRouter buildRouter({
       }
       final atSignIn = path == AppRoutes.signIn;
       if (auth.status == AuthStatus.signedOut) {
-        if (screen != null) pendingLink.hold(screen);
+        // Only a link waits for sign-in. The screen a session ended on stays
+        // behind: the next account to sign in may not be allowed to see it.
+        if (screen != null && !inApp) pendingLink.hold(screen);
         return atSignIn ? null : AppRoutes.signIn;
       }
       if (incoming.content != null) {
@@ -108,15 +121,20 @@ GoRouter buildRouter({
       // The share screen moves on by itself once the content is gone; a
       // waiting link opens wherever it goes next.
       if (path == AppRoutes.share) return null;
+      final String? next;
       if (screen != null && !pendingLink.opened) {
         // A screen chosen after the link was held, such as the order a share
         // was attached to, wins over it.
         pendingLink.take();
-        return screen == path ? null : screen;
+        next = screen == path ? null : screen;
+      } else {
+        final target = pendingLink.take() ?? screen;
+        next = target != null && target != path
+            ? target
+            : (atSignIn ? AppRoutes.home : null);
       }
-      final target = pendingLink.take() ?? screen;
-      if (target != null && target != path) return target;
-      return atSignIn ? AppRoutes.home : null;
+      if (next == null) shown = path;
+      return next;
     },
     routes: [
       GoRoute(
@@ -141,9 +159,12 @@ GoRouter buildRouter({
               orders: orders,
               theme: theme,
               onSignOut: auth.signOut,
-              onOpenListing: (id) => context.push(AppRoutes.listing(id)),
-              onOpenChat: (id) => context.push(AppRoutes.chat(id)),
-              onOpenOrder: (id) => context.push(AppRoutes.order(id)),
+              onOpenListing: (id) =>
+                  context.push(AppRoutes.listing(id), extra: _inApp),
+              onOpenChat: (id) =>
+                  context.push(AppRoutes.chat(id), extra: _inApp),
+              onOpenOrder: (id) =>
+                  context.push(AppRoutes.order(id), extra: _inApp),
             );
           },
         ),
@@ -165,7 +186,7 @@ GoRouter buildRouter({
               final chat = await chats.startChat(listingId);
               chatsRefresh.ping();
               if (context.mounted) {
-                context.push(AppRoutes.chat(chat.id));
+                context.push(AppRoutes.chat(chat.id), extra: _inApp);
               }
             },
           );
@@ -187,7 +208,8 @@ GoRouter buildRouter({
           orderId: state.pathParameters['id']!,
           repository: orders,
           device: device,
-          onOpenChat: (chatId) => context.push(AppRoutes.chat(chatId)),
+          onOpenChat: (chatId) =>
+              context.push(AppRoutes.chat(chatId), extra: _inApp),
           onHome: () => context.go(AppRoutes.home),
         ),
       ),
@@ -201,7 +223,7 @@ GoRouter buildRouter({
                 .showSnackBar(SnackBar(content: Text(message)));
             // Discard first: while content waits, every route leads back here.
             incoming.discard();
-            context.go(AppRoutes.order(orderId));
+            context.go(AppRoutes.order(orderId), extra: _inApp);
           },
           onClose: () {
             incoming.discard();

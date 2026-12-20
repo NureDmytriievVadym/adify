@@ -255,6 +255,36 @@ void main() {
     expect(find.byType(HomeShell), findsOneWidget);
   });
 
+  testWidgets('a link with a malformed ID opens the website', (tester) async {
+    await launch(tester);
+
+    await deliver(tester, '/orders/abc');
+
+    expect(actions.opened.single.toString(), '$site/orders/abc');
+    expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.byType(OrderDetailScreen), findsNothing);
+    expect(orders.detailCalls, 0);
+  });
+
+  testWidgets(
+    'the screen a session ended on is not kept for the next sign-in',
+    (tester) async {
+      await launch(tester, link: '/orders/$orderId');
+      expect(find.byType(OrderDetailScreen), findsOneWidget);
+
+      // As when the session expires: the order was shown, not linked to.
+      await auth.signOut();
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(pending.route, isNull);
+
+      await signIn(tester);
+
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.byType(OrderDetailScreen), findsNothing);
+    },
+  );
+
   testWidgets('Share on a listing sends its web link to the share sheet', (
     tester,
   ) async {
