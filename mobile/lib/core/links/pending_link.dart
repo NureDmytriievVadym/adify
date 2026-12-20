@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../router/app_router.dart';
 import 'app_link.dart';
 import 'link_actions.dart';
 
@@ -51,6 +52,14 @@ class PendingLink extends ChangeNotifier {
     }
     final url = site == null ? null : AppLink.siteUrl(link, site!);
     if (url != null) actions?.openWebsite(url);
+  }
+
+  /// Opens the home screen as [open] opens a link: for a tapped notification
+  /// that has no page of its own, such as a report outcome (ADY-060).
+  void openHome() {
+    _route = AppRoutes.home;
+    _opened = true;
+    notifyListeners();
   }
 
   /// Keeps [route] without notifying. The router calls this from its redirect,

@@ -3,6 +3,9 @@
     <!-- "Add evidence" > "Camera" (ADY-061). Adify also installs on devices without one. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- ADY-060: push notifications. A runtime permission on Android 13+, asked once after the
+         first sign-in; Adify works without it. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Adify"
         android:name="${applicationName}"
@@ -68,6 +71,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/device_files"/>
         </provider>
+        <!-- ADY-060: pushes shown by Android while Adify is not in front. The backend names one
+             of the three channels Adify creates (chats, orders, disputes); a push without one
+             goes to Orders. Firebase is set up from --dart-defines in Dart (there is no
+             google-services.json), and a build without them never starts it. The icon is
+             monochrome, as the status bar needs; lib/core/push uses it too, which also keeps it
+             from being shrunk away. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="orders"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

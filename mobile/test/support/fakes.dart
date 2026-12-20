@@ -17,6 +17,8 @@ import 'package:adify_mobile/core/offline/offline_cache.dart';
 import 'package:adify_mobile/core/offline/offline_store.dart';
 import 'package:adify_mobile/core/orders/order.dart';
 import 'package:adify_mobile/core/orders/orders_repository.dart';
+import 'package:adify_mobile/core/push/push_prompt_store.dart';
+import 'package:adify_mobile/core/push/push_service.dart';
 import 'package:adify_mobile/core/theme/theme_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -669,4 +671,123 @@ class FakeLinkActions implements LinkActions {
   Future<void> share(String text, {String? subject}) async {
     shared.add((text: text, subject: subject));
   }
+}
+
+// ---------------------------------------------------------------- push
+
+/// Firebase and Android notifications as a test drives them: it delivers
+/// pushes and taps, rotates the token, and answers the permission prompt.
+class FakePushService implements PushService {
+  FakePushService({
+    this.currentToken = 'fcm-token-1',
+    this.enabled = true,
+    this.grant = true,
+    this.launch,
+  });
+
+  String? currentToken;
+
+  /// What Android reports for Adify's notifications.
+  bool enabled;
+
+  /// The answer to the permission prompt.
+  bool grant;
+
+  /// The push whose tap started the app.
+  PushMessage? launch;
+
+  /// Makes [start] fail, as Firebase does with options it rejects.
+  bool failStart = false;
+
+  int starts = 0;
+  int prompts = 0;
+  int settingsOpened = 0;
+  int deletedTokens = 0;
+  final List<PushMessage> shown = [];
+
+  final StreamController<PushMessage> _openedApp = StreamController();
+  final StreamController<PushMessage> _foreground = StreamController();
+  final StreamController<String> _shownTapped = StreamController();
+  final StreamController<String> _tokens = StreamController();
+
+  /// The user taps a push while Adify is in the background.
+  void tapInBackground(PushMessage message) => _openedApp.add(message);
+
+  /// A push arrives while Adify is in front.
+  void receiveInFront(PushMessage message) => _foreground.add(message);
+
+  /// The user taps a notification that Adify put up with [show].
+  void tapShown(PushMessage message) => _shownTapped.add(message.link ?? '');
+
+  /// Firebase rotates the token.
+  void rotateToken(String token) {
+    currentToken = token;
+    _tokens.add(token);
+  }
+
+  @override
+  bool get available => true;
+
+  @override
+  Future<void> start() async {
+    starts++;
+    if (failStart) throw StateError('Firebase rejected the options');
+  }
+
+  @override
+  Future<PushMessage?> launchMessage() async {
+    final message = launch;
+    launch = null;
+    return message;
+  }
+
+  @override
+  Stream<PushMessage> get openedApp => _openedApp.stream;
+
+  @override
+  Stream<PushMessage> get foreground => _foreground.stream;
+
+  @override
+  Stream<String> get shownTapped => _shownTapped.stream;
+
+  @override
+  Stream<String> get tokenRefreshed => _tokens.stream;
+
+  @override
+  Future<void> show(PushMessage message) async => shown.add(message);
+
+  @override
+  Future<String?> token() async => currentToken;
+
+  @override
+  Future<void> deleteToken() async {
+    deletedTokens++;
+    // Firebase makes a new token the next time one is asked for.
+    currentToken = 'fcm-token-after-delete-$deletedTokens';
+  }
+
+  @override
+  Future<bool> notificationsEnabled() async => enabled;
+
+  @override
+  Future<bool> requestPermission() async {
+    prompts++;
+    enabled = grant;
+    return grant;
+  }
+
+  @override
+  Future<void> openSettings() async => settingsOpened++;
+}
+
+class MemoryPushPromptStore implements PushPromptStore {
+  MemoryPushPromptStore({this.wasAsked = false});
+
+  bool wasAsked;
+
+  @override
+  Future<bool> asked() async => wasAsked;
+
+  @override
+  Future<void> markAsked() async => wasAsked = true;
 }

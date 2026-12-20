@@ -21,6 +21,13 @@ class AuthController extends ChangeNotifier {
 
   AuthStatus get status => _status;
 
+  /// Runs at the start of [signOut], while the session is still valid, such
+  /// as removing this device's push token (ADY-060). It gets
+  /// [beforeSignOutTimeout]; sign-out goes ahead whether it finishes or fails.
+  Future<void> Function()? beforeSignOut;
+
+  static const Duration beforeSignOutTimeout = Duration(seconds: 3);
+
   Account? get account => _repository.currentSession?.account;
 
   /// Message for the sign-in screen, for example when the stored session could
@@ -56,6 +63,14 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    final before = beforeSignOut;
+    if (before != null) {
+      try {
+        await before().timeout(beforeSignOutTimeout);
+      } catch (_) {
+        // Never keeps the user signed in.
+      }
+    }
     await _repository.signOut();
     _status = AuthStatus.signedOut;
     notifyListeners();
