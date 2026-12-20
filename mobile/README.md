@@ -90,7 +90,9 @@ just mobile-install  # adb install -r on the connected device
 The APK lands in `build/app/outputs/flutter-apk/app-release.apk`. CI runs the
 same checks in the `mobile` job of `.github/workflows/checks.yml` and uploads
 the APK as the `adify-release-apk` artifact. Set the repository variable
-`ADIFY_API_BASE_URL` to bake a different API URL into CI builds.
+`ADIFY_API_BASE_URL` to bake a different API URL into CI builds, and
+`ADIFY_WEB_BASE_URL` (optionally `ADIFY_LINK_HOST`, which must match its host)
+for App Links (ADY-063).
 
 ## Links from emails and messengers (ADY-063)
 
@@ -99,14 +101,14 @@ screen (Android App Links). No domain is fixed in the repository; pass the
 website's host and origin to the build:
 
 ```sh
-ADIFY_LINK_HOST=adify.example.com just mobile-apk \
+just mobile-apk \
   --dart-define=ADIFY_API_BASE_URL=https://adify.example.com/api/v1 \
   --dart-define=ADIFY_WEB_BASE_URL=https://adify.example.com
 ```
 
 | Setting              | Kind                                    | Default                                 |
 | -------------------- | --------------------------------------- | --------------------------------------- |
-| `ADIFY_LINK_HOST`    | Gradle property or environment variable | `adify.invalid` (no link opens the app) |
+| `ADIFY_LINK_HOST`    | Gradle property or environment variable | Host of `ADIFY_WEB_BASE_URL`; build fails if different; else `adify.invalid` |
 | `ADIFY_WEB_BASE_URL` | `--dart-define`                         | `http://10.0.2.2:5173` on Android       |
 
 The website must publish the signing certificate in

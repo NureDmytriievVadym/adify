@@ -32,10 +32,13 @@ No domain is fixed in the repository. Three settings must name the same host, th
 | `ADIFY_WEB_BASE_URL`        | `--dart-define` of the Flutter build                          | Hosts accepted in links, shared listing links, website for pages the app lacks    | `http://10.0.2.2:5173` (the Compose web)       |
 | `ADIFY_ANDROID_CERT_SHA256` | Environment of the web (`.env`, `deploy/compose.yml`)         | SHA-256 fingerprints of the app signing certificates in `assetlinks.json`, by `,` | Empty: `[]`, no app is verified                |
 
-A release build for `adify.example.com`:
+Gradle takes the link host from `ADIFY_WEB_BASE_URL` (Flutter's `dart-defines` property). If
+`ADIFY_LINK_HOST` is also set and names a different host, the build fails. In CI, set the
+repository variables `ADIFY_WEB_BASE_URL` (and optionally `ADIFY_LINK_HOST`) next to
+`ADIFY_API_BASE_URL`. A release build for `adify.example.com`:
 
 ```sh
-ADIFY_LINK_HOST=adify.example.com just mobile-apk \
+just mobile-apk \
   --dart-define=ADIFY_API_BASE_URL=https://adify.example.com/api/v1 \
   --dart-define=ADIFY_WEB_BASE_URL=https://adify.example.com
 ```
@@ -99,7 +102,10 @@ Android hands the link to Flutter as route information, at launch and to the run
 
 - While the stored session is restored, the target waits in `PendingLink` behind the splash.
   The screen is not built early, so it never loads without a session.
-- A signed-out user signs in first, then lands on the target.
+- A signed-out user signs in first, then lands on the target. Only links wait: the screen a
+  session ended on is not reopened for the next account.
+- A link with a malformed ID opens the website; only the app's own navigation skips the ID
+  check.
 - Shared content (ADY-061) still comes first. A link that waited opens when the share is
   cancelled. Attaching the share opens that order, and the older link gives way.
 - A link opened while the app runs replaces the current screen. A screen opened from a link

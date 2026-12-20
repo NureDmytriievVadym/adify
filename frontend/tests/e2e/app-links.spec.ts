@@ -45,12 +45,21 @@ async function mockApi(page: Page) {
   });
 }
 
+// Playwright starts the preview with TEST_ANDROID_CERTS in ADIFY_ANDROID_CERT_SHA256. Outside CI
+// it reuses a preview that is already running, which may have been started without them; the
+// statement check is then skipped. Stop that preview, or start it with the variable, to run it.
 test('assetlinks.json names the Android app and its signing certificates', async ({ request }) => {
   const response = await request.get('/.well-known/assetlinks.json', { maxRedirects: 0 });
 
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toMatch(/^application\/json/);
-  expect(await response.json()).toEqual([
+  const statements: unknown = await response.json();
+  expect(Array.isArray(statements)).toBe(true);
+  test.skip(
+    !process.env.CI && (statements as unknown[]).length === 0,
+    'The reused preview server has no ADIFY_ANDROID_CERT_SHA256; see the comment above.',
+  );
+  expect(statements).toEqual([
     {
       relation: ['delegate_permission/common.handle_all_urls'],
       target: {
