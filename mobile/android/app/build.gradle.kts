@@ -14,6 +14,15 @@ if (hasReleaseKeystore) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
+// ADY-063: the website host whose links open in the app (Android App Links). Pass it as
+// `-PADIFY_LINK_HOST=adify.example.com` or the ADIFY_LINK_HOST environment variable; it must
+// be the host of ADIFY_WEB_BASE_URL. The default only lets builds without a domain succeed:
+// `.invalid` never resolves, so no link opens the app.
+val adifyLinkHost =
+    (findProperty("ADIFY_LINK_HOST") as String?)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ADIFY_LINK_HOST")?.takeIf { it.isNotBlank() }
+        ?: "adify.invalid"
+
 android {
     namespace = "app.adify.android"
     compileSdk = flutter.compileSdkVersion
@@ -33,6 +42,7 @@ android {
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["adifyLinkHost"] = adifyLinkHost
     }
 
     signingConfigs {

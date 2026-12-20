@@ -57,4 +57,23 @@ void main() {
     // A second instance would rotate the refresh token of the first one.
     expect(manifest, contains('android:launchMode="singleTask"'));
   });
+
+  test('verifies App Links for the configured host (ADY-063)', () {
+    final filter = RegExp(
+      r'<intent-filter android:autoVerify="true">(.*?)</intent-filter>',
+      dotAll: true,
+    ).firstMatch(manifest)?.group(1);
+    expect(filter, isNotNull);
+    expect(filter, contains('android.intent.action.VIEW"'));
+    expect(filter, contains('android.intent.category.BROWSABLE"'));
+    expect(filter, contains('android:scheme="https"'));
+    expect(filter, isNot(contains('android:scheme="http"')));
+    expect(filter, contains(r'android:host="${adifyLinkHost}"'));
+    for (final prefix in ['/listings/', '/orders/', '/chats/']) {
+      expect(filter, contains('android:pathPrefix="$prefix"'));
+    }
+    // No domain is fixed: the host comes from the build, with a harmless default.
+    expect(gradle, contains('manifestPlaceholders["adifyLinkHost"]'));
+    expect(gradle, contains('ADIFY_LINK_HOST'));
+  });
 }
