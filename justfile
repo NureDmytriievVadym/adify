@@ -59,6 +59,11 @@ order-timeouts *args:
 notification-emails *args:
     docker compose exec -T backend python -m adify_api.jobs --job notifications {{args}}
 
+# ADY-060: push and notify whoever can still add dispute evidence 24 hours before the
+# counter-evidence period ends. A deployment runs it hourly.
+dispute-reminders *args:
+    docker compose exec -T backend python -m adify_api.jobs --job dispute-reminders {{args}}
+
 # All scheduled jobs; extra args go to the CLI. Use `--job unpaid`, `--job review`, or
 # `--job start` for one order timeout, and `--job date`, `--job inactivity`, or
 # `--job listings` for the listing rules (FR-021–FR-023).

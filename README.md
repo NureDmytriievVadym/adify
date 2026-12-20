@@ -114,10 +114,13 @@ just jobs --job listings                  # both listing rules at the current ti
 just jobs --job date                      # owner-selected dates, run at 23:59 Europe/Kyiv
 just jobs --job inactivity                # three-month inactivity and email notices
 just jobs --job report-notifications      # retry pending report outcome emails
+just jobs --job dispute-reminders         # 24-hour counter-evidence reminders (hourly)
 just jobs --now 2026-12-04T12:00:00+00:00 # replay a moment for a demo
 ```
 
-`just jobs` without `--job` runs every scheduled job. The inactivity notice is emailed
+`just jobs` without `--job` runs every scheduled job. Schedule `dispute-reminders` every
+hour so a reminder lands about 24 hours before each counter-evidence deadline
+([story #60](docs/story-60.md)). The inactivity notice is emailed
 through the same Gmail/Mailpit service as the verification codes. See
 [story #15](docs/story-015.md) for listing expiry and [story #27](docs/story-027.md) for
 the order state machine and timeouts.

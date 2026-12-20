@@ -38,6 +38,8 @@ services:
       # SW-007 demo: .example and .test lookups go to the dev DNS zone; real domains use
       # normal DNS. An explicitly empty value sends every lookup to normal DNS.
       ADIFY_DNS_TEST_NAMESERVER: ${ADIFY_DNS_TEST_NAMESERVER-dns-zone:5353}
+      # ADY-060: empty logs Android pushes instead of sending them (see .env.example).
+      ADIFY_FCM_SERVICE_ACCOUNT: ${ADIFY_FCM_SERVICE_ACCOUNT:-}
       # ADY-040: social platforms sign in through the local OAuth test provider. A platform
       # with a real client in ADIFY_SOCIAL_OAUTH_CLIENTS uses that instead (see .env.example).
       ADIFY_SOCIAL_OAUTH_CLIENTS: ${ADIFY_SOCIAL_OAUTH_CLIENTS:-{}}
