@@ -50,6 +50,10 @@ The app calls `PUT` after sign-in and whenever Firebase hands it a new token, an
 before signing out. FCM answering that a token is no longer valid deletes its row (see
 below), so a reinstalled app simply registers again.
 
+`PUT` is a single `INSERT … ON CONFLICT (token) DO UPDATE`, so two requests racing on the
+same new token both succeed. An account keeps its 10 most recently registered devices
+(by `last_seen_at`); registering another one deletes the oldest.
+
 ### Payload contract
 
 Every push is one FCM HTTP v1 message per device:
@@ -99,15 +103,31 @@ The Android app relies on this shape; change it only together with the app.
 | The proposal is declined                  | The proposer                                | `price_change_declined`     | yes            |
 | The counter-evidence period ends in 24 h  | Whoever can still add evidence              | `dispute_evidence_reminder` | yes            |
 
-`notify()` (story #44) records the notification, commits, then pushes it to every device
-of the recipient before emailing it. Order state changes and opening a dispute already go
+`notify()` (story #44) records the notification, commits, then raises a push to every
+device of the recipient and emails it. Order state changes and opening a dispute already go
 through it, so they are pushed without further changes. A chat message is pushed from the
-message endpoints right after the message is committed; the realtime update is unchanged.
+message endpoints once the message is committed; the realtime update is unchanged.
 A chat message body is the text with whitespace collapsed, cut to 120 characters with
 “…”, or “Sent an attachment” for a message with files only.
 
-A push never fails or undoes the action: the sender logs errors and returns, FCM failures
-and timeouts (10 seconds) are logged, and one device failing does not stop the others.
+### Sending after the response
+
+During an HTTP request a push is only queued. `PushDispatchMiddleware` sends the queue once
+the response and the realtime chat update are out, with a database session of its own, so
+nobody waits for FCM. Outside a request (the cron jobs) a push is sent at once, with the
+job's session.
+
+- All devices are sent to at the same time. The whole batch has 15 seconds
+  (`PUSH_DEADLINE_SECONDS`); what has not finished by then is dropped, logged, and not
+  retried, and its token is kept. One FCM call times out after 10 seconds.
+- No database connection is held while waiting for FCM.
+- A push never fails or undoes the action. Errors are logged, and one device failing does
+  not stop the others.
+- A push is queued only after its action is committed, so it is still sent when the request
+  fails later. For an unhandled error it goes out in a background task, so the `500` answer
+  does not wait for it.
+- The queue lives in memory: a server that stops between the response and the sending loses
+  those pushes. The in-app notification and the chat message are already stored.
 
 ### Sender and configuration
 
@@ -124,9 +144,10 @@ implementations:
 line in `.env`) or a path to the JSON file. The project id is read from it. It is a secret
 and is never committed; the deploy compose passes it through from the server's `.env`.
 
-An answer of HTTP 404 / `UNREGISTERED`, or `INVALID_ARGUMENT` about `message.token`, deletes
-that device. Other errors (an invalid message, quota, server errors, authentication) keep
-the token and are logged.
+Only the FCM error code `UNREGISTERED`, or `INVALID_ARGUMENT` about `message.token`, deletes
+that device. A bare HTTP 404 or `NOT_FOUND` keeps it, since a wrong project id or a disabled
+API answers the same way. Other errors (an invalid message, quota, server errors,
+authentication) also keep the token. All of them are logged.
 
 Tests swap the sender with `push.use_push_sender(fake)`; `backend/tests/conftest.py` does
 that for every test, so no test calls Firebase.
@@ -145,8 +166,14 @@ and at most 24 hours away, and whose `evidence_reminder_for` differs from it. Ea
 - the participant who did not open the dispute;
 - both participants once a moderator asked for more evidence (ADY-032).
 
-The column is set before the notifications go out, so a deadline is reminded at most once.
-A request for more evidence sets a new deadline and clears the column, which re-arms the
+A reminder that would only repeat the notice that started the period is skipped. The period
+starts when the dispute is opened, or at the latest request for more evidence:
+
+- a period of 24 hours or less gets no reminder;
+- a period that started less than 12 hours ago gets none yet; a later run sends it.
+
+Each run claims a deadline with a conditional `UPDATE` of the column before notifying, so a
+deadline is reminded at most once, even when two runs overlap. A request for more evidence sets a new deadline and clears the column, which re-arms the
 reminder. Run the job hourly with cron; `--now` replays a later moment.
 
 ## Android client
@@ -160,8 +187,13 @@ tap routing from `data.link`, and the permission-denied path (T1 client side, T4
 `backend/tests/test_push_notifications.py`:
 
 - tokens: registering twice keeps one row, a token moves to the account that registers it
-  last, one account can have several devices, deleting removes only the caller's own token
-  and is idempotent, sign-in and a known platform are required;
+  last (the same row, updated), one account can have several devices and keeps the 10 most
+  recent, deleting removes only the caller's own token and is idempotent, sign-in and a
+  known platform are required; the Postgres statement resolves the token conflict itself;
+- sending: the response and the realtime update go out before the push; a request that fails
+  after queueing still sends it, and a `500` does not wait for it; a database failure while
+  sending is only logged; outside a request the push is sent at once; devices are sent to in
+  parallel; a hanging device is dropped at the deadline while the others count;
 - every notification is pushed with its channel, tag and `data` (a chat start, an order);
   the channel follows the kind; a notification without a page has no `link`;
 - a chat message is pushed to the other participant only, without a notification row or
@@ -176,7 +208,8 @@ tap routing from `data.link`, and the permission-denied path (T1 client side, T4
   only logged;
 - the reminder goes once to whoever can answer, skips past and more-than-24-hour deadlines
   and decided disputes, follows `--now`, and is re-armed for both participants by a new
-  evidence request.
+  evidence request; overlapping runs send it once; short and just-started periods are
+  skipped, counting from the latest evidence request.
 
 ## Manual demo (backend)
 
