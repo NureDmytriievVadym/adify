@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
 import '../auth/auth_controller.dart';
+import '../chats/chats_refresh.dart';
+import '../links/app_link.dart';
 import '../links/pending_link.dart';
 import 'push_prompt_store.dart';
 import 'push_service.dart';
@@ -67,6 +69,9 @@ class PushController extends ChangeNotifier {
 
   /// Whether a registration stopped waiting for [_forgetting].
   bool _outranDeletion = false;
+
+  /// Reaches the chat on screen, which takes its own pushes. Set by the router.
+  ChatsRefresh? chats;
 
   /// The account whose token is registered, or being registered.
   String? _accountId;
@@ -141,10 +146,15 @@ class PushController extends ChangeNotifier {
   }
 
   /// Android shows nothing for a push while Adify is in front, so Adify puts
-  /// it up itself, on the push's channel. That includes the chat on screen:
-  /// the chat screen does not update live, and the notification tells the
-  /// user to pull the new message in.
+  /// it up itself, on the push's channel. Only a push for the chat on screen
+  /// is not shown: that chat loads the new message instead.
   Future<void> _showInFront(PushMessage message) async {
+    final uri = Uri.parse(
+      AppLink.route(message.link ?? '', site: _links.site) ?? '',
+    );
+    if (uri.pathSegments case ['chats', final chatId]) {
+      if (chats?.messageArrived(chatId) ?? false) return;
+    }
     try {
       await service.show(message);
     } catch (error) {

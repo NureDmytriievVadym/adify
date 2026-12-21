@@ -68,6 +68,7 @@ GoRouter buildRouter({
   PushController? push,
 }) {
   final chatsRefresh = ChatsRefresh();
+  push?.chats = chatsRefresh;
 
   // The location last shown to a signed-in user. A redirect at the same place
   // is a refresh (an auth or share change), not a link.

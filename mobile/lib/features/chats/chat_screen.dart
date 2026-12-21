@@ -76,11 +76,13 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
   void initState() {
     super.initState();
     _text.addListener(_onTextChanged);
+    widget.refresh.addOpenChat(_takeMessage);
     _load();
   }
 
   @override
   void dispose() {
+    widget.refresh.removeOpenChat(_takeMessage);
     _text.removeListener(_onTextChanged);
     _text.dispose();
     _scroll.dispose();
@@ -112,6 +114,20 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
   void onReconnected() {
     if (_composerErrorIsOffline) _composerError = null;
     _load(silent: true);
+  }
+
+  /// Loads a message pushed for this chat (ADY-060). Not while another screen
+  /// or app covers it: loading marks the message as read, and the user has not
+  /// seen it.
+  bool _takeMessage(String chatId) {
+    if (!mounted || chatId != widget.chatId) return false;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+      return false;
+    }
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    _load(silent: true);
+    return true;
   }
 
   Future<void> _load({bool silent = false}) async {

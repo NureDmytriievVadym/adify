@@ -4,6 +4,7 @@ import 'package:adify_mobile/app.dart';
 import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/auth_controller.dart';
 import 'package:adify_mobile/core/auth/auth_repository.dart';
+import 'package:adify_mobile/core/chats/chat.dart';
 import 'package:adify_mobile/core/device/incoming_share.dart';
 import 'package:adify_mobile/core/links/pending_link.dart';
 import 'package:adify_mobile/core/push/push_controller.dart';
@@ -31,6 +32,7 @@ void main() {
 
   late FakePushService service;
   late FakeOrdersRepository orders;
+  late FakeChatsRepository chats;
   late PendingLink pending;
   late AuthController auth;
   late PushController push;
@@ -44,6 +46,7 @@ void main() {
     orders = FakeOrdersRepository(
       orderList: [sampleOrder(id: orderId, listingTitle: 'Disputed banner')],
     );
+    chats = FakeChatsRepository();
     pending = PendingLink(site: Uri.parse('https://adify.example'));
     requests = [];
     restoreGate = null;
@@ -94,7 +97,7 @@ void main() {
         theme: ThemeController(MemoryThemeStore()),
         connection: FakeConnection().monitor,
         listings: FakeListingsRepository(),
-        chats: FakeChatsRepository(),
+        chats: chats,
         orders: orders,
         device: device,
         incoming: IncomingShare(device),
@@ -222,6 +225,153 @@ void main() {
         '/api/v1/push-devices',
       );
       expect(service.prompts, 1);
+    });
+  });
+
+  group('the chat on screen', () {
+    const otherChatId = 'a0b1c2d3-e4f5-4a6b-8c7d-0e1f2a3b4c5d';
+    const message = PushMessage(
+      title: 'Digital Daily',
+      body: 'The banner is ready.',
+      channel: 'chats',
+      tag: 'chat-$chatId',
+      kind: 'chat_message',
+      link: '/chats/$chatId',
+    );
+
+    /// The other side writes, and the backend sends the push.
+    void arrive() {
+      final thread = chats.threadData;
+      chats.threadData = ChatThread(
+        chat: thread.chat,
+        messages: [
+          ...thread.messages,
+          sampleMessage(id: 'msg-3', text: 'The banner is ready.'),
+        ],
+      );
+      service.receiveInFront(message);
+    }
+
+    Future<void> openChat(WidgetTester tester) async {
+      await launch(tester);
+      pending.open('/chats/$chatId');
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.text('The banner is ready.'), findsNothing);
+    }
+
+    testWidgets('gets the message instead of a notification', (tester) async {
+      await openChat(tester);
+      arrive();
+      await tester.pumpAndSettle();
+
+      expect(service.shown, isEmpty);
+      expect(find.text('The banner is ready.'), findsOneWidget);
+    });
+
+    testWidgets('opened from the list, it does the same', (tester) async {
+      chats.chatList = [sampleChat(id: chatId)];
+      await launch(tester);
+      await tester.tap(find.byIcon(Icons.chat_bubble_outline));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Digital Daily').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsOneWidget);
+
+      arrive();
+      await tester.pumpAndSettle();
+
+      expect(service.shown, isEmpty);
+      expect(find.text('The banner is ready.'), findsOneWidget);
+    });
+
+    testWidgets('a push for another chat is shown', (tester) async {
+      await openChat(tester);
+      final loads = chats.threadCalls;
+
+      service.receiveInFront(
+        const PushMessage(kind: 'chat_message', link: '/chats/$otherChatId'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(service.shown, hasLength(1));
+      expect(chats.threadCalls, loads);
+    });
+
+    testWidgets('an order push is shown over it', (tester) async {
+      await openChat(tester);
+      service.receiveInFront(
+        const PushMessage(
+          kind: 'price_change_proposed',
+          link: '/orders/$orderId',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(service.shown, hasLength(1));
+    });
+
+    testWidgets('left, its pushes are shown again', (tester) async {
+      await openChat(tester);
+      await tester.tap(find.byTooltip('Home'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsNothing);
+
+      arrive();
+      await tester.pumpAndSettle();
+      expect(service.shown, hasLength(1));
+    });
+
+    testWidgets('covered by another screen, its pushes are shown', (
+      tester,
+    ) async {
+      await openChat(tester);
+      unawaited(
+        Navigator.of(tester.element(find.byType(ChatScreen))).push(
+          MaterialPageRoute<void>(builder: (_) => const Text('Attachment')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      arrive();
+      await tester.pumpAndSettle();
+      expect(service.shown, hasLength(1));
+    });
+
+    testWidgets('while Adify is not in front, its pushes are shown', (
+      tester,
+    ) async {
+      await openChat(tester);
+      final loads = chats.threadCalls;
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+
+      arrive();
+      await tester.pump();
+      await tester.pump();
+
+      expect(service.shown, hasLength(1));
+      // Loading it would mark a message as read that nobody has seen.
+      expect(chats.threadCalls, loads);
+    });
+
+    testWidgets('a tapped push for another chat replaces it', (tester) async {
+      await openChat(tester);
+
+      service.tapInBackground(
+        const PushMessage(kind: 'chat_message', link: '/chats/$otherChatId'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(chats.threadIds.last, otherChatId);
+      expect(
+        tester.widget<ChatScreen>(find.byType(ChatScreen)).chatId,
+        otherChatId,
+      );
     });
   });
 
