@@ -398,6 +398,8 @@ async def _deliver(session: AsyncSession, items: list[tuple[list[uuid.UUID], Pus
                 .order_by(PushDevice.created_at, PushDevice.id)
             )
             sends.extend((device_id, token, message) for device_id, token in rows)
+        # Ends the read, so no database connection is held while waiting for FCM.
+        await session.commit()
         if not sends:
             return 0
         sender = get_push_sender()
@@ -438,9 +440,24 @@ async def flush(items: list[tuple[list[uuid.UUID], PushMessage]]) -> int:
         return 0
 
 
+# Flushes of failed requests, kept referenced until they finish.
+_flushes: set[asyncio.Task[int]] = set()
+
+
+async def drain() -> None:
+    """Wait for the flushes still running in the background (tests)."""
+    while _flushes:
+        await asyncio.wait(set(_flushes))
+
+
 class PushDispatchMiddleware:
     """Sends the pushes an HTTP request raised after its response, like a background task:
-    the client has its answer and the realtime update has gone out before FCM is called."""
+    the client has its answer and the realtime update has gone out before FCM is called.
+
+    A queued push belongs to an action that is already committed, so it is sent even when
+    the request fails later. The 500 answer to an unhandled error is written outside this
+    middleware; the flush then runs as a task of its own so that answer does not wait.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -453,6 +470,12 @@ class PushDispatchMiddleware:
         reset = _pending.set(pending)
         try:
             await self.app(scope, receive, send)
-        finally:
+        except BaseException:
             _pending.reset(reset)
-            await flush(pending)
+            if pending:
+                task = asyncio.create_task(flush(pending))
+                _flushes.add(task)
+                task.add_done_callback(_flushes.discard)
+            raise
+        _pending.reset(reset)
+        await flush(pending)
