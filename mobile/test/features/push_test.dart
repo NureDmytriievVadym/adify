@@ -225,6 +225,26 @@ void main() {
     });
   });
 
+  testWidgets('a tapped push for another order replaces the open one', (
+    tester,
+  ) async {
+    const otherOrderId = 'b0b1c2d3-e4f5-4a6b-8c7d-0e1f2a3b4c5d';
+    orders.orderList.add(
+      sampleOrder(id: otherOrderId, listingTitle: 'Second order'),
+    );
+    await launch(tester);
+    pending.open('/orders/$orderId');
+    await tester.pumpAndSettle();
+
+    service.tapInBackground(
+      const PushMessage(kind: 'dispute_opened', link: '/orders/$otherOrderId'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(orders.lastId, otherOrderId);
+    expect(find.text('Second order'), findsWidgets);
+  });
+
   group('permission denied', () {
     testWidgets('the app stays usable and Profile explains how to turn it on', (
       tester,
