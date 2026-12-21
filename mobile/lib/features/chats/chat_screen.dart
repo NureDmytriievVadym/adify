@@ -35,6 +35,7 @@ class ChatScreen extends StatefulWidget {
     required this.refresh,
     this.pickAttachments = pickChatAttachments,
     this.openAttachment = openDownloadedAttachment,
+    this.onHome,
   });
 
   static const int maxAttachments = 5;
@@ -47,6 +48,9 @@ class ChatScreen extends StatefulWidget {
   final ChatsRefresh refresh;
   final PickAttachments pickAttachments;
   final OpenAttachment openAttachment;
+
+  /// The way out when no screen is below this one, as after a link (ADY-063).
+  final VoidCallback? onHome;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -329,6 +333,13 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: widget.onHome == null || Navigator.of(context).canPop()
+            ? null
+            : IconButton(
+                tooltip: 'Home',
+                onPressed: widget.onHome,
+                icon: const Icon(Icons.home_outlined),
+              ),
         title: chat == null
             ? const Text('Chat')
             : Column(

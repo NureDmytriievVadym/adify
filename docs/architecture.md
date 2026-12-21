@@ -121,7 +121,9 @@ and 443. Leave `ADIFY_TLS_DIRECTIVE` explicitly empty for Caddy's automatic
 public certificates. For a pre-issued certificate, set it to
 `tls /certs/fullchain.pem /certs/privkey.pem` and mount those files read-only
 into Caddy with a deployment override that lives outside the repository.
-Store the JWT and database secrets outside source control. Make ports 80 and 443
+For Android App Links (ADY-063), set `ADIFY_ANDROID_CERT_SHA256` to the app's
+signing certificate fingerprints and build the APK for `ADIFY_SITE_HOST`; see
+[story #63](story-63.md). Store the JWT and database secrets outside source control. Make ports 80 and 443
 reachable for public TLS and keep the app and database ports private. Verify
 HTTP redirection, certificates, cookie rotation, chat WSS and signed Mono
 callback delivery on the public deployment.

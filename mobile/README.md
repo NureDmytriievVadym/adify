@@ -90,13 +90,40 @@ just mobile-install  # adb install -r on the connected device
 The APK lands in `build/app/outputs/flutter-apk/app-release.apk`. CI runs the
 same checks in the `mobile` job of `.github/workflows/checks.yml` and uploads
 the APK as the `adify-release-apk` artifact. Set the repository variable
-`ADIFY_API_BASE_URL` to bake a different API URL into CI builds.
+`ADIFY_API_BASE_URL` to bake a different API URL into CI builds, and
+`ADIFY_WEB_BASE_URL` (optionally `ADIFY_LINK_HOST`, which must match its host)
+for App Links (ADY-063).
+
+## Links from emails and messengers (ADY-063)
+
+Links to listings, orders, and chats on the Adify website open the matching
+screen (Android App Links). No domain is fixed in the repository; pass the
+website's origin to the build:
+
+```sh
+just mobile-apk \
+  --dart-define=ADIFY_API_BASE_URL=https://adify.example.com/api/v1 \
+  --dart-define=ADIFY_WEB_BASE_URL=https://adify.example.com
+```
+
+| Setting              | Kind                                    | Default                                                                      |
+| -------------------- | --------------------------------------- | ---------------------------------------------------------------------------- |
+| `ADIFY_LINK_HOST`    | Gradle property or environment variable | Host of `ADIFY_WEB_BASE_URL`; build fails if different; else `adify.invalid` |
+| `ADIFY_WEB_BASE_URL` | `--dart-define`                         | `http://10.0.2.2:5173` on Android                                            |
+
+The website must publish the signing certificate in
+`/.well-known/assetlinks.json` (`ADIFY_ANDROID_CERT_SHA256` in the web
+environment), and Android 12+ verifies only a public HTTPS host. The
+fingerprints, the `adb` checks, and the acceptance demo are in
+[docs/story-63.md](../docs/story-63.md).
 
 ## Release signing
 
 `app/build.gradle.kts` signs with `android/key.properties` when the file
 exists, and falls back to the debug key otherwise (so demos and
-`flutter run --release` work out of the box).
+`flutter run --release` work out of the box). App Links verify against the
+certificate the APK is signed with, so `assetlinks.json` must list the one in
+use (see [docs/story-63.md](../docs/story-63.md#signing-certificate-fingerprints)).
 
 For a real release build:
 

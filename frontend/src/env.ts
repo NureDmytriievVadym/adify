@@ -1,4 +1,5 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
+import { parseFingerprints } from '#lib/links/asset-links.ts';
 
 export const variables = defineEnvVars({
   PUBLIC_API_BASE_URL: {
@@ -17,5 +18,11 @@ export const variables = defineEnvVars({
       }
       return url.origin;
     },
+  },
+  ADIFY_ANDROID_CERT_SHA256: {
+    description:
+      'Comma-separated SHA-256 fingerprints of the certificates that sign the Android app, ' +
+      'published in /.well-known/assetlinks.json for Android App Links (ADY-063).',
+    schema: parseFingerprints,
   },
 });

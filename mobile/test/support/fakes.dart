@@ -8,6 +8,7 @@ import 'package:adify_mobile/core/chats/chat.dart';
 import 'package:adify_mobile/core/chats/chats_repository.dart';
 import 'package:adify_mobile/core/device/device_file.dart';
 import 'package:adify_mobile/core/device/device_files.dart';
+import 'package:adify_mobile/core/links/link_actions.dart';
 import 'package:adify_mobile/core/listings/listing.dart';
 import 'package:adify_mobile/core/listings/listing_filters.dart';
 import 'package:adify_mobile/core/listings/listings_repository.dart';
@@ -650,4 +651,22 @@ class FakeDeviceFiles implements DeviceFiles {
 
   @override
   Future<void> openAppSettings() async => settingsOpened++;
+}
+
+// ---------------------------------------------------------------- links
+
+class FakeLinkActions implements LinkActions {
+  final List<Uri> opened = [];
+  final List<({String text, String? subject})> shared = [];
+
+  @override
+  Future<bool> openWebsite(Uri url) async {
+    opened.add(url);
+    return true;
+  }
+
+  @override
+  Future<void> share(String text, {String? subject}) async {
+    shared.add((text: text, subject: subject));
+  }
 }

@@ -16,6 +16,7 @@
   import OrderStages from '#lib/components/OrderStages.svelte';
   import ParticipantReviewForm from '#lib/components/ParticipantReviewForm.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
+  import { page } from '$app/state';
   import { categoryName, formatUah } from '#lib/listings/catalog.ts';
   import {
     formatDay,
@@ -34,6 +35,10 @@
     data.loaded?.accountId === session.account?.id ? data.loaded?.value : null,
   );
   let result = $derived(loaded?.order);
+  // ADY-063: a dispute email opened without a session returns here after sign-in.
+  const signInHref = $derived(
+    `/sign-in?next=${encodeURIComponent(page.url.pathname + page.url.search)}`,
+  );
   const paymentNote = $derived(loaded?.payment?.ok ? returnNote(loaded.payment.value) : null);
   let paymentError: string | null = $state(null);
   let paying = $state(false);
@@ -112,7 +117,7 @@
   {#if !session.account && session.restored}
     <h1 class="visually-hidden">Order</h1>
     <p class="field-hint">Sign in to see this order.</p>
-    <a class="button button-dark" href="/sign-in">Sign in <Icon name="arrow" /></a>
+    <a class="button button-dark" href={signInHref}>Sign in <Icon name="arrow" /></a>
   {:else if !session.account || !result}
     <h1 class="visually-hidden">Order</h1>
     <p class="field-hint" role="status">Loading the order…</p>

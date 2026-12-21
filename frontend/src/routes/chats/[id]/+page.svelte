@@ -4,6 +4,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import { session } from '#lib/accounts/session.svelte.ts';
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { roleName } from '#lib/chats/api.ts';
   import CreateOrderForm from '#lib/components/CreateOrderForm.svelte';
   import ChatMessages from '#lib/chats/ChatMessages.svelte';
@@ -18,6 +19,10 @@
   const result = $derived(loaded?.chat);
   const orders = $derived(loaded?.orders.ok ? loaded.orders.value : []);
   let creating = $state(false);
+  // ADY-063: a link from an email or the app lands here signed out; return after sign-in.
+  const signInHref = $derived(
+    `/sign-in?next=${encodeURIComponent(page.url.pathname + page.url.search)}`,
+  );
 
   $effect(() => {
     void data.loaded;
@@ -42,7 +47,7 @@
   {#if !session.account && session.restored}
     <h1 class="visually-hidden">Chat</h1>
     <p class="field-hint">Sign in to open this chat.</p>
-    <a class="button button-dark" href="/sign-in">Sign in <Icon name="arrow" /></a>
+    <a class="button button-dark" href={signInHref}>Sign in <Icon name="arrow" /></a>
   {:else if !session.account || !result}
     <h1 class="visually-hidden">Chat</h1>
     <p class="field-hint" role="status">Loading the chat…</p>
