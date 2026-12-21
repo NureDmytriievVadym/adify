@@ -73,7 +73,7 @@
         </provider>
         <!-- ADY-060: pushes shown by Android while Adify is not in front. The backend names one
              of the three channels Adify creates (chats, orders, disputes); a push without one
-             goes to Orders. Firebase is set up from --dart-defines in Dart (there is no
+             goes to Orders. Firebase is set up from dart-defines in Dart (there is no
              google-services.json), and a build without them never starts it. The icon is
              monochrome, as the status bar needs; lib/core/push uses it too, which also keeps it
              from being shrunk away. -->
