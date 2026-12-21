@@ -30,6 +30,7 @@ void main() {
   late Future<http.Response> Function(http.Request) pushDevices;
   var refreshStatus = 200;
   var expiresIn = 900;
+  var access = 'access-1';
 
   setUp(() {
     requests = [];
@@ -39,6 +40,7 @@ void main() {
     pushDevices = (_) async => http.Response('', 204);
     refreshStatus = 200;
     expiresIn = 900;
+    access = 'access-1';
     api = ApiClient(
       baseUrl: Uri.parse('http://api.test/api/v1'),
       httpClient: MockClient((request) async {
@@ -49,7 +51,10 @@ void main() {
         if (path.endsWith('/auth/refresh') && refreshStatus != 200) {
           return http.Response('{"detail":"Session expired"}', refreshStatus);
         }
-        return http.Response(tokensJson(expiresIn: expiresIn), 200);
+        return http.Response(
+          tokensJson(access: access, expiresIn: expiresIn),
+          200,
+        );
       }),
     );
   });
@@ -232,6 +237,82 @@ void main() {
       expect(service.deletedTokens, 1);
       // Without a session the backend cannot be asked to remove it.
       expect(pushRequests().length, before);
+    });
+
+    test('the next account waits for the old token to be deleted', () async {
+      auth = authWith(storedToken: 'refresh-1');
+      final push = controllerFor(service);
+      await Future.wait([auth.restoreSession(), push.start()]);
+      await settle();
+      service.deleteGate = Completer<void>();
+
+      await auth.signOut();
+      access = 'access-2';
+      await auth.signIn(email: 'b@b.co', password: 'secret123');
+      await settle();
+      expect(service.deletedTokens, 1);
+      expect(pushRequests().last.method, 'DELETE');
+
+      service.deleteGate!.complete();
+      await settle();
+
+      final put = pushRequests().last;
+      expect(put.method, 'PUT');
+      expect(put.headers['authorization'], 'Bearer access-2');
+      expect(jsonDecode(put.body)['token'], 'fcm-token-after-delete-1');
+      expect(pushRequests().where((r) => r.method == 'PUT'), hasLength(2));
+    });
+
+    test('a failed deletion does not stop the next registration', () async {
+      auth = authWith(storedToken: 'refresh-1');
+      final push = controllerFor(service);
+      await Future.wait([auth.restoreSession(), push.start()]);
+      await settle();
+      service.failDelete = true;
+
+      await auth.signOut();
+      await auth.signIn(email: 'b@b.co', password: 'secret123');
+      await settle();
+
+      // The token still works, so it moves to the new account.
+      expect(pushRequests().last.method, 'PUT');
+      expect(jsonDecode(pushRequests().last.body)['token'], 'fcm-token-1');
+    });
+
+    testWidgets('a deletion that hangs holds registration only for a while', (
+      tester,
+    ) async {
+      auth = authWith(storedToken: 'refresh-1');
+      final push = controllerFor(service);
+      await tester.runAsync(
+        () => Future.wait([auth.restoreSession(), push.start()]),
+      );
+      await tester.runAsync(settle);
+      service.deleteGate = Completer<void>();
+
+      unawaited(
+        auth.signOut().then(
+          (_) => auth.signIn(email: 'b@b.co', password: 'secret123'),
+        ),
+      );
+      await tester.pump();
+      expect(auth.status, AuthStatus.signedIn);
+      expect(pushRequests().last.method, 'DELETE');
+
+      await tester.pump(PushController.forgetTokenTimeout);
+      await tester.pump();
+      expect(pushRequests().last.method, 'PUT');
+      expect(jsonDecode(pushRequests().last.body)['token'], 'fcm-token-1');
+
+      // It went through after all and took the registered token with it.
+      service.deleteGate!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(pushRequests().last.method, 'PUT');
+      expect(
+        jsonDecode(pushRequests().last.body)['token'],
+        'fcm-token-after-delete-1',
+      );
     });
 
     test('a failed registration is retried on resume', () async {

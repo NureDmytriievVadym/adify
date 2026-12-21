@@ -337,6 +337,7 @@ class FakeChatsRepository implements ChatsRepository {
 
   int chatsCalls = 0;
   int threadCalls = 0;
+  final List<String> threadIds = [];
   int saveThreadsCalls = 0;
   final List<List<String>> markedRead = [];
   final List<String> sentTexts = [];
@@ -360,6 +361,7 @@ class FakeChatsRepository implements ChatsRepository {
   @override
   Future<ChatThread> thread(String chatId) async {
     threadCalls++;
+    threadIds.add(chatId);
     if (error != null) throw error!;
     return threadData;
   }
@@ -696,6 +698,12 @@ class FakePushService implements PushService {
   /// The push whose tap started the app.
   PushMessage? launch;
 
+  /// Holds [deleteToken] back until completed.
+  Completer<void>? deleteGate;
+
+  /// Makes [deleteToken] fail, as without a connection.
+  bool failDelete = false;
+
   /// Makes [start] fail, as Firebase does with options it rejects.
   bool failStart = false;
 
@@ -762,6 +770,8 @@ class FakePushService implements PushService {
   @override
   Future<void> deleteToken() async {
     deletedTokens++;
+    await deleteGate?.future;
+    if (failDelete) throw StateError('No connection to Firebase');
     // Firebase makes a new token the next time one is asked for.
     currentToken = 'fcm-token-after-delete-$deletedTokens';
   }

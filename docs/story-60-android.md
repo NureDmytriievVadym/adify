@@ -97,6 +97,10 @@ The `DELETE` runs in `AuthController.beforeSignOut` while the access token is st
 is best effort: it gets 3 seconds, and sign-out goes ahead when it fails, hangs, or the
 device is offline. Deleting the token at Firebase afterwards stops pushes for the previous
 account even when the `DELETE` never reached the server. The next sign-in gets a new token.
+Its registration waits for the deletion, so that it does not register the token that is
+being deleted. It waits at most 5 seconds. If the deletion finishes later than that, the app
+registers the new token then. If the deletion fails, the old token still works and moves to
+the new account.
 
 The app uses FCM registration tokens (`getToken`, `onTokenRefresh`), which is what the
 backend stores and sends to. firebase_messaging 17 marks them deprecated in favour of opt-in
@@ -199,6 +203,8 @@ client over a mock HTTP client):
   deletes the token at Firebase; sign-out still completes when the removal is refused, when
   the device is offline, and when the request hangs (after 3 seconds); an expired session
   drops the token at Firebase without calling the API;
+- the next account registers only after the old token is deleted; a deletion that fails or
+  hangs does not stop it, and one that finishes late registers the new token;
 - taps from each of the three sources open the link, a tap without a link opens home from
   each of them, a foreground push is shown before its tap opens it, and a website-only page
   opens the website;

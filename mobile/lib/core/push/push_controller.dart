@@ -32,7 +32,9 @@ enum PushStatus {
 ///   access token is still valid. That is best effort: [AuthController] gives
 ///   it a few seconds and signs out whatever happens. Leaving the signed-in
 ///   state, also by an expired session, then invalidates the token at
-///   Firebase, so that the previous account's pushes stop arriving.
+///   Firebase, so that the previous account's pushes stop arriving. The next
+///   account's registration waits for that, or it would register a token that
+///   is about to die.
 /// - Every tap opens its link through [PendingLink.open], whichever way it
 ///   came in; one without a link opens the home screen.
 /// - The notification permission is asked for once, after the first sign-in,
@@ -57,6 +59,14 @@ class PushController extends ChangeNotifier {
   bool _running = false;
   bool _disposed = false;
   final List<StreamSubscription<Object>> _subscriptions = [];
+
+  /// How long registering waits for the previous account's token to be
+  /// deleted at Firebase.
+  static const Duration forgetTokenTimeout = Duration(seconds: 5);
+  Future<void>? _forgetting;
+
+  /// Whether a registration stopped waiting for [_forgetting].
+  bool _outranDeletion = false;
 
   /// The account whose token is registered, or being registered.
   String? _accountId;
@@ -153,7 +163,7 @@ class PushController extends ChangeNotifier {
     if (account != null) {
       unawaited(_signedIn());
     } else if (hadAccount) {
-      unawaited(_forgetToken());
+      _forgetting = _forgetToken();
     }
   }
 
@@ -162,12 +172,16 @@ class PushController extends ChangeNotifier {
     await _askOnce();
   }
 
-  Future<void> _register([String? fresh]) async {
+  Future<void> _register() async {
     final account = _accountId;
     if (account == null) return;
     try {
-      final token = fresh ?? await service.token();
-      if (token == null || token.isEmpty) return;
+      await _forgetting?.timeout(
+        forgetTokenTimeout,
+        onTimeout: () => _outranDeletion = true,
+      );
+      final token = await service.token();
+      if (token == null || token.isEmpty || _accountId != account) return;
       await _api.send(
         'PUT',
         '/push-devices',
@@ -182,10 +196,10 @@ class PushController extends ChangeNotifier {
     }
   }
 
-  void _tokenRefreshed(String token) {
+  void _tokenRefreshed(String _) {
     if (_accountId == null) return;
     _registered = null;
-    unawaited(_register(token));
+    unawaited(_register());
   }
 
   /// Runs before sign-out, while the session is still valid.
@@ -206,6 +220,12 @@ class PushController extends ChangeNotifier {
       await service.deleteToken();
     } catch (error) {
       debugPrint('Push token not deleted at Firebase: $error');
+    }
+    if (_outranDeletion) {
+      // An account registered the token that has just been deleted.
+      _outranDeletion = false;
+      _registered = null;
+      unawaited(_register());
     }
   }
 
