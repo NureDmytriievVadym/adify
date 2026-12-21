@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fakes.dart';
+import '../support/lifecycle.dart';
 
 /// ADY-061-T1 and T4: "Add evidence" > "Camera" and its failure states.
 void main() {
@@ -162,4 +163,46 @@ void main() {
       );
     });
   }
+
+  testWidgets('an unsent photo survives leaving Adify and coming back', (
+    tester,
+  ) async {
+    orders.uploadError = const ApiException.noConnection();
+    await pumpOrder(tester);
+    await takePhoto(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Discard photo'), findsOneWidget);
+    final loads = orders.detailCalls;
+
+    leaveApp(tester);
+    returnToApp(tester);
+    await tester.pumpAndSettle();
+    expect(orders.detailCalls, loads + 1);
+    expect(find.text('Discard photo'), findsOneWidget);
+
+    orders.uploadError = null;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(orders.sentEvidence.last.files, ['photo.jpg']);
+    expect(find.text('photo.jpg · 2 KB'), findsOneWidget);
+  });
+
+  testWidgets('an upload goes on while the order reloads', (tester) async {
+    orders.uploadGate = Completer<void>();
+    await pumpOrder(tester);
+    await takePhoto(tester);
+    final loads = orders.detailCalls;
+
+    leaveApp(tester);
+    returnToApp(tester);
+    await tester.pump();
+    await tester.pump();
+    expect(orders.detailCalls, loads + 1);
+    expect(find.text('Uploading and scanning photo.jpg…'), findsOneWidget);
+
+    orders.uploadGate!.complete();
+    await tester.pumpAndSettle();
+    expect(orders.sentEvidence, hasLength(1));
+    expect(find.text('photo.jpg · 2 KB'), findsOneWidget);
+  });
 }

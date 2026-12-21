@@ -35,6 +35,12 @@ This directory currently contains the foundation of the story:
 - **ADY-062 — Offline view:** chats and active orders are saved on the device
   and open without a connection, read-only and with the time of the last update;
   they sync when the network is back ([story #62](../docs/story-62.md)).
+- **ADY-063 — App Links:** links to listings, orders, and chats open their
+  screens ([story #63](../docs/story-63.md)).
+- **ADY-060 — Push notifications:** chat messages, order changes, price
+  proposals, disputes, and evidence deadlines arrive through Firebase Cloud
+  Messaging on three channels; a tap opens the chat or order. Push is off in
+  builds without a Firebase project ([Android part of story #60](../docs/story-60-android.md)).
 
 The formal device acceptance pass (Android 9 emulator + physical Android 12+
 device) is the remaining step; the checklist and prerequisites are below.
@@ -42,8 +48,8 @@ device) is the remaining step; the checklist and prerequisites are below.
 ## Requirements
 
 - Flutter 3.50.x (Dart 3.14.x) — the version pinned in CI.
-- Android SDK with platform 36, build-tools, platform-tools, and an **API 28**
-  system image for the acceptance emulator.
+- Android SDK with platform 36, build-tools, platform-tools, and an **API 28** system image for the acceptance
+  emulator. Push needs a system image with Google Play.
 - JDK 21 or newer. Android Studio's bundled JBR works.
 - Android Studio is optional; it is just the easiest way to install the SDK and
   create the Android 9 emulator.
@@ -117,6 +123,28 @@ environment), and Android 12+ verifies only a public HTTPS host. The
 fingerprints, the `adb` checks, and the acceptance demo are in
 [docs/story-63.md](../docs/story-63.md).
 
+## Push notifications (ADY-060)
+
+No Firebase project and no `google-services.json` are in the repository, and
+the google-services Gradle plugin is not used. Pass the Firebase options of the
+Android app `app.adify.android` as four defines; without them the app runs with
+push off and Profile says "Not available in this build":
+
+```sh
+just mobile-run \
+  --dart-define=ADIFY_FIREBASE_API_KEY=AIza... \
+  --dart-define=ADIFY_FIREBASE_APP_ID=1:123456789012:android:0123456789abcdef \
+  --dart-define=ADIFY_FIREBASE_PROJECT_ID=adify-demo \
+  --dart-define=ADIFY_FIREBASE_SENDER_ID=123456789012
+```
+
+All four or none: a partial set stops the app at launch with the missing names.
+The backend sends through the same project with the service account in
+`ADIFY_FCM_SERVICE_ACCOUNT`. The token is registered after sign-in and removed
+before sign-out. The permission is asked once after the first sign-in, and the
+app works the same when it is denied. Setup, the payload contract, and the
+manual demo are in [docs/story-60-android.md](../docs/story-60-android.md).
+
 ## Release signing
 
 `app/build.gradle.kts` signs with `android/key.properties` when the file
@@ -177,6 +205,7 @@ lib/
     chats/                   chat and message models, repository, refresh signal
     offline/                 saved copies, connection monitor, server-or-copy loading
     orders/                  order model and repository
+    push/                    push service (Firebase), token lifecycle, taps, permission
     listings/                listing and category models, filters, repository
     router/                  routes and the signed-in/signed-out redirect
     theme/                   palette, theme mode, persisted choice
@@ -187,7 +216,7 @@ lib/
     orders/                  order list, detail, stages, evidence, status badge
     share/                   attaching content shared from other apps
     listings/                browse, filters, card, detail, empty/error states
-    profile/                 account, appearance, sign out
+    profile/                 account, notifications, appearance, sign out
     shell/                   bottom navigation (Browse, Profile)
 test/                        unit + widget tests
 ```

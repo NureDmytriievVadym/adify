@@ -9,6 +9,8 @@ import '../../core/chats/chats_repository.dart';
 import '../../core/format.dart';
 import '../../core/offline/connection_monitor.dart';
 import '../../core/offline/loaded.dart';
+import '../../core/push/open_screens.dart';
+import '../../core/router/app_router.dart';
 import '../../core/widgets/message_view.dart';
 import '../../core/widgets/offline_banner.dart';
 import 'attachment_viewer_screen.dart';
@@ -35,6 +37,7 @@ class ChatScreen extends StatefulWidget {
     required this.refresh,
     this.pickAttachments = pickChatAttachments,
     this.openAttachment = openDownloadedAttachment,
+    this.openScreens,
     this.onHome,
   });
 
@@ -49,6 +52,9 @@ class ChatScreen extends StatefulWidget {
   final PickAttachments pickAttachments;
   final OpenAttachment openAttachment;
 
+  /// Where pushes for this chat come from (ADY-060).
+  final OpenScreens? openScreens;
+
   /// The way out when no screen is below this one, as after a link (ADY-063).
   final VoidCallback? onHome;
 
@@ -56,7 +62,8 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen>
+    with OfflineAware<ChatScreen>, CatchesUp<ChatScreen> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
 
@@ -113,6 +120,15 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
     if (_composerErrorIsOffline) _composerError = null;
     _load(silent: true);
   }
+
+  @override
+  OpenScreens? get openScreens => widget.openScreens;
+
+  @override
+  String get recordRoute => AppRoutes.chat(widget.chatId);
+
+  @override
+  void catchUp() => _load(silent: true);
 
   Future<void> _load({bool silent = false}) async {
     final requestId = ++_requestId;
