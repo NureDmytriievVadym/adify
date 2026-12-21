@@ -13,14 +13,18 @@ release pays the provider as for accepted work, a full refund returns every char
 customer's card, and a split returns part of the price and pays the provider for the rest;
 each makes the order done. Asking for more evidence keeps the order disputed and starts a new
 period in which both participants can add evidence.
+
+ADY-060 (T3): ``send_evidence_reminders`` (``python -m adify_api.jobs --job
+dispute-reminders``, hourly) reminds whoever can still add evidence 24 hours before the
+period ends.
 """
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
@@ -29,7 +33,7 @@ from adify_api.core import private_files
 from adify_api.notifications import events
 from adify_api.notifications.events import title_of, uah
 from adify_api.notifications.models import NotificationKind
-from adify_api.notifications.service import notify_dispute_opened
+from adify_api.notifications.service import notify, notify_dispute_opened
 from adify_api.orders.dispute_models import DisputeEvidenceRequest, OrderDispute
 from adify_api.orders.errors import OrderError
 from adify_api.orders.fees import provider_share, split_refund
@@ -49,6 +53,11 @@ logger = logging.getLogger(__name__)
 # The SRS sets no length; the same as an evidence note.
 EXPLANATION_LIMIT = 2000
 NOTE_LIMIT = 2000
+# ADY-060 (T3): how long before the counter-evidence deadline the reminder goes out.
+EVIDENCE_REMINDER_BEFORE = timedelta(hours=24)
+# A period must have run this long before its reminder, so it never lands right after the
+# notice that started the period.
+EVIDENCE_REMINDER_MIN_AGE = timedelta(hours=12)
 
 
 async def find_dispute(session: AsyncSession, order: Order) -> OrderDispute | None:
@@ -444,6 +453,8 @@ async def request_more_evidence(
     note = _decision_note(note)
     due = evidence_deadline(now, settings.counter_evidence_business_days)
     dispute.evidence_due_at = due
+    # ADY-060: the new period gets its own 24-hour reminder.
+    dispute.evidence_reminder_for = None
     dispute.evidence_requests.append(
         DisputeEvidenceRequest(requested_by_id=moderator.id, note=note, created_at=now, due_at=due)
     )
@@ -467,6 +478,106 @@ async def request_more_evidence(
         "The moderator decides after that.",
     )
     return dispute
+
+
+def can_add_evidence(dispute: OrderDispute, order: Order) -> list[uuid.UUID]:
+    """Who may still add evidence while the period runs (FR-090, ADY-032): the participant
+    who did not open the dispute, and both once a moderator asked for more evidence."""
+    participants = [order.customer_id, order.provider_id]
+    if dispute.evidence_requests:
+        return participants
+    return [account_id for account_id in participants if account_id != dispute.opened_by_id]
+
+
+def evidence_period_start(dispute: OrderDispute) -> datetime:
+    """When the current counter-evidence period began: the latest request for more evidence
+    (ADY-032), or the opening of the dispute."""
+    if dispute.evidence_requests:
+        return _aware(dispute.evidence_requests[-1].created_at)
+    return _aware(dispute.created_at)
+
+
+def reminder_worthwhile(dispute: OrderDispute, now: datetime) -> bool:
+    """A reminder right after the "dispute opened" or "more evidence" notice only repeats it:
+    skip periods no longer than the reminder window, and periods that began less than
+    ``EVIDENCE_REMINDER_MIN_AGE`` ago (a later run reminds those)."""
+    start = evidence_period_start(dispute)
+    if _aware(dispute.evidence_due_at) - start <= EVIDENCE_REMINDER_BEFORE:
+        return False
+    return now - start >= EVIDENCE_REMINDER_MIN_AGE
+
+
+async def claim_reminder(session: AsyncSession, dispute_id: uuid.UUID, due: datetime) -> bool:
+    """Mark the reminder for ``due`` as sent unless another run already did; the
+    conditional UPDATE is atomic, so overlapping job runs never both remind."""
+    claimed = await session.execute(
+        update(OrderDispute)
+        .where(
+            OrderDispute.id == dispute_id,
+            OrderDispute.evidence_due_at == due,
+            or_(
+                OrderDispute.evidence_reminder_for.is_(None),
+                OrderDispute.evidence_reminder_for != due,
+            ),
+        )
+        .values(evidence_reminder_for=due)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return claimed.rowcount == 1
+
+
+async def send_evidence_reminders(session: AsyncSession, now: datetime | None = None) -> int:
+    """ADY-060 (T3): remind whoever can still add evidence that the counter-evidence period
+    ends within 24 hours, once per deadline; returns how many reminders were sent.
+
+    Run hourly. A deadline already past or more than 24 hours away is skipped, and a new
+    deadline from ``request_more_evidence`` is reminded again. A period of 24 hours or
+    less, or one that began less than 12 hours ago, gets no reminder yet (see
+    ``reminder_worthwhile``).
+    """
+    moment = (now or datetime.now(UTC)).astimezone(UTC)
+    rows = await session.execute(
+        select(OrderDispute, Order)
+        .join(Order, Order.id == OrderDispute.order_id)
+        .where(
+            Order.status == OrderStatus.DISPUTED,
+            OrderDispute.resolved_at.is_(None),
+            OrderDispute.evidence_due_at > moment,
+            OrderDispute.evidence_due_at <= moment + EVIDENCE_REMINDER_BEFORE,
+            or_(
+                OrderDispute.evidence_reminder_for.is_(None),
+                OrderDispute.evidence_reminder_for != OrderDispute.evidence_due_at,
+            ),
+        )
+        .order_by(OrderDispute.evidence_due_at, OrderDispute.id)
+    )
+    candidates = [
+        (dispute, order, dispute.evidence_due_at, can_add_evidence(dispute, order))
+        for dispute, order in rows
+        if reminder_worthwhile(dispute, moment)
+    ]
+    sent = 0
+    for dispute, order, due, recipients in candidates:
+        # Claimed first, so neither a second run nor a crash halfway reminds it twice.
+        if not await claim_reminder(session, dispute.id, due):
+            continue
+        for account_id in recipients:
+            account = await session.get(Account, account_id)
+            if account is None:
+                continue
+            await notify(
+                session,
+                account,
+                NotificationKind.DISPUTE_EVIDENCE_REMINDER,
+                "Dispute evidence is due soon",
+                f"The period for evidence in the dispute on “{title_of(order)}” ends on "
+                f"{kyiv_time(due)}. Add yours on the order page before then; the moderator "
+                "decides after that.",
+                f"/orders/{order.id}",
+            )
+            sent += 1
+    return sent
 
 
 async def _tell_participants(

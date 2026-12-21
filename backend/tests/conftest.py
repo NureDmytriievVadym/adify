@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from decimal import Decimal
 from email.message import EmailMessage
 
@@ -15,6 +15,7 @@ from adify_api.core import mail
 from adify_api.core.config import get_settings
 from adify_api.core.db import Base, get_session
 from adify_api.main import create_app
+from adify_api.notifications import push
 from adify_api.platform_settings.models import StoredSetting
 
 
@@ -59,8 +60,11 @@ async def client(
             yield session
 
     app.dependency_overrides[get_session] = session_override
+    # ADY-060: pushes queued during a request are sent after it with a session of their own.
+    push.use_sessionmaker(sessionmaker)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
+    push.use_sessionmaker(None)
 
 
 @pytest.fixture(autouse=True)
@@ -69,6 +73,36 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[EmailMessage]:
     messages: list[EmailMessage] = []
     monkeypatch.setattr(mail, "_send", messages.append)
     return messages
+
+
+class FakePushSender:
+    """Records every push instead of calling Firebase (ADY-060). Tokens in ``invalid`` are
+    answered as unregistered, and ``error`` makes every send raise."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, push.PushMessage]] = []
+        self.invalid: set[str] = set()
+        self.error: Exception | None = None
+
+    async def send(self, token: str, message: push.PushMessage) -> push.PushResult:
+        if self.error is not None:
+            raise self.error
+        if token in self.invalid:
+            return push.PushResult.INVALID_TOKEN
+        self.sent.append((token, message))
+        return push.PushResult.SENT
+
+    def to(self, token: str) -> list[push.PushMessage]:
+        return [message for sent_to, message in self.sent if sent_to == token]
+
+
+@pytest.fixture(autouse=True)
+def pushes() -> Iterator[FakePushSender]:
+    """No test talks to Firebase; the ones about push read what was sent here."""
+    fake = FakePushSender()
+    push.use_push_sender(fake)
+    yield fake
+    push.use_push_sender(None)
 
 
 async def verify_contacts(sessionmaker: async_sessionmaker[AsyncSession], email: str) -> None:

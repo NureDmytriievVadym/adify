@@ -14,6 +14,10 @@ changes the agreed price and moves the money through Mono first:
 
 The price cannot change while the order is disputed (FR-051) or after it ended. A proposal
 nobody answered is closed when the order ends.
+
+ADY-060 (FR-128): a proposal notifies the other participant, and accepting or declining it
+notifies the proposer, in the app, by email, and by Android push. Withdrawing notifies
+nobody: the other participant had not acted on it yet.
 """
 
 import logging
@@ -24,6 +28,7 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adify_api.accounts.models import Account
+from adify_api.notifications import events
 from adify_api.orders.errors import OrderError
 from adify_api.orders.models import Order, PriceChange, PriceChangeStatus
 from adify_api.orders.state_machine import (
@@ -79,16 +84,16 @@ async def propose_price_change(
         )
     if new_price == order.price:
         raise OrderError(422, "price_unchanged", "Propose a price different from the agreed one.")
-    order.price_changes.append(
-        PriceChange(
-            old_price=order.price,
-            new_price=new_price,
-            status=PriceChangeStatus.PENDING,
-            proposed_by=account,
-            proposed_at=datetime.now(UTC),
-        )
+    change = PriceChange(
+        old_price=order.price,
+        new_price=new_price,
+        status=PriceChangeStatus.PENDING,
+        proposed_by=account,
+        proposed_at=datetime.now(UTC),
     )
+    order.price_changes.append(change)
     await session.commit()
+    await events.price_change_proposed(session, order=order, change=change)
     return order
 
 
@@ -180,6 +185,7 @@ async def accept_price_change(
     order.payment_return_status = outcome.payment_return_status
     order.additional_amount_due = outcome.additional_amount_due
     await session.commit()
+    await events.price_change_accepted(session, order=order, change=change)
     return order
 
 
@@ -199,6 +205,7 @@ async def decline_price_change(
     change.answered_by = account
     change.answered_at = datetime.now(UTC)
     await session.commit()
+    await events.price_change_declined(session, order=order, change=change)
     return order
 
 
