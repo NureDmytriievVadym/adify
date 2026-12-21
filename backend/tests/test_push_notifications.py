@@ -6,6 +6,7 @@ other side, and the counter-evidence period of a dispute is reminded 24 hours be
 ends. No test talks to Firebase: ``conftest.pushes`` records what would be sent.
 """
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -15,9 +16,11 @@ import pytest
 from conftest import FakePushSender
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
 from httpx import AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import select, update
+from sqlalchemy.dialects import postgresql
 from test_dispute_decisions import ask_for_evidence
 from test_disputes import dispute, end_evidence_period
 from test_orders import OFFER, order_body, sign_up
@@ -28,10 +31,12 @@ from test_start_work import create_order, pay
 
 from adify_api import jobs
 from adify_api.accounts.models import AccountRole
+from adify_api.api.v1 import messages as messages_api
 from adify_api.core.config import get_settings
 from adify_api.notifications import push
 from adify_api.notifications.models import PushDevice
-from adify_api.orders.dispute_models import OrderDispute
+from adify_api.orders import disputes
+from adify_api.orders.dispute_models import DisputeEvidenceRequest, OrderDispute
 from adify_api.payments.mono import get_mono
 
 pytestmark = pytest.mark.anyio
@@ -140,6 +145,53 @@ async def test_tokens_need_a_signed_in_user_and_a_known_platform(client, custome
     assert (await register(client, customer, "t", platform="ios")).status_code == 422
     assert (await register(client, customer, "")).status_code == 422
     assert (await register(client, customer, "has space")).status_code == 422
+
+
+async def test_registering_again_updates_the_same_row(client, sessionmaker, customer, provider):
+    async def row() -> PushDevice:
+        async with sessionmaker() as session:
+            [device] = await session.scalars(select(PushDevice))
+            return device
+
+    await register(client, customer, "phone")
+    first = await row()
+    await register(client, customer, "phone")
+    again = await row()
+    await register(client, provider, "phone")
+    moved = await row()
+
+    assert first.id == again.id == moved.id
+    assert first.created_at == again.created_at == moved.created_at
+    assert first.last_seen_at < again.last_seen_at < moved.last_seen_at
+    assert again.account_id == await account_id(client, customer)
+    assert moved.account_id == await account_id(client, provider)
+
+
+def test_postgres_registers_with_one_atomic_statement():
+    """Two PUTs racing on a new token cannot be run on the shared SQLite connection; what
+    makes them safe is that the insert itself resolves the conflict."""
+    values = {"id": uuid.uuid4(), "account_id": uuid.uuid4(), "token": "t", "platform": "android"}
+
+    sql = str(push._upsert("postgresql", values).compile(dialect=postgresql.dialect()))
+
+    assert "ON CONFLICT (token) DO UPDATE SET account_id = excluded.account_id" in sql
+
+
+async def test_an_account_keeps_its_ten_most_recent_devices(
+    client, sessionmaker, customer, provider
+):
+    await register(client, provider, "someone-else")
+    for number in range(10):
+        await register(client, customer, f"phone-{number}")
+    # Seen again, so phone-1 is now the oldest.
+    await register(client, customer, "phone-0")
+    assert len(await devices(sessionmaker)) == 11
+
+    await register(client, customer, "phone-10")
+    await register(client, customer, "phone-11")
+
+    kept = {f"phone-{number}" for number in (0, 3, 4, 5, 6, 7, 8, 9, 10, 11)}
+    assert set(await devices(sessionmaker)) == kept | {"someone-else"}
 
 
 # T2: notifications are pushed
@@ -338,6 +390,200 @@ async def test_a_token_fcm_rejects_is_deleted_and_the_others_still_get_it(
     assert set(await devices(sessionmaker)) == {"new-phone"}
 
 
+# Pushes are sent after the response
+
+
+class RecordingSender:
+    """Appends ``push`` to a shared list of events, to see what came before it."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+
+    async def send(self, token: str, message: push.PushMessage) -> push.PushResult:
+        self.events.append("push")
+        return push.PushResult.SENT
+
+
+async def post_raw(app, path: str, body: dict, headers: dict, events: list[str]) -> None:
+    """POST straight to the ASGI app, recording when the server would have the response;
+    the httpx transport returns only once the whole app call is over."""
+    content = json.dumps(body).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"test"),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(content)).encode()),
+            *((name.lower().encode(), value.encode()) for name, value in headers.items()),
+        ],
+        "client": ("127.0.0.1", 1),
+        "server": ("test", 80),
+    }
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": content, "more_body": False}
+
+    async def send(message: dict) -> None:
+        if message["type"] == "http.response.start":
+            events.append(f"response {message['status']}")
+        elif not message.get("more_body"):
+            events.append("response sent")
+
+    await app(scope, receive, send)
+
+
+async def test_the_response_and_realtime_update_go_out_before_the_push(
+    app, client, customer, provider, monkeypatch
+):
+    chat = await start_chat(client, customer, provider)
+    await register(client, provider, "provider-phone")
+    events: list[str] = []
+    push.use_push_sender(RecordingSender(events))
+
+    async def realtime(*_args) -> None:
+        events.append("realtime")
+
+    monkeypatch.setattr(messages_api, "notify_chat", realtime)
+
+    await post_raw(app, f"/api/v1/chats/{chat}/messages", {"text": "Hi"}, customer, events)
+
+    assert events == ["response 201", "response sent", "realtime", "push"]
+
+
+@pytest.mark.parametrize("status", [409, 500])
+async def test_a_request_failing_after_it_queued_a_push_still_sends_it(
+    app, client, customer, provider, monkeypatch, pushes: FakePushSender, status
+):
+    """The message was committed before the push was queued, so the push is right even if
+    the request then rolls back and fails. An unhandled error's 500 does not wait for it."""
+    chat = await start_chat(client, customer, provider)
+    await register(client, provider, "provider-phone")
+    path = f"/api/v1/chats/{chat}/messages"
+    events: list[str] = []
+    push.use_push_sender(RecordingSender(events))
+    queue = messages_api.push_message
+
+    async def queue_then_fail(session, *args) -> None:
+        await queue(session, *args)
+        await session.rollback()
+        raise HTTPException(409) if status == 409 else RuntimeError("broken after the commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(messages_api, "push_message", queue_then_fail)
+        if status == 409:
+            await post_raw(app, path, {"text": "Hi"}, customer, events)
+        else:
+            # Starlette answers 500 and raises the error again for the server's log.
+            with pytest.raises(RuntimeError, match="broken after the commit"):
+                await post_raw(app, path, {"text": "Hi"}, customer, events)
+        await push.drain()
+
+    assert events == [f"response {status}", "response sent", "push"]
+    # Nothing leaks into the next request.
+    push.use_push_sender(pushes)
+    assert (await client.post(path, json={"text": "Again"}, headers=customer)).status_code == 201
+    assert [message.body for message in pushes.to("provider-phone")] == ["Again"]
+
+
+async def test_a_database_failure_while_flushing_is_only_logged(
+    client, customer, provider, pushes: FakePushSender
+):
+    chat = await start_chat(client, customer, provider)
+    await register(client, provider, "provider-phone")
+
+    def no_database():
+        raise OSError("the database is gone")
+
+    push.use_sessionmaker(no_database)
+    sent = await client.post(
+        f"/api/v1/chats/{chat}/messages", json={"text": "Hi"}, headers=customer
+    )
+
+    assert sent.status_code == 201
+    assert pushes.sent == []
+
+
+async def test_outside_a_request_the_push_is_sent_at_once(
+    client, sessionmaker, provider, pushes: FakePushSender
+):
+    """As in the cron jobs: no middleware will flush a queue, so the caller's session is used."""
+    await register(client, provider, "provider-phone")
+    recipient = await account_id(client, provider)
+
+    def unused():
+        raise AssertionError("only queued pushes open a session of their own")
+
+    push.use_sessionmaker(unused)
+    async with sessionmaker() as session:
+        await push.push_to_account(session, recipient, push.PushMessage("order_paid", "Paid", "."))
+
+        assert [message.kind for message in pushes.to("provider-phone")] == ["order_paid"]
+
+
+async def test_all_devices_are_sent_to_at_once(client, customer, provider, monkeypatch):
+    chat = await start_chat(client, customer, provider)
+    for token in ("phone", "tablet", "watch"):
+        await register(client, provider, token)
+    # Opens only when all three sends are waiting on it: one by one would never finish.
+    together = asyncio.Barrier(3)
+    sent: list[str] = []
+
+    class Sender:
+        async def send(self, token: str, message: push.PushMessage) -> push.PushResult:
+            await together.wait()
+            sent.append(token)
+            return push.PushResult.SENT
+
+    push.use_push_sender(Sender())
+    monkeypatch.setattr(push, "PUSH_DEADLINE_SECONDS", 2.0)
+
+    await client.post(f"/api/v1/chats/{chat}/messages", json={"text": "Hi"}, headers=customer)
+
+    assert sorted(sent) == ["phone", "tablet", "watch"]
+
+
+async def test_a_hanging_device_is_dropped_at_the_deadline(
+    client, sessionmaker, customer, provider, monkeypatch
+):
+    assert push.PUSH_DEADLINE_SECONDS == 15
+    chat = await start_chat(client, customer, provider)
+    for token in ("hanging", "gone", "fine"):
+        await register(client, provider, token)
+    outcome: dict[str, str] = {}
+
+    class Sender:
+        async def send(self, token: str, message: push.PushMessage) -> push.PushResult:
+            if token == "hanging":
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    outcome[token] = "canceled"
+                    raise
+            outcome[token] = "answered"
+            return push.PushResult.INVALID_TOKEN if token == "gone" else push.PushResult.SENT
+
+    push.use_push_sender(Sender())
+    monkeypatch.setattr(push, "PUSH_DEADLINE_SECONDS", 0.05)
+
+    async with asyncio.timeout(5):
+        sent = await client.post(
+            f"/api/v1/chats/{chat}/messages", json={"text": "Hi"}, headers=customer
+        )
+
+    assert sent.status_code == 201
+    assert outcome == {"hanging": "canceled", "gone": "answered", "fine": "answered"}
+    # The answers that came in time still count; a timeout says nothing about the token.
+    assert set(await devices(sessionmaker)) == {"hanging", "fine"}
+
+
 # The FCM HTTP v1 sender
 
 
@@ -499,13 +745,18 @@ async def disputed(client, mono, customer, provider) -> str:
     return order
 
 
-async def set_deadline(sessionmaker, order: str, due: datetime) -> None:
+async def set_deadline(
+    sessionmaker, order: str, due: datetime, started: datetime | None = None
+) -> None:
     async with sessionmaker() as session:
         await session.execute(
             update(OrderDispute)
             .where(OrderDispute.order_id == uuid.UUID(order))
-            # The period started two days ago, so the reminder is worth sending.
-            .values(evidence_due_at=due, created_at=datetime.now(UTC) - timedelta(days=2))
+            # By default the period started two days ago, so the reminder is worth sending.
+            .values(
+                evidence_due_at=due,
+                created_at=started or datetime.now(UTC) - timedelta(days=2),
+            )
         )
         await session.commit()
 
@@ -597,3 +848,62 @@ async def test_a_decided_dispute_is_not_reminded(
     await set_deadline(sessionmaker, disputed, datetime.now(UTC) + timedelta(hours=5))
 
     assert await remind(monkeypatch, sessionmaker) == 0
+
+
+async def test_overlapping_runs_remind_a_deadline_once(
+    client, sessionmaker, monkeypatch, provider, disputed, pushes: FakePushSender
+):
+    """Another run claims the dispute after this one selected it: this one sends nothing."""
+    await register(client, provider, "provider-phone")
+    await set_deadline(sessionmaker, disputed, datetime.now(UTC) + timedelta(hours=20))
+    claim = disputes.claim_reminder
+    claims: list[bool] = []
+
+    async def other_run_first(session, dispute_id, due) -> bool:
+        async with sessionmaker() as other:
+            claims.append(await claim(other, dispute_id, due))
+        claims.append(await claim(session, dispute_id, due))
+        return claims[-1]
+
+    monkeypatch.setattr(disputes, "claim_reminder", other_run_first)
+
+    assert await remind(monkeypatch, sessionmaker) == 0
+    assert claims == [True, False]
+    assert pushes.to("provider-phone") == []
+    assert "dispute_evidence_reminder" not in await kinds(client, provider)
+
+
+@pytest.mark.parametrize("period", [timedelta(hours=23), timedelta(hours=24)])
+async def test_a_period_no_longer_than_the_window_is_never_reminded(
+    sessionmaker, monkeypatch, disputed, period
+):
+    started = datetime.now(UTC)
+    await set_deadline(sessionmaker, disputed, started + period, started)
+
+    for hours in (1, 13, 22):
+        assert await remind(monkeypatch, sessionmaker, started + timedelta(hours=hours)) == 0
+
+
+async def test_a_period_that_just_started_is_reminded_later(sessionmaker, monkeypatch, disputed):
+    started = datetime.now(UTC)
+    await set_deadline(sessionmaker, disputed, started + timedelta(hours=26), started)
+
+    assert await remind(monkeypatch, sessionmaker, started + timedelta(hours=3)) == 0
+    assert await remind(monkeypatch, sessionmaker, started + timedelta(hours=11, minutes=59)) == 0
+    assert await remind(monkeypatch, sessionmaker, started + timedelta(hours=12)) == 1
+
+
+async def test_an_evidence_request_starts_the_period_anew(
+    client, sessionmaker, monkeypatch, moderator, disputed
+):
+    await end_evidence_period(sessionmaker, disputed)
+    asked = await ask_for_evidence(client, disputed, moderator, "Send the post statistics.")
+    assert asked.status_code == 200, asked.text
+    async with sessionmaker() as session:
+        requested = await session.scalar(select(DisputeEvidenceRequest.created_at))
+    requested = requested.replace(tzinfo=UTC)
+    # The dispute itself is two days old; only the request is recent.
+    await set_deadline(sessionmaker, disputed, requested + timedelta(hours=30))
+
+    assert await remind(monkeypatch, sessionmaker, requested + timedelta(hours=8)) == 0
+    assert await remind(monkeypatch, sessionmaker, requested + timedelta(hours=13)) == 2
