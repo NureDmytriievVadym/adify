@@ -23,14 +23,14 @@ and opens a tapped notification through `PendingLink.open` (see [Contract](#cont
 
 ## Configuration
 
-No domain is fixed in the repository. Three settings must name the same host, the
-`ADIFY_SITE_HOST` of the deployment:
+No domain is fixed in the repository. The app must be built for the host of the deployment,
+`ADIFY_SITE_HOST`, and the web there must publish the app's certificate:
 
-| Setting                     | Where                                                         | Used for                                                                          | Default                                        |
-| --------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `ADIFY_LINK_HOST`           | Gradle property `-PADIFY_LINK_HOST=…` or environment variable | Host of the App Links intent filter (`manifestPlaceholders["adifyLinkHost"]`)     | `adify.invalid`: builds succeed, nothing opens |
-| `ADIFY_WEB_BASE_URL`        | `--dart-define` of the Flutter build                          | Hosts accepted in links, shared listing links, website for pages the app lacks    | `http://10.0.2.2:5173` (the Compose web)       |
-| `ADIFY_ANDROID_CERT_SHA256` | Environment of the web (`.env`, `deploy/compose.yml`)         | SHA-256 fingerprints of the app signing certificates in `assetlinks.json`, by `,` | Empty: `[]`, no app is verified                |
+| Setting                     | Where                                                         | Used for                                                                          | Default                                                                             |
+| --------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `ADIFY_LINK_HOST`           | Gradle property `-PADIFY_LINK_HOST=…` or environment variable | Host of the App Links intent filter (`manifestPlaceholders["adifyLinkHost"]`)     | Host of `ADIFY_WEB_BASE_URL`; without it `adify.invalid`, and no link opens the app |
+| `ADIFY_WEB_BASE_URL`        | `--dart-define` of the Flutter build                          | Hosts accepted in links, shared listing links, website for pages the app lacks    | `http://10.0.2.2:5173` (the Compose web)                                            |
+| `ADIFY_ANDROID_CERT_SHA256` | Environment of the web (`.env`, `deploy/compose.yml`)         | SHA-256 fingerprints of the app signing certificates in `assetlinks.json`, by `,` | Empty: `[]`, no app is verified                                                     |
 
 Gradle takes the link host from `ADIFY_WEB_BASE_URL` (Flutter's `dart-defines` property). If
 `ADIFY_LINK_HOST` is also set and names a different host, the build fails. In CI, set the

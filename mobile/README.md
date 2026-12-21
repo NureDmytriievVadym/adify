@@ -98,7 +98,7 @@ for App Links (ADY-063).
 
 Links to listings, orders, and chats on the Adify website open the matching
 screen (Android App Links). No domain is fixed in the repository; pass the
-website's host and origin to the build:
+website's origin to the build:
 
 ```sh
 just mobile-apk \
@@ -106,10 +106,10 @@ just mobile-apk \
   --dart-define=ADIFY_WEB_BASE_URL=https://adify.example.com
 ```
 
-| Setting              | Kind                                    | Default                                 |
-| -------------------- | --------------------------------------- | --------------------------------------- |
+| Setting              | Kind                                    | Default                                                                      |
+| -------------------- | --------------------------------------- | ---------------------------------------------------------------------------- |
 | `ADIFY_LINK_HOST`    | Gradle property or environment variable | Host of `ADIFY_WEB_BASE_URL`; build fails if different; else `adify.invalid` |
-| `ADIFY_WEB_BASE_URL` | `--dart-define`                         | `http://10.0.2.2:5173` on Android       |
+| `ADIFY_WEB_BASE_URL` | `--dart-define`                         | `http://10.0.2.2:5173` on Android                                            |
 
 The website must publish the signing certificate in
 `/.well-known/assetlinks.json` (`ADIFY_ANDROID_CERT_SHA256` in the web
