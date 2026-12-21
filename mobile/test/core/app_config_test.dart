@@ -24,4 +24,26 @@ void main() {
 
     expect(config.apiBaseUrl.toString(), 'http://localhost:8000/api/v1');
   });
+
+  test('the website is an origin, from its define or the local stack', () {
+    final config = AppConfig.fromEnvironment(
+      override: 'https://api.adify.app/api/v1',
+      webOverride: 'https://adify.app/some/path/',
+    );
+    expect(config.webBaseUrl.toString(), 'https://adify.app');
+
+    final local = AppConfig.fromEnvironment(override: '', webOverride: '');
+    expect(local.webBaseUrl.toString(), 'http://localhost:5173');
+  });
+
+  test('rejects a website that is not an http(s) URL', () {
+    expect(
+      () => AppConfig.fromEnvironment(override: '', webOverride: 'adify.app'),
+      throwsArgumentError,
+    );
+    expect(
+      () => AppConfig.fromEnvironment(override: '', webOverride: 'ftp://x.y'),
+      throwsArgumentError,
+    );
+  });
 }

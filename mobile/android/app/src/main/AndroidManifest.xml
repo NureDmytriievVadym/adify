@@ -42,6 +42,22 @@
                 <data android:mimeType="application/pdf"/>
                 <data android:mimeType="text/plain"/>
             </intent-filter>
+            <!-- ADY-063, FR-131: Android App Links. Links to listings, orders, and chats on the
+                 Adify website open here once Android has verified the site's
+                 /.well-known/assetlinks.json. Unverified, Android 12 and later open them in the
+                 browser, and older versions ask which app to use. The host comes from
+                 ADIFY_LINK_HOST at build time (app/build.gradle.kts). Pages under these prefixes
+                 that the app does not have open the website. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="${adifyLinkHost}"/>
+                <data android:pathPrefix="/listings/"/>
+                <data android:pathPrefix="/orders/"/>
+                <data android:pathPrefix="/chats/"/>
+            </intent-filter>
         </activity>
         <provider
             android:name=".DeviceFileProvider"
@@ -67,6 +83,12 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- ADY-063: finding a browser for website pages the app does not have (Links.kt). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

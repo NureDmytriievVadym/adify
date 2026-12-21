@@ -5,18 +5,27 @@ import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
-/** Hosts Flutter and passes photos and shared files to Dart (ADY-061). */
+/**
+ * Hosts Flutter and passes photos and shared files to Dart (ADY-061).
+ *
+ * App Links (ADY-063) need no code here: FlutterActivity turns a VIEW intent into Flutter route
+ * information, at launch and in onNewIntent, and the Dart router reads it.
+ */
 class MainActivity : FlutterActivity() {
     private var deviceFiles: DeviceFiles? = null
+    private var links: Links? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         deviceFiles = DeviceFiles(this, flutterEngine.dartExecutor.binaryMessenger)
+        links = Links(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         deviceFiles?.dispose()
         deviceFiles = null
+        links?.dispose()
+        links = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

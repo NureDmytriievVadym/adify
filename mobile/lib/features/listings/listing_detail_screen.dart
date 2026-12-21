@@ -14,6 +14,8 @@ class ListingDetailScreen extends StatefulWidget {
     required this.repository,
     this.viewerId,
     this.onMessageOwner,
+    this.onShare,
+    this.onHome,
   });
 
   final String listingId;
@@ -24,6 +26,12 @@ class ListingDetailScreen extends StatefulWidget {
 
   /// Starts (or reopens) a chat with the listing owner and opens it.
   final Future<void> Function()? onMessageOwner;
+
+  /// Opens the Android share sheet with the listing's web link (ADY-063).
+  final ValueChanged<Listing>? onShare;
+
+  /// The way out when no screen is below this one, as after a link (ADY-063).
+  final VoidCallback? onHome;
 
   @override
   State<ListingDetailScreen> createState() => _ListingDetailScreenState();
@@ -98,8 +106,28 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final listing = _listing;
+    final onShare = widget.onShare;
     return Scaffold(
-      appBar: AppBar(title: const Text('Listing')),
+      appBar: AppBar(
+        leading: widget.onHome == null || Navigator.of(context).canPop()
+            ? null
+            : IconButton(
+                tooltip: 'Home',
+                onPressed: widget.onHome,
+                icon: const Icon(Icons.home_outlined),
+              ),
+        title: const Text('Listing'),
+        actions: [
+          if (onShare != null && listing != null && _error == null)
+            IconButton(
+              key: const ValueKey('listing-share'),
+              tooltip: 'Share',
+              onPressed: () => onShare(listing),
+              icon: const Icon(Icons.share_outlined),
+            ),
+        ],
+      ),
       body: _buildBody(),
     );
   }

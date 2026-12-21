@@ -5,6 +5,8 @@ import 'core/auth/auth_controller.dart';
 import 'core/chats/chats_repository.dart';
 import 'core/device/device_files.dart';
 import 'core/device/incoming_share.dart';
+import 'core/links/link_actions.dart';
+import 'core/links/pending_link.dart';
 import 'core/listings/listings_repository.dart';
 import 'core/offline/connection_monitor.dart';
 import 'core/orders/orders_repository.dart';
@@ -24,6 +26,8 @@ class AdifyApp extends StatefulWidget {
     required this.orders,
     required this.device,
     required this.incoming,
+    this.pendingLink,
+    this.linkActions = const ChannelLinkActions(),
   });
 
   final ApiClient api;
@@ -36,11 +40,21 @@ class AdifyApp extends StatefulWidget {
   final DeviceFiles device;
   final IncomingShare incoming;
 
+  /// Links waiting for sign-in or session restore (ADY-063). Without one, the
+  /// app keeps its own and links to other hosts are not accepted.
+  final PendingLink? pendingLink;
+
+  /// The share sheet and the browser.
+  final LinkActions linkActions;
+
   @override
   State<AdifyApp> createState() => _AdifyAppState();
 }
 
 class _AdifyAppState extends State<AdifyApp> {
+  late final PendingLink _pendingLink =
+      widget.pendingLink ?? PendingLink(actions: widget.linkActions);
+
   late final router = buildRouter(
     auth: widget.auth,
     api: widget.api,
@@ -50,6 +64,8 @@ class _AdifyAppState extends State<AdifyApp> {
     orders: widget.orders,
     device: widget.device,
     incoming: widget.incoming,
+    pendingLink: _pendingLink,
+    linkActions: widget.linkActions,
   );
 
   late final AppLifecycleListener _lifecycle;

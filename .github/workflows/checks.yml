@@ -68,10 +68,18 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+      # ADY-063: App Links and shared listing links use the website host. Without the
+      # ADIFY_WEB_BASE_URL variable the APK points at the local Compose web and opens no links;
+      # Gradle takes the link host from it, and an ADIFY_LINK_HOST variable must agree with it.
       - name: Build release APK
-        run: flutter build apk --release --dart-define=ADIFY_API_BASE_URL=$ADIFY_API_BASE_URL
+        run: >-
+          flutter build apk --release
+          --dart-define=ADIFY_API_BASE_URL=$ADIFY_API_BASE_URL
+          ${ADIFY_WEB_BASE_URL:+--dart-define=ADIFY_WEB_BASE_URL=$ADIFY_WEB_BASE_URL}
         env:
           ADIFY_API_BASE_URL: ${{ vars.ADIFY_API_BASE_URL || 'http://10.0.2.2:8000/api/v1' }}
+          ADIFY_WEB_BASE_URL: ${{ vars.ADIFY_WEB_BASE_URL }}
+          ADIFY_LINK_HOST: ${{ vars.ADIFY_LINK_HOST }}
       - uses: actions/upload-artifact@v4
         with:
           name: adify-release-apk

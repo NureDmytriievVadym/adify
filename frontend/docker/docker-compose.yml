@@ -7,6 +7,7 @@ services:
       - '127.0.0.1:${WEB_PORT:-5173}:5173'
     environment:
       PUBLIC_API_BASE_URL: http://localhost:${API_PORT:-8000}
+      ADIFY_ANDROID_CERT_SHA256: ${ADIFY_ANDROID_CERT_SHA256:-}
     init: true
     healthcheck:
       test:
