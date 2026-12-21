@@ -14,21 +14,26 @@ links to the order or chat it is about.
 
 ## Events
 
-| Event                                          | Recipient                                  | Kind                                  |
-| ---------------------------------------------- | ------------------------------------------ | ------------------------------------- |
-| A chat starts about a listing                  | The listing owner                          | `chat_started`                        |
-| The listing owner creates an order in a chat   | The other participant                      | `order_created`                       |
-| The customer pays (Mono hold)                  | The provider, with the start-work deadline | `order_paid`                          |
-| The provider starts work                       | The customer                               | `work_started`                        |
-| The provider submits the work                  | The customer                               | `work_submitted`                      |
-| The customer asks for changes                  | The provider, with the message             | `changes_requested`                   |
-| The provider agrees to or declines the changes | The customer                               | `changes_agreed` / `changes_declined` |
-| The customer accepts the work                  | The provider                               | `work_accepted`                       |
-| The customer cancels before work starts        | The provider                               | `order_canceled`                      |
-| The provider rejects before work starts        | The customer                               | `order_rejected`                      |
-| The start timeout cancels a paid order         | Both participants                          | `order_timed_out`                     |
+| Event                                          | Recipient                                  | Kind                                              |
+| ---------------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
+| A chat starts about a listing                  | The listing owner                          | `chat_started`                                    |
+| The listing owner creates an order in a chat   | The other participant                      | `order_created`                                   |
+| The customer pays (Mono hold)                  | The provider, with the start-work deadline | `order_paid`                                      |
+| The provider starts work                       | The customer                               | `work_started`                                    |
+| The provider submits the work                  | The customer                               | `work_submitted`                                  |
+| The customer asks for changes                  | The provider, with the message             | `changes_requested`                               |
+| The provider agrees to or declines the changes | The customer                               | `changes_agreed` / `changes_declined`             |
+| The customer accepts the work                  | The provider                               | `work_accepted`                                   |
+| The customer cancels before work starts        | The provider                               | `order_canceled`                                  |
+| The provider rejects before work starts        | The customer                               | `order_rejected`                                  |
+| The start timeout cancels a paid order         | Both participants                          | `order_timed_out`                                 |
+| A participant proposes a new price (ADY-060)   | The other participant, old → new price     | `price_change_proposed`                           |
+| The other participant accepts or declines it   | The proposer                               | `price_change_accepted` / `price_change_declined` |
 
 The person who acted is not notified. Starting a chat that already exists notifies nobody.
+Withdrawing a price proposal notifies nobody. Since [story #60](story-60.md) every event
+above is also pushed to the recipient's Android devices, and a new chat message is pushed
+(push only, no in-app notification or email).
 
 ## How it works
 

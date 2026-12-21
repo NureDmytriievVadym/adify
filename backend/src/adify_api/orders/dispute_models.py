@@ -48,6 +48,9 @@ class OrderDispute(Base):
     # FR-090 (ADY-031): the other participant adds counter-evidence until this moment, and a
     # moderator decides only after it.
     evidence_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # ADY-060 (T3): the ``evidence_due_at`` the 24-hour reminder push was sent for. A new
+    # deadline differs from it, so a request for more evidence re-arms the reminder.
+    evidence_reminder_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # FR-054: who decided, when, and why. The outcome and the amounts are on the order
     # (``Order.dispute_outcome``, ``Order.dispute_refund_amount``).
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

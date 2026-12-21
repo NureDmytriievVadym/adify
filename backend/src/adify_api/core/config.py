@@ -122,6 +122,10 @@ class Settings(BaseSettings):
     social_mock_platforms: str = ""
     social_mock_url: str = ""
     social_mock_public_url: str = ""
+    # ADY-060 (SW-008): the Firebase service account for Android push, as a path to its JSON
+    # file or the JSON itself; the project id is read from it. Empty logs pushes instead of
+    # sending them. Never commit a real key.
+    fcm_service_account: SecretStr = SecretStr("")
     # Order timeouts and the commission are platform settings an administrator changes
     # without a deployment (FR-113, adify_api.platform_settings).
 

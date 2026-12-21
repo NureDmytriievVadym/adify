@@ -68,6 +68,8 @@ services:
       ADIFY_REFRESH_COOKIE_NAME: ${ADIFY_REFRESH_COOKIE_NAME:-adify_refresh}
       ADIFY_DATABASE_URL: postgresql+psycopg://adify:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/adify
       ADIFY_MONO_TOKEN: ${ADIFY_MONO_TOKEN:-}
+      # ADY-060: the Firebase service account JSON (inline) for Android push; empty disables it.
+      ADIFY_FCM_SERVICE_ACCOUNT: ${ADIFY_FCM_SERVICE_ACCOUNT:-}
       ADIFY_R2_ENDPOINT_URL: ${ADIFY_R2_ENDPOINT_URL:-}
       ADIFY_R2_BUCKET: ${ADIFY_R2_BUCKET:-}
       ADIFY_R2_ACCESS_KEY_ID: ${ADIFY_R2_ACCESS_KEY_ID:-}
