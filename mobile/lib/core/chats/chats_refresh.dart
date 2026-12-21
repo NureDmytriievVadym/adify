@@ -7,16 +7,19 @@ import 'package:flutter/foundation.dart';
 class ChatsRefresh extends ChangeNotifier {
   void ping() => notifyListeners();
 
-  final List<bool Function(String chatId)> _openChats = [];
+  final List<TakeMessage> _openChats = [];
 
-  /// [take] is asked about every message pushed while Adify is in front. It
-  /// returns `true` when the user is looking at that chat, and loads it.
-  void addOpenChat(bool Function(String chatId) take) => _openChats.add(take);
+  /// [take] is asked about every chat push that arrives in front or is tapped.
+  void addOpenChat(TakeMessage take) => _openChats.add(take);
 
-  void removeOpenChat(bool Function(String chatId) take) =>
-      _openChats.remove(take);
+  void removeOpenChat(TakeMessage take) => _openChats.remove(take);
 
-  /// A message was pushed for [chatId]. Returns whether the chat is on screen
-  /// and shows it, so that no notification is needed.
-  bool messageArrived(String chatId) => _openChats.any((take) => take(chatId));
+  /// A message was pushed for [chatId], or its notification was [tapped].
+  /// Returns whether that chat is on screen and shows the message, so that no
+  /// notification or navigation is needed.
+  bool messageArrived(String chatId, {bool tapped = false}) =>
+      _openChats.any((take) => take(chatId, tapped: tapped));
 }
+
+/// Returns `true` when the user is looking at [chatId], and loads it.
+typedef TakeMessage = bool Function(String chatId, {required bool tapped});

@@ -38,7 +38,8 @@ enum PushStatus {
 ///   account's registration waits for that, or it would register a token that
 ///   is about to die.
 /// - Every tap opens its link through [PendingLink.open], whichever way it
-///   came in; one without a link opens the home screen.
+///   came in; one without a link opens the home screen. A tap for the chat
+///   already on screen only loads the message there.
 /// - The notification permission is asked for once, after the first sign-in,
 ///   never at launch. Everything works without it.
 class PushController extends ChangeNotifier {
@@ -140,21 +141,26 @@ class PushController extends ChangeNotifier {
     final target = link?.trim() ?? '';
     if (target.isEmpty) {
       _links.openHome();
-    } else {
+    } else if (!_takenByOpenChat(target, tapped: true)) {
       _links.open(target);
     }
+  }
+
+  /// Whether [link] is the chat on screen, which then loads the new message.
+  /// Opening it again could replace the screen and lose a typed message.
+  bool _takenByOpenChat(String? link, {required bool tapped}) {
+    final route = AppLink.route(link ?? '', site: _links.site) ?? '';
+    return switch (Uri.parse(route).pathSegments) {
+      ['chats', final id] => chats?.messageArrived(id, tapped: tapped) ?? false,
+      _ => false,
+    };
   }
 
   /// Android shows nothing for a push while Adify is in front, so Adify puts
   /// it up itself, on the push's channel. Only a push for the chat on screen
   /// is not shown: that chat loads the new message instead.
   Future<void> _showInFront(PushMessage message) async {
-    final uri = Uri.parse(
-      AppLink.route(message.link ?? '', site: _links.site) ?? '',
-    );
-    if (uri.pathSegments case ['chats', final chatId]) {
-      if (chats?.messageArrived(chatId) ?? false) return;
-    }
+    if (_takenByOpenChat(message.link, tapped: false)) return;
     try {
       await service.show(message);
     } catch (error) {

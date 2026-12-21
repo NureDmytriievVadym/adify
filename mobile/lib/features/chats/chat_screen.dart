@@ -71,17 +71,30 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
   bool _composerErrorIsOffline = false;
   String? _openingAttachmentId;
   int _requestId = 0;
+  late final AppLifecycleListener _lifecycle;
+
+  /// Whether messages may have come in while another screen covered this one.
+  bool _missedMessages = false;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _catchUp);
     _text.addListener(_onTextChanged);
     widget.refresh.addOpenChat(_takeMessage);
     _load();
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Also runs when the screen above this one closes.
+    if (_isOnTop && _missedMessages) _catchUp();
+  }
+
+  @override
   void dispose() {
+    _lifecycle.dispose();
     widget.refresh.removeOpenChat(_takeMessage);
     _text.removeListener(_onTextChanged);
     _text.dispose();
@@ -116,18 +129,27 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
     _load(silent: true);
   }
 
-  /// Loads a message pushed for this chat (ADY-060). Not while another screen
-  /// or app covers it: loading marks the message as read, and the user has not
-  /// seen it.
-  bool _takeMessage(String chatId) {
+  /// No other screen covers this one.
+  bool get _isOnTop => ModalRoute.of(context)?.isCurrent ?? true;
+
+  /// Loads what came in while Adify was in the background or this screen was
+  /// covered (ADY-060). A covered chat waits until it is visible: loading marks
+  /// messages as read, and the user has not seen them.
+  void _catchUp() {
+    _missedMessages = !_isOnTop;
+    if (!_missedMessages) _load(silent: true);
+  }
+
+  /// Loads a message pushed for this chat, if the user is looking at it. A
+  /// tapped push may come just before Adify is in front; an untapped one then
+  /// stays a notification, and [_catchUp] loads its message on return.
+  bool _takeMessage(String chatId, {required bool tapped}) {
     if (!mounted || chatId != widget.chatId) return false;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
-      return false;
-    }
-    if (ModalRoute.of(context)?.isCurrent == false) return false;
-    _load(silent: true);
-    return true;
+    final inFront = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    if (!tapped && !inFront) return false;
+    _catchUp();
+    return !_missedMessages;
   }
 
   Future<void> _load({bool silent = false}) async {

@@ -359,6 +359,202 @@ void main() {
       expect(chats.threadCalls, loads);
     });
 
+    void lifecycle(WidgetTester tester, List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+
+    void leave(WidgetTester tester) => lifecycle(tester, const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]);
+
+    void comeBack(WidgetTester tester) => lifecycle(tester, const [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]);
+
+    /// A message that Android announced itself, without telling Adify.
+    void addMessage() {
+      final thread = chats.threadData;
+      chats.threadData = ChatThread(
+        chat: thread.chat,
+        messages: [
+          ...thread.messages,
+          sampleMessage(
+            id: 'msg-3',
+            text: 'The banner is ready.',
+            unread: true,
+          ),
+        ],
+      );
+    }
+
+    Future<void> openChatFromList(WidgetTester tester) async {
+      chats.chatList = [sampleChat(id: chatId)];
+      await launch(tester);
+      await tester.tap(find.byIcon(Icons.chat_bubble_outline));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Digital Daily').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsOneWidget);
+    }
+
+    Future<void> typeDraft(WidgetTester tester) async {
+      await tester.enterText(
+        find.byKey(const ValueKey('chat-input')),
+        'Half a reply',
+      );
+      await tester.pump();
+    }
+
+    for (final (name, open) in [
+      ('a link', openChat),
+      ('the list', openChatFromList),
+    ]) {
+      testWidgets('opened from $name and left in the background, a tapped push '
+          'shows the message and keeps the draft', (tester) async {
+        await open(tester);
+        await typeDraft(tester);
+        final screen = tester.state(find.byType(ChatScreen));
+        leave(tester);
+        addMessage();
+
+        // Android delivers the tap before it brings Adify to the front.
+        service.tapInBackground(message);
+        await tester.pump();
+        comeBack(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text('The banner is ready.'), findsOneWidget);
+        expect(find.text('Half a reply'), findsOneWidget);
+        expect(tester.state(find.byType(ChatScreen)), same(screen));
+        expect(chats.markedRead.last, contains('msg-3'));
+      });
+
+      testWidgets('opened from $name and in front, tapping an older '
+          'notification loads it and keeps the draft', (tester) async {
+        await open(tester);
+        await typeDraft(tester);
+        final screen = tester.state(find.byType(ChatScreen));
+        addMessage();
+
+        service.tapShown(message);
+        await tester.pumpAndSettle();
+
+        expect(find.text('The banner is ready.'), findsOneWidget);
+        expect(find.text('Half a reply'), findsOneWidget);
+        expect(tester.state(find.byType(ChatScreen)), same(screen));
+      });
+    }
+
+    testWidgets('coming back without a tap loads it too', (tester) async {
+      await openChat(tester);
+      leave(tester);
+      addMessage();
+      final loads = chats.threadCalls;
+      comeBack(tester);
+      await tester.pumpAndSettle();
+
+      expect(chats.threadCalls, loads + 1);
+      expect(find.text('The banner is ready.'), findsOneWidget);
+    });
+
+    testWidgets('coming back with nothing new keeps the place in the chat', (
+      tester,
+    ) async {
+      final thread = chats.threadData;
+      chats.threadData = ChatThread(
+        chat: thread.chat,
+        messages: [
+          for (var i = 0; i < 60; i++)
+            sampleMessage(id: 'old-$i', text: 'Message $i'),
+        ],
+      );
+      await openChat(tester);
+      final scroll = tester
+          .stateList<ScrollableState>(
+            find.descendant(
+              of: find.byType(ChatScreen),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .firstWhere((s) => s.position.maxScrollExtent > 500);
+      scroll.position.jumpTo(300);
+      await tester.pumpAndSettle();
+
+      leave(tester);
+      comeBack(tester);
+      await tester.pumpAndSettle();
+
+      expect(scroll.position.pixels, 300);
+    });
+
+    testWidgets('covered, it catches up only once it is visible', (
+      tester,
+    ) async {
+      await openChat(tester);
+      final navigator = Navigator.of(tester.element(find.byType(ChatScreen)));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const Text('Attachment')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final loads = chats.threadCalls;
+      final reads = chats.markedRead.length;
+
+      leave(tester);
+      addMessage();
+      comeBack(tester);
+      await tester.pumpAndSettle();
+      expect(chats.threadCalls, loads);
+      expect(chats.markedRead, hasLength(reads));
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(chats.threadCalls, loads + 1);
+      expect(find.text('The banner is ready.'), findsOneWidget);
+    });
+
+    testWidgets('a push while it is covered loads once it is visible', (
+      tester,
+    ) async {
+      await openChat(tester);
+      final navigator = Navigator.of(tester.element(find.byType(ChatScreen)));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const Text('Attachment')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      arrive();
+      await tester.pumpAndSettle();
+      expect(service.shown, hasLength(1));
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('The banner is ready.'), findsOneWidget);
+    });
+
+    testWidgets('uncovered with nothing missed, it does not reload', (
+      tester,
+    ) async {
+      await openChat(tester);
+      final navigator = Navigator.of(tester.element(find.byType(ChatScreen)));
+      final loads = chats.threadCalls;
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => const Text('Attachment')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      navigator.pop();
+      await tester.pumpAndSettle();
+
+      expect(chats.threadCalls, loads);
+    });
+
     testWidgets('a tapped push for another chat replaces it', (tester) async {
       await openChat(tester);
 

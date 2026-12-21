@@ -132,6 +132,12 @@ open `ChatScreen` takes the message only when the user can see it. When another 
 the chat (an attachment, for example) or Adify is not in front, the notification is shown and
 the chat is not loaded, because loading it marks the message as read.
 
+An open chat also reloads when Adify comes back to the front, whether through a tapped push or
+not. If another screen covers it, it reloads once that screen closes. Tapping a push for the
+chat already on screen loads the message there instead of opening the chat again. The loaded
+messages and the typed draft stay in place, and the list scrolls down only when there are new
+messages.
+
 Pushes that arrive while Adify is in the background or closed are shown by Android from their
 `notification` part. No background isolate runs.
 
@@ -182,7 +188,8 @@ the app with the four defines and `ADIFY_API_BASE_URL` pointing at the backend (
    Each one shows a push on **Orders** or **Disputes**. Tapping one opens that order over
    the screen that was open. With Adify in front, the same pushes show as notifications too,
    and a tap opens the order. With the chat itself open, a new message appears in it and no
-   notification is shown.
+   notification is shown. Type half a reply, press Home, and send another message from the
+   website. Tapping its push shows the message in the chat, with the draft still there.
 4. **24-hour reminder.** For a dispute that waits for counter-evidence, run
    `just dispute-reminders --now <evidence deadline minus 2 hours>`. The participant who can
    still add evidence gets a **Disputes** push. Tapping it opens the order with the evidence
@@ -224,7 +231,9 @@ client over a mock HTTP client):
 app opens the order after restore; a chat push tapped in the background goes over an open
 order; a foreground push is shown and its tap opens the order; a push for the chat on screen
 loads the message without a notification, and pushes for other chats, for orders, and for a
-chat that is covered, left, or not in front are shown; a tapped push for another chat or order
+chat that is covered, left, or not in front are shown; an open chat loads new messages when
+Adify comes back to the front, on a tapped push (keeping the draft), and once it is no longer
+covered; a tapped push for another chat or order
 replaces the open one; a push without a link goes home; a signed-out user lands on the tapped chat after sign-in, which also registers the token
 and asks once; with the permission denied the app stays usable and Profile shows "Off", the
 hint, and a working **Open settings**, and turns "On" after settings; Android 9–12 with
@@ -242,9 +251,6 @@ missing; all four make the options; a partial set fails with the missing names.
   `flutter build apk`. All Dart code is analysed and tested.
 - **No Firebase project exists yet**, so FCM delivery, the terminated-tap path, and the
   Android 13 prompt are untested on a device. The manual demo above is the check.
-- An open chat loads new messages only for pushes that arrive while the user is looking at it.
-  If it was left open in the background, tapping the push returns to it without loading the
-  message; reopening the chat does.
 - A token is deleted at the backend only on an explicit sign-out. After an expired session
   the app deletes it at Firebase, and the backend drops it the next time FCM answers
   `UNREGISTERED`.
