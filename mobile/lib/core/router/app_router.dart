@@ -136,6 +136,9 @@ GoRouter buildRouter({
       if (next == null) shown = path;
       return next;
     },
+    // go_router keeps a page while its pattern stays the same, so a link from
+    // one record to another reaches the same page. The key by ID makes that a
+    // new screen; without it the old record would stay on screen.
     routes: [
       GoRoute(
         path: AppRoutes.home,
@@ -174,6 +177,7 @@ GoRouter buildRouter({
         builder: (context, state) {
           final listingId = state.pathParameters['id']!;
           return ListingDetailScreen(
+            key: ValueKey(listingId),
             listingId: listingId,
             repository: listings,
             viewerId: auth.account?.id,
@@ -195,6 +199,7 @@ GoRouter buildRouter({
       GoRoute(
         path: '/chats/:id',
         builder: (context, state) => ChatScreen(
+          key: ValueKey(state.pathParameters['id']),
           chatId: state.pathParameters['id']!,
           viewerId: auth.account?.id ?? '',
           repository: chats,
@@ -205,6 +210,7 @@ GoRouter buildRouter({
       GoRoute(
         path: '/orders/:id',
         builder: (context, state) => OrderDetailScreen(
+          key: ValueKey(state.pathParameters['id']),
           orderId: state.pathParameters['id']!,
           repository: orders,
           device: device,

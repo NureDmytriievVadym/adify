@@ -4,6 +4,7 @@ import 'package:adify_mobile/app.dart';
 import 'package:adify_mobile/core/api/api_client.dart';
 import 'package:adify_mobile/core/auth/auth_controller.dart';
 import 'package:adify_mobile/core/auth/auth_repository.dart';
+import 'package:adify_mobile/core/chats/chat.dart';
 import 'package:adify_mobile/core/device/device_files.dart';
 import 'package:adify_mobile/core/device/incoming_share.dart';
 import 'package:adify_mobile/core/links/pending_link.dart';
@@ -34,6 +35,7 @@ void main() {
   final site = Uri.parse('https://adify.example');
 
   late FakeOrdersRepository orders;
+  late _ChatsById chats;
   late FakeDeviceFiles device;
   late FakeLinkActions actions;
   late PendingLink pending;
@@ -46,6 +48,7 @@ void main() {
     orders = FakeOrdersRepository(
       orderList: [sampleOrder(id: orderId, listingTitle: 'Disputed banner')],
     );
+    chats = _ChatsById();
     device = FakeDeviceFiles();
     actions = FakeLinkActions();
     pending = PendingLink(site: site, actions: actions);
@@ -94,7 +97,7 @@ void main() {
         theme: ThemeController(MemoryThemeStore()),
         connection: FakeConnection().monitor,
         listings: FakeListingsRepository(),
-        chats: FakeChatsRepository(),
+        chats: chats,
         orders: orders,
         device: device,
         incoming: incoming,
@@ -215,6 +218,39 @@ void main() {
     expect(tester.widget<ChatScreen>(find.byType(ChatScreen)).chatId, chatId);
   });
 
+  testWidgets('a link to another chat replaces the open one', (tester) async {
+    const otherChatId = 'b0b1c2d3-e4f5-4a6b-8c7d-0e1f2a3b4c5d';
+    await launch(tester, link: '/chats/$chatId');
+    expect(find.text('Message in $chatId'), findsOneWidget);
+
+    await deliver(tester, '/chats/$otherChatId');
+
+    expect(find.text('Message in $otherChatId'), findsOneWidget);
+    expect(find.text('Message in $chatId'), findsNothing);
+
+    await tester.enterText(find.byKey(const ValueKey('chat-input')), 'Hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('chat-send')));
+    await tester.pumpAndSettle();
+
+    expect(chats.sent, [(chatId: otherChatId, text: 'Hello')]);
+  });
+
+  testWidgets('a link to another order replaces the open one', (tester) async {
+    const otherOrderId = 'b0b1c2d3-e4f5-4a6b-8c7d-0e1f2a3b4c5d';
+    orders.orderList.add(
+      sampleOrder(id: otherOrderId, listingTitle: 'Second order'),
+    );
+    await launch(tester, link: '/orders/$orderId');
+    expect(find.text('Disputed banner'), findsWidgets);
+
+    await deliver(tester, '/orders/$otherOrderId');
+
+    expect(orders.lastId, otherOrderId);
+    expect(find.text('Second order'), findsWidgets);
+    expect(find.text('Disputed banner'), findsNothing);
+  });
+
   testWidgets('a link opened through PendingLink, as by a push tap', (
     tester,
   ) async {
@@ -310,4 +346,21 @@ void main() {
     expect(find.byTooltip('Home'), findsNothing);
     expect(actions.opened, isEmpty);
   });
+}
+
+/// Gives every chat its own message and records where messages are sent.
+class _ChatsById extends FakeChatsRepository {
+  final List<({String chatId, String text})> sent = [];
+
+  @override
+  Future<ChatThread> thread(String chatId) async => ChatThread(
+    chat: sampleChat(id: chatId),
+    messages: [sampleMessage(id: 'msg-$chatId', text: 'Message in $chatId')],
+  );
+
+  @override
+  Future<ChatMessage> sendText(String chatId, String text) {
+    sent.add((chatId: chatId, text: text));
+    return super.sendText(chatId, text);
+  }
 }
