@@ -7,12 +7,14 @@ import 'package:adify_mobile/core/auth/auth_repository.dart';
 import 'package:adify_mobile/core/chats/chat.dart';
 import 'package:adify_mobile/core/device/incoming_share.dart';
 import 'package:adify_mobile/core/links/pending_link.dart';
+import 'package:adify_mobile/core/orders/order.dart';
 import 'package:adify_mobile/core/push/push_controller.dart';
 import 'package:adify_mobile/core/push/push_service.dart';
 import 'package:adify_mobile/core/theme/theme_controller.dart';
 import 'package:adify_mobile/features/chats/chat_screen.dart';
 import 'package:adify_mobile/features/listings/listings_screen.dart';
 import 'package:adify_mobile/features/orders/order_detail_screen.dart';
+import 'package:adify_mobile/features/orders/order_status_badge.dart';
 import 'package:adify_mobile/features/profile/profile_screen.dart';
 import 'package:adify_mobile/features/shell/home_shell.dart';
 import 'package:adify_mobile/features/splash/splash_screen.dart';
@@ -22,6 +24,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fakes.dart';
+import '../support/lifecycle.dart';
 
 /// ADY-060-T4 and T5 through the real app and router, as `main.dart` wires
 /// them: tapped pushes land on their screens, and a denied permission leaves
@@ -359,21 +362,6 @@ void main() {
       expect(chats.threadCalls, loads);
     });
 
-    void lifecycle(WidgetTester tester, List<AppLifecycleState> states) =>
-        states.forEach(tester.binding.handleAppLifecycleStateChanged);
-
-    void leave(WidgetTester tester) => lifecycle(tester, const [
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-    ]);
-
-    void comeBack(WidgetTester tester) => lifecycle(tester, const [
-      AppLifecycleState.hidden,
-      AppLifecycleState.inactive,
-      AppLifecycleState.resumed,
-    ]);
-
     /// A message that Android announced itself, without telling Adify.
     void addMessage() {
       final thread = chats.threadData;
@@ -417,13 +405,13 @@ void main() {
         await open(tester);
         await typeDraft(tester);
         final screen = tester.state(find.byType(ChatScreen));
-        leave(tester);
+        leaveApp(tester);
         addMessage();
 
         // Android delivers the tap before it brings Adify to the front.
         service.tapInBackground(message);
         await tester.pump();
-        comeBack(tester);
+        returnToApp(tester);
         await tester.pumpAndSettle();
 
         expect(find.text('The banner is ready.'), findsOneWidget);
@@ -450,10 +438,10 @@ void main() {
 
     testWidgets('coming back without a tap loads it too', (tester) async {
       await openChat(tester);
-      leave(tester);
+      leaveApp(tester);
       addMessage();
       final loads = chats.threadCalls;
-      comeBack(tester);
+      returnToApp(tester);
       await tester.pumpAndSettle();
 
       expect(chats.threadCalls, loads + 1);
@@ -483,8 +471,8 @@ void main() {
       scroll.position.jumpTo(300);
       await tester.pumpAndSettle();
 
-      leave(tester);
-      comeBack(tester);
+      leaveApp(tester);
+      returnToApp(tester);
       await tester.pumpAndSettle();
 
       expect(scroll.position.pixels, 300);
@@ -504,9 +492,9 @@ void main() {
       final loads = chats.threadCalls;
       final reads = chats.markedRead.length;
 
-      leave(tester);
+      leaveApp(tester);
       addMessage();
-      comeBack(tester);
+      returnToApp(tester);
       await tester.pumpAndSettle();
       expect(chats.threadCalls, loads);
       expect(chats.markedRead, hasLength(reads));
@@ -516,6 +504,36 @@ void main() {
       expect(chats.threadCalls, loads + 1);
       expect(find.text('The banner is ready.'), findsOneWidget);
     });
+
+    for (final (name, open) in [
+      ('a link', openChat),
+      ('the list', openChatFromList),
+    ]) {
+      testWidgets('opened from $name and covered by an attachment, a tapped '
+          'push shows the message and keeps the draft', (tester) async {
+        await open(tester);
+        await typeDraft(tester);
+        final screen = tester.state(find.byType(ChatScreen));
+        unawaited(
+          Navigator.of(tester.element(find.byType(ChatScreen))).push(
+            MaterialPageRoute<void>(builder: (_) => const Text('Attachment')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        leaveApp(tester);
+        addMessage();
+
+        service.tapInBackground(message);
+        await tester.pump();
+        returnToApp(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Attachment'), findsNothing);
+        expect(find.text('The banner is ready.'), findsOneWidget);
+        expect(find.text('Half a reply'), findsOneWidget);
+        expect(tester.state(find.byType(ChatScreen)), same(screen));
+      });
+    }
 
     testWidgets('a push while it is covered loads once it is visible', (
       tester,
@@ -568,6 +586,138 @@ void main() {
         tester.widget<ChatScreen>(find.byType(ChatScreen)).chatId,
         otherChatId,
       );
+    });
+  });
+
+  group('the order on screen', () {
+    const message = PushMessage(
+      title: 'Order completed',
+      channel: 'orders',
+      kind: 'order_completed',
+      link: '/orders/$orderId',
+    );
+
+    /// The other side completes the order.
+    void complete() => orders.orderList = [
+      sampleOrder(
+        id: orderId,
+        listingTitle: 'Disputed banner',
+        status: OrderStatus.done,
+      ),
+    ];
+
+    OrderStatus shownStatus(WidgetTester tester) => tester
+        .widget<OrderStatusBadge>(
+          find.descendant(
+            of: find.byType(OrderDetailScreen, skipOffstage: false),
+            matching: find.byType(OrderStatusBadge, skipOffstage: false),
+            skipOffstage: false,
+          ),
+        )
+        .status;
+
+    Future<void> openFromLink(WidgetTester tester) async {
+      await launch(tester);
+      pending.open('/orders/$orderId');
+      await tester.pumpAndSettle();
+      expect(shownStatus(tester), OrderStatus.inProgress);
+    }
+
+    Future<void> openFromList(WidgetTester tester) async {
+      await launch(tester);
+      await tester.tap(find.byIcon(Icons.receipt_long_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Disputed banner').last);
+      await tester.pumpAndSettle();
+      expect(shownStatus(tester), OrderStatus.inProgress);
+    }
+
+    for (final (name, open) in [
+      ('a link', openFromLink),
+      ('the list', openFromList),
+    ]) {
+      testWidgets('opened from $name and left in the background, a tapped '
+          'push shows the new state', (tester) async {
+        await open(tester);
+        final screen = tester.state(find.byType(OrderDetailScreen));
+        leaveApp(tester);
+        complete();
+
+        service.tapInBackground(message);
+        await tester.pump();
+        returnToApp(tester);
+        await tester.pumpAndSettle();
+
+        expect(shownStatus(tester), OrderStatus.done);
+        expect(tester.state(find.byType(OrderDetailScreen)), same(screen));
+      });
+
+      testWidgets('opened from $name, a push in front updates it and is still '
+          'shown; its tap keeps the screen', (tester) async {
+        await open(tester);
+        final screen = tester.state(find.byType(OrderDetailScreen));
+        complete();
+
+        service.receiveInFront(message);
+        await tester.pumpAndSettle();
+        expect(service.shown, hasLength(1));
+        expect(shownStatus(tester), OrderStatus.done);
+
+        final loads = orders.detailCalls;
+        service.tapShown(message);
+        await tester.pumpAndSettle();
+        expect(orders.detailCalls, loads + 1);
+        expect(tester.state(find.byType(OrderDetailScreen)), same(screen));
+      });
+    }
+
+    testWidgets('coming back without a tap updates it', (tester) async {
+      await openFromLink(tester);
+      leaveApp(tester);
+      complete();
+      returnToApp(tester);
+      await tester.pumpAndSettle();
+
+      expect(shownStatus(tester), OrderStatus.done);
+    });
+
+    testWidgets('covered by its chat, it updates once the chat closes', (
+      tester,
+    ) async {
+      await openFromLink(tester);
+      final loads = orders.detailCalls;
+      final openChat = find.text('Open chat');
+      await tester.ensureVisible(openChat);
+      await tester.pumpAndSettle();
+      await tester.tap(openChat);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsOneWidget);
+
+      complete();
+      service.receiveInFront(message);
+      await tester.pumpAndSettle();
+      expect(service.shown, hasLength(1));
+      expect(orders.detailCalls, loads);
+
+      Navigator.of(tester.element(find.byType(ChatScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(orders.detailCalls, loads + 1);
+      expect(shownStatus(tester), OrderStatus.done);
+    });
+
+    testWidgets('a push for another order does not reload it', (tester) async {
+      await openFromLink(tester);
+      final loads = orders.detailCalls;
+      service.receiveInFront(
+        const PushMessage(
+          kind: 'order_completed',
+          link: '/orders/b0b1c2d3-e4f5-4a6b-8c7d-0e1f2a3b4c5d',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(service.shown, hasLength(1));
+      expect(orders.detailCalls, loads);
     });
   });
 

@@ -4,9 +4,10 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
 import '../auth/auth_controller.dart';
-import '../chats/chats_refresh.dart';
 import '../links/app_link.dart';
 import '../links/pending_link.dart';
+import '../router/app_router.dart';
+import 'open_screens.dart';
 import 'push_prompt_store.dart';
 import 'push_service.dart';
 
@@ -39,7 +40,8 @@ enum PushStatus {
 ///   is about to die.
 /// - Every tap opens its link through [PendingLink.open], whichever way it
 ///   came in; one without a link opens the home screen. A tap for the chat
-///   already on screen only loads the message there.
+///   or order already on screen reloads it there: opening it again could
+///   replace the screen and lose a typed message.
 /// - The notification permission is asked for once, after the first sign-in,
 ///   never at launch. Everything works without it.
 class PushController extends ChangeNotifier {
@@ -71,8 +73,8 @@ class PushController extends ChangeNotifier {
   /// Whether a registration stopped waiting for [_forgetting].
   bool _outranDeletion = false;
 
-  /// Reaches the chat on screen, which takes its own pushes. Set by the router.
-  ChatsRefresh? chats;
+  /// Reaches the chat or order on screen. Set by the router.
+  OpenScreens? openScreens;
 
   /// The account whose token is registered, or being registered.
   String? _accountId;
@@ -141,26 +143,23 @@ class PushController extends ChangeNotifier {
     final target = link?.trim() ?? '';
     if (target.isEmpty) {
       _links.openHome();
-    } else if (!_takenByOpenChat(target, tapped: true)) {
+    } else if (openScreens?.pushArrived(_route(target), tapped: true) != true) {
       _links.open(target);
     }
   }
 
-  /// Whether [link] is the chat on screen, which then loads the new message.
-  /// Opening it again could replace the screen and lose a typed message.
-  bool _takenByOpenChat(String? link, {required bool tapped}) {
-    final route = AppLink.route(link ?? '', site: _links.site) ?? '';
-    return switch (Uri.parse(route).pathSegments) {
-      ['chats', final id] => chats?.messageArrived(id, tapped: tapped) ?? false,
-      _ => false,
-    };
-  }
+  /// The app route [link] names, or '' when it has none.
+  String _route(String? link) =>
+      AppLink.route(link ?? '', site: _links.site) ?? '';
 
   /// Android shows nothing for a push while Adify is in front, so Adify puts
-  /// it up itself, on the push's channel. Only a push for the chat on screen
-  /// is not shown: that chat loads the new message instead.
+  /// it up itself, on the push's channel. The chat or order on screen also
+  /// loads the news. Only the chat needs no notification then: its message is
+  /// plain to see, while a changed order status is easy to miss.
   Future<void> _showInFront(PushMessage message) async {
-    if (_takenByOpenChat(message.link, tapped: false)) return;
+    final route = _route(message.link);
+    final onScreen = openScreens?.pushArrived(route) ?? false;
+    if (onScreen && route.startsWith(AppRoutes.chat(''))) return;
     try {
       await service.show(message);
     } catch (error) {

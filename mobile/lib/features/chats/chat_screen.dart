@@ -9,6 +9,8 @@ import '../../core/chats/chats_repository.dart';
 import '../../core/format.dart';
 import '../../core/offline/connection_monitor.dart';
 import '../../core/offline/loaded.dart';
+import '../../core/push/open_screens.dart';
+import '../../core/router/app_router.dart';
 import '../../core/widgets/message_view.dart';
 import '../../core/widgets/offline_banner.dart';
 import 'attachment_viewer_screen.dart';
@@ -35,6 +37,7 @@ class ChatScreen extends StatefulWidget {
     required this.refresh,
     this.pickAttachments = pickChatAttachments,
     this.openAttachment = openDownloadedAttachment,
+    this.openScreens,
     this.onHome,
   });
 
@@ -49,6 +52,9 @@ class ChatScreen extends StatefulWidget {
   final PickAttachments pickAttachments;
   final OpenAttachment openAttachment;
 
+  /// Where pushes for this chat come from (ADY-060).
+  final OpenScreens? openScreens;
+
   /// The way out when no screen is below this one, as after a link (ADY-063).
   final VoidCallback? onHome;
 
@@ -56,7 +62,8 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen>
+    with OfflineAware<ChatScreen>, CatchesUp<ChatScreen> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
 
@@ -71,31 +78,16 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
   bool _composerErrorIsOffline = false;
   String? _openingAttachmentId;
   int _requestId = 0;
-  late final AppLifecycleListener _lifecycle;
-
-  /// Whether messages may have come in while another screen covered this one.
-  bool _missedMessages = false;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _catchUp);
     _text.addListener(_onTextChanged);
-    widget.refresh.addOpenChat(_takeMessage);
     _load();
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Also runs when the screen above this one closes.
-    if (_isOnTop && _missedMessages) _catchUp();
-  }
-
-  @override
   void dispose() {
-    _lifecycle.dispose();
-    widget.refresh.removeOpenChat(_takeMessage);
     _text.removeListener(_onTextChanged);
     _text.dispose();
     _scroll.dispose();
@@ -129,28 +121,14 @@ class _ChatScreenState extends State<ChatScreen> with OfflineAware<ChatScreen> {
     _load(silent: true);
   }
 
-  /// No other screen covers this one.
-  bool get _isOnTop => ModalRoute.of(context)?.isCurrent ?? true;
+  @override
+  OpenScreens? get openScreens => widget.openScreens;
 
-  /// Loads what came in while Adify was in the background or this screen was
-  /// covered (ADY-060). A covered chat waits until it is visible: loading marks
-  /// messages as read, and the user has not seen them.
-  void _catchUp() {
-    _missedMessages = !_isOnTop;
-    if (!_missedMessages) _load(silent: true);
-  }
+  @override
+  String get recordRoute => AppRoutes.chat(widget.chatId);
 
-  /// Loads a message pushed for this chat, if the user is looking at it. A
-  /// tapped push may come just before Adify is in front; an untapped one then
-  /// stays a notification, and [_catchUp] loads its message on return.
-  bool _takeMessage(String chatId, {required bool tapped}) {
-    if (!mounted || chatId != widget.chatId) return false;
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    final inFront = lifecycle == null || lifecycle == AppLifecycleState.resumed;
-    if (!tapped && !inFront) return false;
-    _catchUp();
-    return !_missedMessages;
-  }
+  @override
+  void catchUp() => _load(silent: true);
 
   Future<void> _load({bool silent = false}) async {
     final requestId = ++_requestId;

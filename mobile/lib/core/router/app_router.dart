@@ -19,6 +19,7 @@ import '../links/link_actions.dart';
 import '../links/pending_link.dart';
 import '../listings/listings_repository.dart';
 import '../orders/orders_repository.dart';
+import '../push/open_screens.dart';
 import '../push/push_controller.dart';
 import '../theme/theme_controller.dart';
 
@@ -68,7 +69,8 @@ GoRouter buildRouter({
   PushController? push,
 }) {
   final chatsRefresh = ChatsRefresh();
-  push?.chats = chatsRefresh;
+  final openScreens = OpenScreens();
+  push?.openScreens = openScreens;
 
   // The location last shown to a signed-in user. A redirect at the same place
   // is a refresh (an auth or share change), not a link.
@@ -208,6 +210,7 @@ GoRouter buildRouter({
           viewerId: auth.account?.id ?? '',
           repository: chats,
           refresh: chatsRefresh,
+          openScreens: openScreens,
           onHome: () => context.go(AppRoutes.home),
         ),
       ),
@@ -218,6 +221,7 @@ GoRouter buildRouter({
           orderId: state.pathParameters['id']!,
           repository: orders,
           device: device,
+          openScreens: openScreens,
           onOpenChat: (chatId) =>
               context.push(AppRoutes.chat(chatId), extra: _inApp),
           onHome: () => context.go(AppRoutes.home),

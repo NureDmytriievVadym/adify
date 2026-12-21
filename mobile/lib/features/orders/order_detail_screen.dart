@@ -8,6 +8,8 @@ import '../../core/offline/connection_monitor.dart';
 import '../../core/offline/loaded.dart';
 import '../../core/orders/order.dart';
 import '../../core/orders/orders_repository.dart';
+import '../../core/push/open_screens.dart';
+import '../../core/router/app_router.dart';
 import '../../core/widgets/message_view.dart';
 import '../../core/widgets/offline_banner.dart';
 import 'order_evidence_section.dart';
@@ -20,6 +22,7 @@ class OrderDetailScreen extends StatefulWidget {
     required this.orderId,
     required this.repository,
     this.device,
+    this.openScreens,
     this.onOpenChat,
     this.onHome,
   });
@@ -29,6 +32,9 @@ class OrderDetailScreen extends StatefulWidget {
 
   /// The camera for evidence; without it the evidence is only shown.
   final DeviceFiles? device;
+
+  /// Where pushes for this order come from (ADY-060).
+  final OpenScreens? openScreens;
 
   /// Opens the conversation this order was created in.
   final ValueChanged<String>? onOpenChat;
@@ -41,7 +47,7 @@ class OrderDetailScreen extends StatefulWidget {
 }
 
 class _OrderDetailScreenState extends State<OrderDetailScreen>
-    with OfflineAware<OrderDetailScreen> {
+    with OfflineAware<OrderDetailScreen>, CatchesUp<OrderDetailScreen> {
   Loaded<Order>? _order;
   String? _error;
   bool _loading = true;
@@ -125,6 +131,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
 
   @override
   void onReconnected() => _load(silent: true);
+
+  @override
+  OpenScreens? get openScreens => widget.openScreens;
+
+  @override
+  String get recordRoute => AppRoutes.order(widget.orderId);
+
+  @override
+  void catchUp() => _load(silent: true);
 
   Future<void> _load({bool silent = false}) async {
     final requestId = ++_requestId;

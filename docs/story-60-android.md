@@ -73,6 +73,8 @@ the FCM API in the Google Cloud console. CI can pass it from repository variable
 - `push_controller.dart`: `PushController`, the logic, tested against a fake service
   (`FakePushService` in `test/support/fakes.dart`). `main.dart` builds it next to the other
   services and starts it alongside session restore.
+- `open_screens.dart`: finds the open chat or order for a push, and reloads it when the user
+  returns to it.
 - `push_prompt_store.dart`: remembers that the permission was asked for.
 
 ### Channels
@@ -126,16 +128,22 @@ home screen (`PendingLink.openHome`). Nothing about a malformed payload can cras
 Android does not show a push that arrives while Adify is in front, so the app shows it on
 the push's channel, with the chat tag so that one chat's notifications replace each other.
 
-The exception is a push for the chat on screen: no notification is shown, and the chat loads
-the new message instead. `PushController` asks through `ChatsRefresh.messageArrived`, and the
-open `ChatScreen` takes the message only when the user can see it. When another screen covers
-the chat (an attachment, for example) or Adify is not in front, the notification is shown and
-the chat is not loaded, because loading it marks the message as read.
+#### The chat or order on screen
 
-An open chat also reloads when Adify comes back to the front, whether through a tapped push or
-not. If another screen covers it, it reloads once that screen closes. Tapping a push for the
-chat already on screen loads the message there instead of opening the chat again. The loaded
-messages and the typed draft stay in place, and the list scrolls down only when there are new
+`open_screens.dart` lets a push reach the chat or order that is already open. Both screens
+follow the same rule (`CatchesUp`). They reload without a spinner:
+
+- when a push for that record arrives while the user is looking at it;
+- when Adify comes back to the front, whether through a tapped push or not;
+- when another screen that covered the record closes, if it missed one of the above. A covered
+  screen does not reload, because loading a chat marks its messages as read.
+
+A push for the chat on screen shows no notification, because the message appears in the chat.
+A push for the order on screen still shows one, because a changed status is easy to miss.
+
+Tapping a push for the record already on screen reloads it there instead of opening it again.
+An attachment or a bottom sheet on top of it closes first. The typed draft and an evidence
+photo that has not been sent stay in place. A chat scrolls down only when there are new
 messages.
 
 Pushes that arrive while Adify is in the background or closed are shown by Android from their
@@ -189,7 +197,8 @@ the app with the four defines and `ADIFY_API_BASE_URL` pointing at the backend (
    the screen that was open. With Adify in front, the same pushes show as notifications too,
    and a tap opens the order. With the chat itself open, a new message appears in it and no
    notification is shown. Type half a reply, press Home, and send another message from the
-   website. Tapping its push shows the message in the chat, with the draft still there.
+   website. Tapping its push shows the message in the chat, with the draft still there. Do the
+   same with an open order and a status change: the order shows the new status.
 4. **24-hour reminder.** For a dispute that waits for counter-evidence, run
    `just dispute-reminders --now <evidence deadline minus 2 hours>`. The participant who can
    still add evidence gets a **Disputes** push. Tapping it opens the order with the evidence
@@ -232,13 +241,17 @@ app opens the order after restore; a chat push tapped in the background goes ove
 order; a foreground push is shown and its tap opens the order; a push for the chat on screen
 loads the message without a notification, and pushes for other chats, for orders, and for a
 chat that is covered, left, or not in front are shown; an open chat loads new messages when
-Adify comes back to the front, on a tapped push (keeping the draft), and once it is no longer
-covered; a tapped push for another chat or order
+Adify comes back to the front, on a tapped push (keeping the draft, and closing an attachment
+on top), and once it is no longer covered; an open order does the same, and its pushes are
+still shown; a tapped push for another chat or order
 replaces the open one; a push without a link goes home; a signed-out user lands on the tapped chat after sign-in, which also registers the token
 and asks once; with the permission denied the app stays usable and Profile shows "Off", the
 hint, and a working **Open settings**, and turns "On" after settings; Android 9–12 with
 notifications off shows the same; a build without Firebase says "Not available in this
 build"; sign-out from Profile removes the token first.
+
+`test/features/order_evidence_test.dart`: an evidence photo that failed to upload, or is still
+uploading, survives the reload when the user returns to Adify.
 
 `test/core/app_config_test.dart`: no defines means no Firebase; blank defines count as
 missing; all four make the options; a partial set fails with the missing names.
